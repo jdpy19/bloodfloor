@@ -63,6 +63,19 @@ try{
     await modal.waitFor({state:'hidden'});
     assert.deepEqual(failures,[]);
     console.log(browser.version(),width,height,'save, reload, history and keyboard checks passed');
+    // A valid but incompatible module must not open the workspace or
+    // silently report a previously cached verification.
+    await page.route('**/fieldwork.wasm',route=>route.fulfill({
+      contentType:'application/wasm',body:Buffer.from([0,97,115,109,1,0,0,0])
+    }));
+    await page.reload();
+    await page.getByText(/verification engine could not start/i).waitFor();
+    assert.equal(await page.locator('.app').count(),0);
+    await page.unroute('**/fieldwork.wasm');
+    await page.getByRole('button',{name:'Reload',exact:true}).click();
+    await page.locator('.app:not([inert])').waitFor();
+    assert.deepEqual(failures,[]);
+    console.log(width,'incompatible module blocked, reload recovered');
     await context.close();
   }
 }finally{

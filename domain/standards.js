@@ -14,13 +14,15 @@ const [brief,site,design,engineering,permit,construction,inspection,closeout]=ph
 const lifecycle=[design,engineering,permit,construction,inspection];
 const product=['domain/standards.js','domain/review.js','work-cli.mjs','app/standards.jsx'];
 const trace=['standards.test.mjs','test/standards-ui.test.mjs'];
-const code=['domain/review.js','domain/verify.js','engine/check.blood'];
+const code=['domain/review.js','domain/verify.js','engine/check.blood','engine/verification.blood'];
 const codeTests=['regression.mjs','coordination.test.mjs'];
-const worksheet=['domain/engineering.js','app/engineering.jsx'];
+const worksheet=['engine/engineering.blood','domain/engineering.js','app/engineering.jsx'];
+const structural=['engine/beam_power.blood',...worksheet];
+const civil=['engine/civil.blood',...worksheet];
 const engineeringTests=['engineering.test.mjs'];
-const plans=['domain/review.js','domain/permit.js'];
+const plans=['engine/verification.blood','engine/records.blood','domain/review.js','domain/permit.js'];
 const planTests=['coordination.test.mjs','field.test.mjs'];
-const log=['domain/field.js','domain/stages.js'];
+const log=['engine/records.blood','domain/field.js','domain/stages.js'];
 const logTests=['field.test.mjs','asbuilt.test.mjs'];
 
 export const standards=[
@@ -30,7 +32,7 @@ export const standards=[
     scope:'The software screens selected provisions for a new detached home under the applicant-selected office and date.',
     limitations:'A mailing address, modeled level count and review date cannot establish legal jurisdiction or the controlling edition.',
     evidence:'Ask the reviewing office to confirm parcel, scope, permit date, amendments, exceptions and required design releases.',
-    stages:[brief,site,...lifecycle],implementation:['domain/contract.js','domain/review.js'],tests:['coordination.test.mjs']
+    stages:[brief,site,...lifecycle],implementation:['engine/verification.blood','domain/contract.js','domain/review.js'],tests:['coordination.test.mjs']
   },
   {
     id:'IRC-2018',title:'Rooms, escape openings and egress',kind:'Comparison',authority:'Indiana with ICC model text',
@@ -54,7 +56,7 @@ export const standards=[
     scope:'Compare an unobstructed pervious-soil transect from the wall to a point ten feet away using reported elevations.',
     limitations:'One transect cannot demonstrate drainage on every side. The amendment removes the first sentence of the model provision.',
     evidence:'Have the civil reviewer verify common datum, drainage routes, property limits, obstacles, impervious surfaces and exceptions.',
-    stages:[site,engineering,construction,inspection],implementation:['domain/verify.js','engine/check.blood'],tests:['regression.mjs']
+    stages:[site,engineering,construction,inspection],implementation:['domain/verify.js','engine/check.blood','engine/verification.blood'],tests:['regression.mjs']
   },
   {
     id:'IN-SURVEY',title:'Survey classification and relative accuracy',kind:'Comparison',authority:'Indiana State Board of Registration for Professional Surveyors',
@@ -62,7 +64,7 @@ export const standards=[
     scope:'Compare a reported relative positional accuracy for one pair of points on a single-family lot. Review the rule in the Indiana register.',
     limitations:'The linked text is a legal mirror. The calculation cannot establish a boundary, classify a subdivision, determine setback uncertainty or grant a variance.',
     evidence:'Have a licensed surveyor verify classification, monuments, record evidence, all required pairs, title exceptions and the controlling plat.',
-    stages:[site,design,engineering,construction,closeout],implementation:['domain/verify.js','engine/check.blood','domain/engineering.js'],tests:['regression.mjs','engineering.test.mjs']
+    stages:[site,design,engineering,construction,closeout],implementation:['domain/verify.js','engine/check.blood','engine/verification.blood','domain/engineering.js','engine/projection.blood','engine/measurement.blood','engine/civil.blood'],tests:['regression.mjs','engineering.test.mjs']
   },
   {
     id:'NIST-FOOT',title:'Survey units and local coordinates',kind:'Method',authority:'NIST',
@@ -70,7 +72,7 @@ export const standards=[
     scope:'Use the international foot, exactly 0.3048 m, for local civil inputs. Building objects use inches. The local plot has positive X east and positive Y south.',
     limitations:'A U.S. survey foot and an international foot differ. An offset in local coordinates cannot convert a legacy grid, datum or projection.',
     evidence:'Confirm CRS, epoch, benchmarks, axis directions and units. Request a documented transform for legacy data before entering coordinates.',
-    stages:[site,design,engineering,construction,closeout],implementation:['drawings/plot.js','domain/engineering.js'],tests:['engineering.test.mjs','regression.mjs']
+    stages:[site,design,engineering,construction,closeout],implementation:['drawings/plot.js','domain/engineering.js','engine/projection.blood','engine/measurement.blood','engine/civil.blood'],tests:['engineering.test.mjs','regression.mjs']
   },
   {
     id:'RFC-7946',title:'Parcel import',kind:'Exchange',authority:'IETF',
@@ -78,7 +80,7 @@ export const standards=[
     scope:'Import a single exterior GeoJSON polygon with longitude then latitude, in decimal degrees. Bare coordinate arrays are a separate local-foot input.',
     limitations:'Local planar approximation only. Holes and multipolygons are unsupported. The importer does not validate every GeoJSON requirement.',
     evidence:'Keep the source and have the surveyor compare imported dimensions, frontage, easements and placement with the recorded survey.',
-    stages:[site,design],implementation:['drawings/plot.js'],tests:['regression.mjs','drawings-quality.test.mjs']
+    stages:[site,design],implementation:['engine/projection.blood','engine/measurement.blood','drawings/plot.js'],tests:['regression.mjs','drawings-quality.test.mjs']
   },
   {
     id:'AWC-DA6',title:'Beam actions and deflection',kind:'Method',authority:'American Wood Council',
@@ -86,7 +88,7 @@ export const standards=[
     scope:'Compute simple-span rectangular beam responses for a service case. Compare with entered adjusted limits.',
     limitations:'No automatic selection of materials, load combinations, adjustment factors, connections, lateral bracing or complete load path.',
     evidence:'Have the engineer verify spans, tributary areas, member grades, reactions, deflection criteria, bearing and support details.',
-    stages:[engineering,construction],implementation:worksheet,tests:engineeringTests
+    stages:[engineering,construction],implementation:structural,tests:engineeringTests
   },
   {
     id:'ASCE-7',title:'Structural loading and hazards',kind:'External review',authority:'ASCE and SEI',
@@ -94,7 +96,7 @@ export const standards=[
     scope:'Use the project engineer’s applicable load standard to establish the inputs for each load case.',
     limitations:'This example edition is not assumed adopted. The worksheet cannot derive design loads, validate combinations or check wind, seismic and uplift resistance.',
     evidence:'Retain the governing edition, hazard inputs, load combinations, lateral system design and signed calculations.',
-    stages:[site,engineering,permit,construction],implementation:worksheet,tests:engineeringTests
+    stages:[site,engineering,permit,construction],implementation:structural,tests:engineeringTests
   },
   {
     id:'ASTM-D1586',title:'Geotechnical input provenance',kind:'External review',authority:'ASTM International',
@@ -118,7 +120,7 @@ export const standards=[
     scope:'Compare entered limits for a resistive two-wire circuit, a flowing water path and one straight gravity run. Coordinate with the applicable utility standards.',
     limitations:'The software does not determine which trade provisions control, size a service, check protection or plumbing fixtures, or demonstrate energy compliance.',
     evidence:'Confirm effective editions and residential exclusions. Obtain trade calculations, utility approvals, equipment schedules and inspection records.',
-    stages:[site,engineering,permit,construction,inspection],implementation:worksheet,tests:engineeringTests
+    stages:[site,engineering,permit,construction,inspection],implementation:civil,tests:engineeringTests
   },
   {
     id:'FHWA-HDS2',title:'Stormwater peak flow',kind:'Method',authority:'Federal Highway Administration',
@@ -126,7 +128,7 @@ export const standards=[
     scope:'Estimate a small catchment peak using C × i × A in customary units. Use a consistent storm and concentration time.',
     limitations:'This conventional approximation does not route runoff, size detention, test tailwater or establish an approved discharge rate.',
     evidence:'Have the civil engineer verify the applicable local criteria, rainfall intensity, contributing area, outlet, storage and overflow route.',
-    stages:[site,engineering,permit,construction],implementation:worksheet,tests:engineeringTests
+    stages:[site,engineering,permit,construction],implementation:civil,tests:engineeringTests
   },
   {
     id:'IN-CSGP',title:'Common plan of development',kind:'Authority',authority:'Indiana Department of Environmental Management',
@@ -134,7 +136,7 @@ export const standards=[
     scope:'Aggregate the entered lot groups and other disturbed areas. Flag the one-acre threshold for review.',
     limitations:'A partial sum below one acre cannot establish exemption. Shared improvements, contiguous phases and separate permits require review.',
     evidence:'Document the full common plan, phasing and disturbance including roads and utilities. Confirm coverage with IDEM and the local authority before disturbing soil.',
-    stages:[site,engineering,permit,construction,inspection],implementation:worksheet,tests:engineeringTests
+    stages:[site,engineering,permit,construction,inspection],implementation:civil,tests:engineeringTests
   },
   {
     id:'NOB-PERMIT',title:'City residential submission',kind:'Authority',authority:'City of Noblesville',
@@ -166,7 +168,7 @@ export const standards=[
     scope:'Use binary64 inputs in JavaScript and WebAssembly f64 calculations. Compare before formatting values for display.',
     limitations:'Finite precision and numerical tolerances are implementation choices. They cannot establish measurement accuracy or relax code thresholds.',
     evidence:'Check units, source precision, field uncertainty and borderline cases independently. Retain unrounded source dimensions.',
-    stages:[site,design,engineering,inspection],implementation:['engine/check.blood','domain/verify.js','domain/engineering.js'],tests:['regression.mjs','engineering.test.mjs']
+    stages:[site,design,engineering,inspection],implementation:['engine/engineering.blood','engine/beam_power.blood','engine/model.blood','engine/geometry.blood','engine/check.blood','engine/verification.blood','domain/verify.js','domain/engineering.js','engine/projection.blood','engine/measurement.blood','engine/civil.blood'],tests:['blood.test.mjs','regression.mjs','engineering.test.mjs']
   },
   {
     id:'ISO-129-1',title:'Drawing dimensions and tolerances',kind:'External review',authority:'ISO',
@@ -174,7 +176,7 @@ export const standards=[
     scope:'Use the dimension presentation guidance as a review reference for sheet units, legible dimensions and tolerance communication.',
     limitations:'Preliminary sheets have no complete construction dimensions or verified tolerance specification. Screen measurements are approximate.',
     evidence:'Cross-check written dimensions, scale bars, page size, tolerances and revision against the controlled drawing set. Never build from a screen measurement.',
-    stages:[design,engineering,permit,construction,inspection],implementation:['drawings/documents.js','drawings/deliver.js'],tests:['model.test.mjs','drawings-quality.test.mjs']
+    stages:[design,engineering,permit,construction,inspection],implementation:['engine/geometry.blood','engine/model.blood','drawings/documents.js','drawings/deliver.js'],tests:['model.test.mjs','drawings-quality.test.mjs']
   },
   {
     id:'ISO-16739-1',title:'IFC model exchange',kind:'Exchange',authority:'ISO and buildingSMART',
@@ -182,7 +184,7 @@ export const standards=[
     scope:'The template exporter writes conceptual IFC4 massing in metres. Agree a target schema and exchange requirements first.',
     limitations:'No claim of schema or model-view conformance. The file omits survey control, the edited building and detailed assemblies.',
     evidence:'Validate the exported file independently. Open it in the receiving application and compare origin, units, extents and entity counts.',
-    stages:[design,engineering,permit,closeout],implementation:['drawings/bim.js','work-cli.mjs'],tests:['regression.mjs','cli.test.mjs']
+    stages:[design,engineering,permit,closeout],implementation:['engine/geometry.blood','engine/model.blood','drawings/bim.js','work-cli.mjs'],tests:['regression.mjs','cli.test.mjs']
   },
   {
     id:'DXF-R12',title:'CAD drawing exchange',kind:'Exchange',authority:'Autodesk',
@@ -198,7 +200,7 @@ export const standards=[
     scope:'Identify the owner, revision and evidence for information delivered through design, construction and inspection. Internal geometry checks flag coordination issues.',
     limitations:'Geometry tests are product rules. ISO does not prescribe these clash thresholds. A saved snapshot is not an issued or signed drawing.',
     evidence:'Agree roles, naming, deliverables, suitability status and review responsibilities. Retain the authorized information outside the preliminary model.',
-    stages:[brief,...lifecycle],implementation:['domain/model.js','domain/stages.js','domain/field.js'],tests:['model.test.mjs','field.test.mjs']
+    stages:[brief,...lifecycle],implementation:['engine/model.blood','engine/records.blood','domain/model.js','domain/stages.js','domain/field.js'],tests:['model.test.mjs','field.test.mjs']
   },
   {
     id:'ISO-19650-4',title:'Exchange and change review',kind:'Process',authority:'ISO',
@@ -214,7 +216,7 @@ export const standards=[
     scope:'Organize as-built references, inspection closures, occupancy evidence and owner turnover records.',
     limitations:'A completed log cannot verify installed conditions, approval authenticity or the owner’s acceptance.',
     evidence:'Reconcile as-built information in the field. Transfer signed originals, manuals, warranties, commissioning results and unresolved maintenance issues to the owner.',
-    stages:[inspection,closeout],implementation:['domain/asbuilt.js','domain/field.js','drawings/handover.js'],tests:logTests
+    stages:[inspection,closeout],implementation:['engine/measurement.blood','engine/records.blood','domain/asbuilt.js','domain/field.js','drawings/handover.js'],tests:logTests
   },
   {
     id:'IEEE-29148',title:'Requirements and evidence traceability',kind:'Process',authority:'ISO, IEC and IEEE',

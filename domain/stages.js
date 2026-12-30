@@ -1,4 +1,5 @@
-import {recordState} from './project.js';
+import {blood,vector} from './blood.js';
+import {recordState,recordStates} from './project.js';
 const indianaRules = 'https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/';
 const indianaAmendments = 'https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf';
 const countyPermit = 'https://www.hamiltoncounty.in.gov/DocumentCenter/View/17693/Building-Permit-PDF';
@@ -185,8 +186,9 @@ export function progress(data, hash, report) {
   const all=states.flatMap(s=>s.entries.map(t=>({...t,stage:s.stage})));
   const blocked=all.filter(t=>t.state==='blocked'),stale=all.filter(t=>t.state==='outdated');
   const outstanding=all.filter(t=>t.state!=='recorded');
-  return {approval:false,states,blocked,stale,outstanding:outstanding.length,
-    next:blocked[0]||stale[0]||outstanding[0]||null,
+  const next=vector(all.map(t=>recordStates.indexOf(t.state)),(p,n)=>blood().record_next(p,n));
+  return {approval:!!blood().rule_release(),states,blocked,stale,outstanding:outstanding.length,
+    next:all[next]??null,
     failed:report.checks.filter(c=>c.state==='fail').map(c=>c.id),
     pending:report.checks.filter(c=>!['fail','pass'].includes(c.state)).map(c=>c.id)};
 }

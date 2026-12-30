@@ -1,0 +1,98 @@
+namespace fieldwork
+
+// BF-CAD. IFC4 conceptual envelope in metres. Check input in inches before
+// conversion. End walls own the corners. The 24 ft porch must fit the face.
+// This bounds the exporter, without certifying any component or assembly.
+@export("geom_massing")
+pub fn geom_massing(w:f64, d:f64, wall:f64, rise:f64, pitch:f64, porch:f64, mut out:[f64]) -> bool {
+    if out.len() != 14 { return false }
+    let dims:[f64;6] = [w,d,wall,rise,pitch,porch]
+    for v in dims {
+        if !(v > 0.0 && v <= 1000000.0) { return false }
+    }
+    if w < 288.0 || 2.0*wall >= std.num.min(w,d) { return false }
+    let knee = roof(0.0,0.0,pitch)
+    // Width/depth, wall, storey rise, roof profile and wall spans,
+    // followed by the porch's west/east edges and south coordinate.
+    let inches:[f64;14] = [
+        w,d,wall,rise,knee,knee+wall*pitch/12.0,d/2.0,roof(d,0.0,pitch),
+        w-wall,d-wall,w-2.0*wall,w/2.0-144.0,w/2.0+144.0,-porch
+    ]
+    // NIST international foot. Convert only the finished coordinates to
+    // preserve the IEEE 754 operation order used by exchange fixtures.
+    for i in 0..inches.len() { out[i] = inches[i]*0.0254 }
+    true
+}
+
+// BF-DRAW. Position a tread along a signed model flight. Multiply before
+// dividing here. The template section separately repeats the unit riser.
+@export("geom_step_height")
+pub fn geom_step_height(rise:f64, step:f64, risers:f64) -> f64 {
+    rise*step/risers
+}
+
+// BF-MODEL. Local feet from the northwest datum. The rectangle is only a
+// drawing aid. Never show an inferred setback on an irregular parcel.
+@export("geom_plot")
+pub fn geom_plot(w:f64, d:f64, x:f64, y:f64, width:f64, depth:f64, porch:f64,
+                 front:f64, rear:f64, side:f64, polygon:bool, mut out:[f64]) {
+    if out.len() != 19 { return }
+    let span = width/12.0
+    let length = depth/12.0
+    let deck = porch/12.0
+    let center = x+span/2.0
+    let base = y+length
+    let end = base+deck
+    let east = x+span
+    let envelope = !polygon && front.is_finite() && rear.is_finite() && side.is_finite() &&
+        front >= 0.0 && rear >= 0.0 && side >= 0.0 && w > 2.0*side && d > rear+front
+    let inside = !polygon && x >= 0.0 && y >= 0.0 && east <= w && end <= d
+    // House and porch, drawing bounds, setback envelope and site dimensions.
+    out[0] = span
+    out[1] = length
+    out[2] = deck
+    out[3] = center
+    out[4] = y+length/2.0
+    out[5] = base
+    out[6] = end
+    out[7] = east
+    out[8] = std.num.min(0.0,x)
+    out[9] = std.num.max(w,east)
+    out[10] = std.num.min(0.0,y)
+    out[11] = std.num.max(d,end)
+    out[12] = if envelope { 1.0 } else { 0.0 }
+    out[13] = if envelope { w-2.0*side } else { 0.0 }
+    out[14] = if envelope { d-rear-front } else { 0.0 }
+    out[15] = if inside { 1.0 } else { 0.0 }
+    out[16] = w-x-span
+    out[17] = d-end
+    out[18] = center-12.0
+}
+
+test "ifc_massing_metres_and_limits" {
+    let m:[f64;14] = [0.0;14]
+    assert geom_massing(288.0,480.0,6.0,126.0,9.0,72.0,mut m)
+    assert m[5] == 56.5*0.0254
+    assert m[7] == 232.0*0.0254
+    assert m[10] == 276.0*0.0254
+    assert m[11] == 0.0 && m[12] == m[0] && m[13] == -72.0*0.0254
+    assert !geom_massing(287.99,480.0,6.0,126.0,9.0,72.0,mut m)
+    assert !geom_massing(288.0,12.0,6.0,126.0,9.0,72.0,mut m)
+    assert !geom_massing(288.0,480.0,6.0,126.0,std.f64.NAN,72.0,mut m)
+    assert !geom_massing(288.0,480.0,6.0,126.0,9.0,72.0,mut m[..13])
+    assert geom_step_height(-126.0,3.0,16.0) == -23.625
+}
+
+test "site_setback_and_footprint_edges" {
+    let v:[f64;19] = [0.0;19]
+    geom_plot(240.0,360.0,180.0,314.0,720.0,480.0,72.0,20.0,30.0,10.0,false,mut v)
+    assert v[6] == 360.0 && v[7] == 240.0
+    assert v[12] == 1.0 && v[13] == 220.0 && v[14] == 310.0
+    assert v[15] == 1.0 && v[16] == 0.0 && v[17] == 0.0
+    geom_plot(240.0,360.0,-1.0,314.01,720.0,480.0,72.0,20.0,30.0,120.0,false,mut v)
+    assert v[8] == -1.0 && v[11] > 360.0 && v[12] == 0.0 && v[15] == 0.0
+    geom_plot(240.0,360.0,84.0,90.0,720.0,480.0,72.0,20.0,30.0,10.0,true,mut v)
+    assert v[12] == 0.0 && v[15] == 0.0
+    geom_plot(240.0,360.0,84.0,90.0,720.0,480.0,72.0,std.f64.NAN,30.0,10.0,false,mut v)
+    assert v[12] == 0.0 && v[15] == 1.0
+}

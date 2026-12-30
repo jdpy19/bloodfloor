@@ -1,4 +1,5 @@
 'use client';
+import {blood} from '../domain/blood.js';
 import {useState,useRef,useMemo,useEffect} from 'react';
 import {ChevronRight,ChevronDown,Check,CloudCheck,Download,Plus,History,FolderOpen,Layers3,ShieldCheck,PenTool,Map,House,FileText,FileCheck2,SlidersHorizontal,ClipboardList,HardHat,Wrench,SquareTerminal,Undo2,Redo2,Menu,X,TriangleAlert,ArrowUpRight,ScanLine,BookOpen,Save,CodeXml,Upload,Copy,Maximize,Clock3,Info,MapPin,CircleCheck,CircleDashed,Ellipsis,FileJson,Building2,SquarePen,FileUp,SearchCheck,ShieldAlert,Eye,Route,PanelsTopLeft} from 'lucide-react';
 import {starter,designKey,projectDay,observations,designFields,validate,propose,basis,recordState,delta,fields,policy,defaults,tasks} from '../domain/project.js';
@@ -191,10 +192,10 @@ export default function Studio(){
       guarded(()=>{swap(data,crypto.randomUUID(),0);message('Imported as a new draft. Save a revision to keep it.')});
     });
   }
-  const keyset=tasks.filter(t=>recordState(d,t,hash)==='recorded');
   if(fatal)return <div className="loading">{fatal}<button className="primary" onClick={()=>location.reload()}>Reload</button></div>
   if(!ready||!report||!hash)return <div className="loading"><img src="/favicon.svg" width="40" alt=""/>Opening Bloodfloor…</div>;
   const log=progress(d,hash,report);
+  const keyset=tasks.filter(t=>recordState(d,t,hash)==='recorded');
   const issues=counts(report,'fail'),good=review.summary.pass;
   const action=(txt,fn,disabled=false)=><div className="actions"><button className="outline" onClick={close} disabled={busy}>Cancel</button><button className="primary" disabled={disabled||busy} onClick={()=>work(fn)}>{busy?'Working…':txt}</button></div>
   const input=(k,label,type='text',max=120)=><label className="formLabel">{label}<input className="control" type={type} maxLength={max} max={type==='date'?day():undefined} value={form[k]} onChange={e=>update({...form,[k]:e.target.value})}/></label>;
@@ -267,7 +268,7 @@ export default function Studio(){
         <CodeEntry value={text} setValue={setText}/><p>The import uses a local bounding origin. Geographic conversion is approximate. Existing setbacks and placement will reset. Retain the original survey separately.</p>
         {action('Import boundary',()=>{
           const a=readParcel(text);
-          const nd=validate({...d,p:{...d.p,...a,x:Math.max(0,Math.round((a.lotW-d.p.width/12)/2)),y:Math.max(0,Math.round((a.lotD-d.p.depth/12)/2)),front:null,side:null,rear:null,accuracy:null,startZ:null,endZ:null,run:null}});
+          const nd=validate({...d,p:{...d.p,...a,x:blood().measure_center(a.lotW,d.p.width),y:blood().measure_center(a.lotD,d.p.depth),front:null,side:null,rear:null,accuracy:null,startZ:null,endZ:null,run:null}});
           if(!engine(nd).lot.valid)throw Error('Check for overlapping edges or a self-intersecting parcel.');
           edit(nd);select(1);close();
         },!text.trim())}</>;

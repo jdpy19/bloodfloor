@@ -1,0 +1,77 @@
+namespace fieldwork
+
+// BF-MODEL, IEEE 754. Match the Bloodfloor 0.4 reference import on
+// Node.js 24 x86-64 Linux. V8 used fdlibm for sine and cosine and the
+// platform power function for the WGS84 meridional scale. A single bit
+// in a projected vertex can turn boundary contact into apparent clearance.
+//
+// BEGIN NOTICE
+// Adapted from fdlibm k_sin.c, k_cos.c and e_rem_pio2.c
+// https://netlib.org/fdlibm/
+// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//
+// Developed at SunSoft, a Sun Microsystems, Inc. business.
+// Permission to use, copy, modify, and distribute this
+// software is freely granted, provided that this notice
+// is preserved.
+// END NOTICE
+
+// On the reduced interval, preserve the separately rounded products and
+// sums. The low part of the angle matters when subtracting π/2 near a pole.
+priv fn projection_sine(x: f64, tail: f64, reduced: bool) -> f64 {
+    if std.f64.abs(x).to_bits() >> 32u64 < 0x3e400000u64 { return x }
+    let z = x*x
+    let v = z*x
+    let first = -1.66666666666666324348e-01
+    let r = 8.33333333332248946124e-03 + z*(-1.98412698298579493134e-04 +
+        z*(2.75573137070700676789e-06 + z*(-2.50507602534068634195e-08 +
+        z*1.58969099521155010221e-10)))
+    if reduced { x-((z*(0.5*tail-v*r)-tail)-v*first) } else { x+v*(first+z*r) }
+}
+
+priv fn projection_cosine(x: f64, tail: f64) -> f64 {
+    let word = std.f64.abs(x).to_bits() >> 32u64
+    if word < 0x3e400000u64 { return 1.0 }
+    let z = x*x
+    let r = z*(4.16666666666666019037e-02 + z*(-1.38888888888741095749e-03 +
+        z*(2.48015872894767294178e-05 + z*(-2.75573143513906633035e-07 +
+        z*(2.08757232129817482790e-09 - z*1.13596475577881948265e-11)))))
+    let residual = z*r-x*tail
+    if word < 0x3fd33333u64 { return 1.0-(0.5*z-residual) }
+    let shift = if word > 0x3fe90000u64 { 0.28125 } else {
+        std.f64.from_bits((word-0x00200000u64) << 32u64)
+    }
+    (1.0-shift)-((0.5*z-shift)-residual)
+}
+
+// Latitude lies in [-π/2,π/2], so at most one quadrant is removed.
+// Use a third term of π/2 near the pole to recover the small remainder.
+priv fn projection_latitude(phi: f64) -> (f64,f64) {
+    let angle = std.f64.abs(phi)
+    let word = angle.to_bits() >> 32u64
+    if word <= 0x3fe921fbu64 {
+        return (projection_sine(phi,0.0,false),projection_cosine(phi,0.0))
+    }
+    let hi = angle-1.57079632673412561417
+    let lo: f64 = 6.07710050650619224932e-11
+    if word == 0x3ff921fbu64 {
+        hi -= 6.07710050630396597660e-11
+        lo = 2.02226624879595063154e-21
+    }
+    let x = hi-lo
+    let tail = (hi-x)-lo
+    let sine = projection_cosine(x,tail)
+    (if phi < 0.0 { -sine } else { sine },-projection_sine(x,tail,true))
+}
+
+test "latitude reference kernels at equator, quadrant boundary and poles" {
+    let (s0,c0) = projection_latitude(0.0)
+    assert s0 == 0.0 && c0 == 1.0
+    let (s1,c1) = projection_latitude(std.f64.PI/4.0)
+    assert s1 == 0.7071067811865475 && c1 == 0.7071067811865476
+    let (s2,c2) = projection_latitude(-0.8726646259971648)
+    assert s2 == -0.766044443118978 && c2 == 0.6427876096865394
+    let (s3,c3) = projection_latitude(std.f64.PI/2.0)
+    assert s3 == 1.0 && c3 == 6.123233995736766e-17
+    assert eng_positive_power(0.9974621717581829,1.5) == 0.9961956738743837
+}

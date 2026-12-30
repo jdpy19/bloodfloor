@@ -6,6 +6,8 @@ A residential design studio for moving from a parcel or reference drawing to a c
 
 [Six concept sheets](public/modern-farmhouse.pdf) · [20-sheet building study](public/modern-farmhouse-study.pdf) · [Operating guide](OPERATIONS.md) · [Standards](STANDARDS.md) · [Security](SECURITY.md) · [Readiness assessment](READINESS.md)
 
+[Blood engine and verification evidence](docs/BLOOD.md) covers module responsibilities, numerical equivalence and the remaining web interfaces.
+
 ## Run locally
 
 Use a Git checkout, Node.js 24.24.0, npm, OpenSSL, a POSIX shell, zip and unzip. The tested environment is Linux. No cloud account or AI key is required. Run the following in Bash from the repository root.
@@ -58,7 +60,9 @@ npm run restore -- /path/to/snapshot.bfvault /path/to/new-directory
 - `npm run standards -- server/access.mjs` shows the linked requirements, standards, tests and residual risks. [Record decisions](STANDARDS.md) with each implementation change.
 - `npm run check` checks those links, builds the UI and routes, enforces line, function and branch coverage, checks the engine and lockfile, and tests the generated offline kit. It also exercises concurrent managed requests and encrypted recovery against synthetic accounts.
 - `npm audit --audit-level=low` checks the complete npm lockfile against the registry.
-- `sh build-engine.sh` uses Blood 0.0.27 with Clang and LLD 19. Review numerical changes before updating the reference digest in `scripts/preflight.mjs`.
+- `sh build-engine.sh` uses Blood 0.0.27 with Clang and LLD 19 and Python 3. Review numerical changes before updating the reference digest in `scripts/preflight.mjs`.
+- `npm run equivalence` compares the release with the pinned 0.4.0 Git snapshot on Node.js 24.24.0, Linux x86-64. It needs the full Git history.
+- `npm run coverage:blood` instruments a separate symbolized build and requires the kit tests to reach every source function. It requires the Blood toolchain.
 - `node build-print.mjs --samples` regenerates the sample PDFs with Inkscape, Python and pypdf. It checks the sheet count, bookmarks, page size and preliminary status.
 - `npm run dev` builds once and starts the local server. Restart after edits.
 

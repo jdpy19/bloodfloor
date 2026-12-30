@@ -76,7 +76,9 @@ test('custom rooms require net clear openings and a current source',async()=>{
   assert.equal(await check(room.window),'pass');
   assert.equal(await check([20,24,44]),'fail');
   assert.equal(await check([24,35,44.001]),'fail');
-  assert.equal(await check([null,35,44]),'unknown');
+  for(const window of [[null,35,44],[24,null,44],[24,35,null]]){
+    assert.equal(await check(window),'unknown');
+  }
   await assert.rejects(check(['24',35,44]));
 });
 test('AI edits apply atomically in preview, bind the revision and block claims of authorization',async()=>{
@@ -156,4 +158,27 @@ test('open field discrepancies fail the combined report until closed and reopen 
   const linked=withCoord(d,{field:closed});
   assert.equal(c(await review(linked),'LOG-OUTSTANDING').state,'pass');
   assert.equal(c(await review(propose(linked,{x:120})),'LOG-OUTSTANDING').state,'fail');
+});
+
+test('Blood applies published egress limits at their exact endpoints and withholds optional nosings',async()=>{
+  const d=scoped(),hash=await basis(d);
+  const specs=[
+    ['exitWidth',32],['exitHeight',78],['hall',36],['head.ST1',80],['rail.ST1',34,38],
+    ['nosing.ST1',.75,1.25],['stairClear.ST1',36],['railOne.ST1',31.5],['railTwo.ST1',27]
+  ];
+  for(const [id,lo,hi] of specs){
+    const at=async value=>{
+      const readings={[id]:{basis:hash,value,reference:'Test dimension',exception:false}};
+      const r=await review(apply(d,{readings}));
+      return c(r,'CODE-'+id).state;
+    };
+    assert.equal(await at(lo),'pass',id);
+    assert.equal(await at(lo-0.000001),'fail',id);
+    if(hi!=null){
+      assert.equal(await at(hi),'pass',id);
+      assert.equal(await at(hi+0.000001),'fail',id);
+    }
+  }
+  assert.equal(c(await review(propose(d,{tread:11})),'CODE-nosing.ST1'),undefined);
+  assert.equal(c(await review(propose(d,{tread:10.75})),'CODE-nosing.ST1').state,'unknown');
 });

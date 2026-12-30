@@ -323,3 +323,13 @@ test('Parcel importer keeps axis orientation, rejects holes, and ignores geograp
   assert.deepEqual(parcel.points[0],[0,0]);assert.ok(parcel.lotW>270&&parcel.lotW<290&&parcel.lotD>350);
   assert.throws(()=>poly([ring,ring]));assert.throws(()=>readParcel('[[0,0],[1,1],[1,1],[5,0]]'));
 });
+
+test('Lot edge tolerance preserves the scaled two-coordinate norm at one-ULP boundaries',()=>{
+  // Compare both sides of the cutoff through the actual Wasm ABI.
+  for(let i=0;i<=600;i++){
+    const angle=i/600*Math.PI/2;
+    const dx=1e-5*Math.cos(angle),dy=1e-5*Math.sin(angle);
+    const points=[[0,0],[dx,dy],[240,0],[240,360],[0,360]];
+    assert.equal(report({points}).lot.valid,Math.hypot(dx,dy)>=1e-5,'direction '+i);
+  }
+});

@@ -1,3 +1,4 @@
+import {blood,vector,outVector} from '../domain/blood.js'
 // Parcel import. Local arrays use east-positive X and south-positive Y in feet.
 // GeoJSON uses longitude, latitude in decimal degrees. Altitude is ignored.
 export function readParcel(input) {
@@ -23,36 +24,20 @@ export function readParcel(input) {
   value.forEach((pair,i)=>{
     if(!Array.isArray(pair)||(pair.length!==2&&!(geo&&pair.length===3))||!pair.every(Number.isFinite))
       throw new Error('Point '+(i+1)+' needs '+(geo?'numeric longitude and latitude.':'two finite numbers in feet.'))
-    if(geo&&(Math.abs(pair[0])>180||Math.abs(pair[1])>90))
-      throw new Error('Point '+(i+1)+' falls outside longitude ±180° and latitude ±90°. Check the coordinate order.')
   })
   if(value.length>1&&value[0][0]===value.at(-1)[0]&&value[0][1]===value.at(-1)[1]) value.pop()
   if(value.length>500) throw new Error(tooMany)
-  if(value.length<3) throw new Error('A boundary needs at least three distinct corners.')
-  let raw=value
-  if(geo) {
-    // First-order WGS84 tangent plane at the mid-latitude, for concept sketches.
-    // Wrap across the antimeridian before subtracting the bounding minima.
-    const rad=Math.PI/180, a=6378137, f=1/298.257223563, e2=f*(2-f)
-    const latitudes=value.map(pt=>pt[1])
-    const mid=(Math.min(...latitudes)+Math.max(...latitudes))/2
-    const phi=mid*rad, q=1-e2*Math.sin(phi)**2
-    const sx=a*Math.cos(phi)*rad/Math.sqrt(q)/.3048
-    const sy=a*(1-e2)*rad/Math.pow(q,1.5)/.3048
-    raw=value.map(([lon,lat])=>{
-      const diff=lon-value[0][0]
-      return [(diff-360*Math.round(diff/360))*sx,(mid-lat)*sy]
-    })
-  }
-  const xs=raw.map(pt=>pt[0]), ys=raw.map(pt=>pt[1])
-  const loX=Math.min(...xs),loY=Math.min(...ys)
-  const lotW=Math.max(...xs)-loX,lotD=Math.max(...ys)-loY
-  if(!Number.isFinite(lotW)||!Number.isFinite(lotD)||lotW<=0||lotD<=0)
-    throw new Error('The boundary must have a positive, finite width and depth.')
-  const points=raw.map(([x,y])=>[x-loX,y-loY])
-  if(new Set(points.map(pt=>pt.join(','))).size!==points.length)
-    throw new Error('Remove duplicate vertices. Only the final point may repeat the first.')
-  return {points,lotW,lotD}
+  const coords=value.flatMap(([x,y])=>[x,y])
+  const e=blood()
+  return vector([...coords,0,0],(ptr,length)=>{
+    const status=e.measure_parcel(ptr,length,geo)
+    if(status>0)throw new Error('Point '+status+' falls outside longitude ±180° and latitude ±90°. Check the coordinate order.')
+    if(value.length<3)throw new Error('A boundary needs at least three distinct corners.')
+    if(status===-2)throw new Error('Remove duplicate vertices. Only the final point may repeat the first.')
+    if(status)throw new Error('The boundary must have a positive, finite width and depth.')
+    const data=new Float64Array(e.memory.buffer,ptr,length)
+    return {points:value.map((_,i)=>[data[2*i],data[2*i+1]]),lotW:data.at(-2),lotD:data.at(-1)}
+  })
 }
 
 const ink='#172b42', pen='#506a82', fine='#8b9fae', green='#5b806e'
@@ -65,15 +50,14 @@ function scaleStep(n) {
 
 export function plot(p) {
   const {x,y,lotW:w,lotD:d,front,side,rear,points=[]}=p
-  const W=p.width/12,D=p.depth/12,P=p.porch/12,c=x+W/2,z=y+D/2,base=y+D,end=base+P
   const poly=points.length>0
-  const west=Math.min(0,x), east=Math.max(w,x+W), north=Math.min(0,y), south=Math.max(d,end)
+  const optional=n=>Number.isFinite(n)?n:NaN
+  const [W,D,P,c,z,base,end,face,west,east,north,south,hasEnvelope,innerW,innerD,inside,eastGap,southGap,porchLeft]=
+    outVector(19,(ptr,n)=>blood().geom_plot(w,d,x,y,p.width,p.depth,p.porch,optional(front),optional(rear),optional(side),poly,ptr,n))
   const u=Math.max((east-west)/470,(south-north)/400)
   const extent=Math.max(296*u,east-west)
   const left=(east+west-extent)/2,right=left+extent
   const view=[left-43*u,north-42*u,extent+90*u,south-north+132*u]
-  const hasEnvelope=!poly&&[front,rear,side].every(v=>Number.isFinite(v)&&v>=0)&&
-    w>2*side&&d>rear+front
   let svg='<g stroke-linejoin="round" stroke-linecap="round" fill="none" font-family="Arial,sans-serif">'
   const line=(a,b,i,j,col=pen,weight=.83,dash='')=>{
     svg+='<line x1="'+a+'" y1="'+b+'" x2="'+i+'" y2="'+j+'" stroke="'+col+'" stroke-width="'+(weight*u)+'" stroke-dasharray="'+(dash||'none')+'"/>'
@@ -139,19 +123,18 @@ export function plot(p) {
   } else {
     box(0,0,w,d,'#fafbfa',ink,1.6)
     if(hasEnvelope) {
-      svg+='<rect x="'+side+'" y="'+rear+'" width="'+(w-2*side)+'" height="'+(d-rear-front)+'" stroke="'+green+'" stroke-width="'+(1.2*u)+'" stroke-dasharray="'+(5*u)+' '+(3*u)+'"/>'
+      svg+='<rect x="'+side+'" y="'+rear+'" width="'+innerW+'" height="'+innerD+'" stroke="'+green+'" stroke-width="'+(1.2*u)+'" stroke-dasharray="'+(5*u)+' '+(3*u)+'"/>'
     }
     // Illustrative planting and drive only on a rectangular concept lot.
-    const inside=x>=0&&y>=0&&x+W<=w&&end<=d
-    const dir=w-x-W>x?1:-1
-    const drive=inside&&Math.max(x,w-x-W)>24&&d-end>20&&12/u>3.5
+    const dir=eastGap>x?1:-1
+    const drive=inside&&Math.max(x,eastGap)>24&&southGap>20&&12/u>3.5
     const dx=c+dir*(W/2+13)
     const grove=[[.13,.14,11],[.22,.092,13],[.32,.16,9],[.84,.11,12],[.92,.18,8],
       [.12,.57,13],[.19,.62,9],[.88,.75,13],[.82,.81,10],[.16,.87,11],[.23,.82,8]]
     grove.forEach(([px,py,rr],i)=>{
       const a=w*px,b=d*py,r=Math.min(w*.051,d*.055,rr*u)
       if(r<5*u||Math.abs(a-c)<r+11*u||Math.abs(b-z)<r+10*u)return
-      if(a+r>x-5*u&&a-r<x+W+5*u&&b+r>y-5*u&&b-r<end+5*u)return
+      if(a+r>x-5*u&&a-r<face+5*u&&b+r>y-5*u&&b-r<end+5*u)return
       if(drive&&b+r>z-10&&(Math.abs(a-dx)<r+9||b-r<end+12&&a+r>Math.min(c,dx)&&a-r<Math.max(c,dx)))return
       if(hasEnvelope&&[Math.abs(a-side),Math.abs(a-w+side),Math.abs(b-rear),Math.abs(b-d+front)].some(v=>v<r))return
       tree(a,b,r,i*.97)
@@ -170,8 +153,8 @@ export function plot(p) {
     if(inside) {
       if(x>45*u&&(!drive||dir>0)) dimension(0,x,z,z,false,ft(x))
       if(y>46*u) dimension(0,y,c,c,true,ft(y))
-      if(d-end>54*u) dimension(end,d,c,c,true,ft(d-end))
-      if(w-x-W>47*u&&(!drive||dir<0)) dimension(x+W,w,z,z,false,ft(w-x-W))
+      if(southGap>54*u) dimension(end,d,c,c,true,ft(southGap))
+      if(eastGap>47*u&&(!drive||dir<0)) dimension(face,w,z,z,false,ft(eastGap))
     }
   }
   dimension(0,w,0,north-18*u,false,(poly?'ΔX  ':'')+ft(w))
@@ -205,7 +188,7 @@ export function plot(p) {
   box(x,z,W,D/2,'#aabfcd','none',0)
   if(W/u>36) {
     for(let i=1;i<15;i++) line(x+W*i/15,y,x+W*i/15,base,'#8197a9',.57)
-    line(x,z,x+W,z,ink,1.1)
+    line(x,z,face,z,ink,1.1)
     for(const offset of [-.34,0,.34]) {
       const a=c+offset*W
       area([[a-4,base],[a-4,base-5],[a,base-10],[a+4,base-5],[a+4,base]],'#f2f6f7',pen,.77)
@@ -214,7 +197,7 @@ export function plot(p) {
   }
   box(x,y,W,D,'none',ink,1.53)
   svg+='</g></g><g data-part="porch">'
-  box(c-12,base,24,P,'#d8bd91',ink,1.05)
+  box(porchLeft,base,24,P,'#d8bd91',ink,1.05)
   if(P/u>4) for(const i of [-11,-4,4,11]) box(c+i-.55,end-1.28,1.1,1.1,ink,ink,.4)
   svg+='</g></g>'
   return {svg,view}

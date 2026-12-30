@@ -1,37 +1,10 @@
-// Inches throughout. Partitions are four inches wide and referenced by centerline.
-export function openings({width:w, depth:d, split:s}) {
-  return {
-    north:[[s/2,84], [s+110,72], [w*.83,96]],
-    south:[[s/2,84], [w*.845,96]],
-    west:[[d*.21,60], [d*.52,36], [d*.82,60]],
-    east:[[d*.22,72], [d*.67,96]]
-  }
-}
-
-function grid(p) {
-  const {width:w,depth:d,split:s,hall,risers,tread}=p
-  return {
-    a:Math.round(.4*d), b:Math.round(.65*d), m:Math.round(.57*s),
-    k:s+Math.round((w-s)*.54), q:Math.round(.42*d),
-    left:(w+hall)/2, bottom:d-60, top:d-60-(risers-1)*tread
-  }
-}
-
-export function rooms(p) {
-  const {width:w,depth:d,split:s,wall:t}=p
-  const {a,b,m,k,q,left}=grid(p)
-  const room=(id,name,x,y,x2,y2)=>({id,name,x,y,w:x2-x,h:y2-y})
-  return [
-    room('primary','Primary',t,t,s-2,a-2),
-    room('bath','Bath',t,a+2,m-2,b-2),
-    room('closet','Closet',m+2,a+2,s-2,b-2),
-    room('study','Study',t,b+2,s-2,d-t),
-    room('kitchen','Kitchen',s+2,t,k,q),
-    room('dining','Dining',k,t,w-t,q),
-    room('foyer','Foyer',s+2,q,left-4,d-t),
-    room('great','Great room',left+46,q,w-t,d-t)
-  ]
-}
+// Coordinates and window centers share the Blood template used in the building model.
+import {template} from '../domain/model.js';
+export const openings=p=>template(p).openings;
+export const rooms=p=>template(p).rooms;
+export const upperRooms=p=>template(p).upperRooms;
+const grid=p=>template(p).grid;
+const upperGrid=p=>template(p).upperGrid;
 
 const ink='#172b42', line='#637d90', pale='#a8bac5', wash='#edf2f4', paper='#fff'
 const fractions=['','⅛','¼','⅜','½','⅝','¾','⅞']
@@ -329,33 +302,6 @@ function drawPlan(p,second) {
   dimension(c+144,d+pr,-90,[0,pr],27)
   out+='</g></g>'
   return out
-}
-
-// The stair and the south dormer axes are common to both floors and the elevation.
-function upperGrid(p) {
-  const {left,bottom,top}=grid(p)
-  const {width:w,depth:d}=p
-  const [west,east]=openings(p).south
-  const a=Math.round(.41*d)
-  return {a,b:a-36,e:w-180,L:left,B:bottom,T:top,dormers:[west[0],w/2,east[0]]}
-}
-
-export function upperRooms(p) {
-  const {width:w,depth:d,wall:t,split:s}=p
-  const {a,b,e,L,T}=upperGrid(p)
-  const zone=(id,name,x,y,X,Y)=>({id,name,x,y,w:X-x,h:Y-y})
-  // Open rooms use the indicated rectangular zones, including low headroom.
-  // The two closet faces open south into the bedrooms.
-  return [
-    zone('bed2','Bedroom 2',t,a+2,s-2,d-t),
-    zone('bed3','Bedroom 3',e+2,a+2,w-t,d-t),
-    zone('bath2','Bath 2',t,t,s-2,b-2),
-    zone('loft','Loft',s+2,t,w-t,b-2),
-    zone('westCloset','West closet',t,b+2,s-2,a-2),
-    zone('eastCloset','East closet',e+2,b+2,w-t,a-2),
-    zone('upperHall','Hall',s+2,b-2,L-4,d-t),
-    zone('landing','Landing',L-4,b-2,e-2,T)
-  ]
 }
 
 function secondFloor(p,tools) {

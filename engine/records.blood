@@ -1,0 +1,156 @@
+namespace fieldwork
+
+// BF-TRACE, BF-FIELD. ISO 19650-4 exchange context. The first missing or
+// superseded reference excludes a drawing from the current packet.
+@export("record_plan")
+pub fn record_plan(has_ref: i32, has_page: i32, superseded: i32, current: i32) -> i32 {
+    if has_ref == 0 { return 0 }
+    if has_page == 0 { return 1 }
+    if superseded != 0 { return 2 }
+    if current == 0 { return 3 }
+    4
+}
+
+// BF-FIELD. Editions form a chain, ordered by the local issue date (YYYYMMDD).
+// Each PDF may supersede only a current, distinct predecessor.
+@export("record_replacement")
+pub fn record_replacement(known: bool, superseded: bool, previous: i32, issued: i32, identical: bool) -> i32 {
+    if !known || superseded || previous > issued { return 1 }
+    if identical { return 2 }
+    0
+}
+
+// A superseding issue reopens a historical closure without invalidating
+// its original evidence. A new closure must reference a current sheet.
+// A negative category denotes a ticket that needs no attached document.
+@export("record_closure")
+pub fn record_closure(closed: bool, category: i32, reference_chars: i32, attached: bool,
+                      linked: bool, indexed: bool, current: bool, issued: i32, logged: i32,
+                      superseded: bool, appending: bool) -> i32 {
+    if linked {
+        if closed && appending && superseded { return 1 }
+        if !indexed || logged < issued { return 2 }
+        if closed && !current { return 3 }
+    }
+    if !closed { return 0 }
+    if reference_chars < 2 { return 4 }
+    if category >= 0 && !attached { return 5 }
+    0
+}
+
+// A document is evidence for review only, even with multiple closures.
+@export("record_document")
+pub fn record_document(closures: i32) -> i32 {
+    if closures > 0 { 1 } else { 0 }
+}
+
+// BF-HISTORY and BF-FIELD. Evidence and review results remain independent.
+@export("record_milestone")
+pub fn record_milestone(present: i32, hold: i32, current: i32) -> i32 {
+    if present == 0 { return 0 }
+    if hold != 0 { return 1 }
+    if current == 0 { return 2 }
+    3
+}
+
+@export("record_next")
+pub fn record_next(states: [f64]) -> i32 {
+    let todo: i32 = -1
+    let stale: i32 = -1
+    for i in 0..states.len() {
+        if states[i] == 1.0 { return i.to_i32() }
+        if states[i] == 2.0 && stale < 0 { stale = i.to_i32() }
+        if states[i] == 0.0 && todo < 0 { todo = i.to_i32() }
+    }
+    if stale >= 0 { stale } else { todo }
+}
+
+// Status bits are stale, active and overdue in that order. A superseding
+// edition reopens a closed item for review without altering its history.
+@export("record_ticket")
+pub fn record_ticket(current: i32, replaced: i32, old_plan: i32, closed: i32, due: i32, today: i32) -> i32 {
+    let stale = current == 0 || replaced != 0 || old_plan != 0
+    if !stale && closed != 0 { return 0 }
+    let flag: i32 = if stale { 3 } else { 2 }
+    if due != 0 && due < today { flag + 4 } else { flag }
+}
+
+// Aggregate record_plan statuses and the latest ticket rows. Only a stale
+// or current indexed PDF is a live edition. Layout per ticket is status
+// bits, hold flag, discrepancy flag,
+// document category (negative when no document is required).
+// Outputs: total sets, stale sets, tickets, active, holds, stale, overdue,
+// discrepancies, then four finding states and the closure counts.
+@export("record_summary")
+pub fn record_summary(plans: [f64], rows: [f64], mut out: [f64]) -> i32 {
+    if rows.len() % 4 != 0 || out.len() < 12 { return 0 }
+    for i in 0..out.len() { out[i] = 0.0 }
+    for p in plans {
+        if p == 3.0 || p == 4.0 { out[0] = out[0] + 1.0 }
+        if p == 3.0 { out[1] = out[1] + 1.0 }
+    }
+    let k: u64 = 0
+    while k < rows.len() {
+        let flags = rows[k]
+        out[2] = out[2] + 1.0
+        if flags >= 2.0 { out[3] = out[3] + 1.0 }
+        if rows[k+1] != 0.0 { out[4] = out[4] + 1.0 }
+        if flags == 3.0 || flags == 7.0 { out[5] = out[5] + 1.0 }
+        if flags >= 4.0 { out[6] = out[6] + 1.0 }
+        if flags >= 2.0 && rows[k+2] != 0.0 { out[7] = out[7] + 1.0 }
+        if flags == 0.0 && rows[k+3] >= 0.0 && rows[k+3] < (out.len()-12).to_f64() {
+            let ix = 12 + rows[k+3].to_u64()
+            out[ix] = out[ix] + 1.0
+        }
+        k = k + 4
+    }
+    // Unknown 0, review 1, fail 2, pass 3.
+    let ok: f64 = if out[2] > 0.0 { 3.0 } else { 0.0 }
+    out[8] = if out[0] == 0.0 { 0.0 } else if out[1] > 0.0 { 2.0 } else { 1.0 }
+    out[9] = if out[4] > 0.0 { 2.0 } else { ok }
+    out[10] = if out[5] > 0.0 { 2.0 } else { ok }
+    out[11] = if out[6] + out[7] > 0.0 { 2.0 } else if out[3] > 0.0 { 1.0 } else { ok }
+    1
+}
+
+test "field_edition_and_evidence" {
+    assert record_replacement(false,false,0,20260102,false) == 1
+    assert record_replacement(true,true,20260101,20260102,false) == 1
+    assert record_replacement(true,false,20260102,20260101,false) == 1
+    assert record_replacement(true,false,20260101,20260102,true) == 2
+    assert record_replacement(true,false,20260102,20260102,false) == 0
+    assert record_closure(true,0,2,true,true,true,true,20260101,20260102,true,true) == 1
+    assert record_closure(true,0,2,true,true,true,true,20260101,20260102,true,false) == 0
+    assert record_closure(false,0,0,false,true,true,false,20260102,20260101,false,true) == 2
+    assert record_closure(false,0,0,false,true,false,true,20260101,20260101,false,true) == 2
+    assert record_closure(true,0,2,true,true,true,false,20260101,20260101,true,false) == 3
+    assert record_closure(true,-1,1,false,false,false,false,0,20260101,false,true) == 4
+    assert record_closure(true,0,2,false,false,false,false,0,20260101,false,true) == 5
+    assert record_closure(true,-1,2,false,false,false,false,0,20260101,false,true) == 0
+    assert record_closure(false,0,0,false,true,true,false,20260101,20260101,true,true) == 0
+    assert record_document(0) == 0 && record_document(2) == 1
+}
+
+test "field_precedence_and_closure" {
+    assert record_plan(0,0,0,0) == 0
+    assert record_plan(1,0,1,0) == 1
+    assert record_plan(1,1,1,0) == 2
+    assert record_plan(1,1,0,0) == 3
+    assert record_plan(1,1,0,1) == 4
+    assert record_milestone(0,1,0) == 0
+    assert record_milestone(1,1,0) == 1
+    assert record_milestone(1,0,0) == 2
+    assert record_milestone(1,0,1) == 3
+    assert record_next([3.0,0.0,2.0,1.0]) == 3
+    assert record_next([3.0,0.0,2.0]) == 2
+    assert record_next([3.0,0.0]) == 1
+    assert record_next([3.0]) == -1
+    assert record_ticket(1,0,0,1,20260101,20260102) == 0
+    assert record_ticket(1,1,0,1,20260101,20260102) == 7
+    assert record_ticket(0,0,0,0,0,20260102) == 3
+    assert record_ticket(1,0,0,0,20260102,20260102) == 2
+    let out: [f64; 18] = [0.0; 18]
+    assert record_summary([4.0,3.0,2.0],[7.0,1.0,1.0,-1.0,0.0,0.0,0.0,2.0],mut out) == 1
+    assert out[0] == 2.0 && out[1] == 1.0 && out[5] == 1.0 && out[8] == 2.0 && out[11] == 2.0 && out[14] == 1.0
+    assert record_summary([1.0],[2.0],mut out) == 0
+}

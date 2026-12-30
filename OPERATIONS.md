@@ -104,7 +104,7 @@ The /mcp endpoint exposes project_list, project_review, design_propose, building
 
 ## Scope of the calculations
 
-Blood 0.0.27 compiles the numerical functions to WebAssembly. The browser, server and CLI load the same build. Inputs are in inches for the house and feet for site coordinates, offsets, grade elevations and survey precision. Pitch is rise per 12. The template uses six-inch exterior walls, four-inch partitions, a 108-inch ground ceiling and a 52-inch upper knee wall. Upper height zones exclude dormers and finish thickness. The limited template is unsuitable for arbitrary freeform floor plans.
+Blood 0.0.27 compiles the geometry, measurement, engineering, evidence and verification rules to WebAssembly. The browser, server and CLI load the same build. Inputs are in inches for the house and feet for site coordinates, offsets, grade elevations and survey precision. Pitch is rise per 12. The template uses six-inch exterior walls, four-inch partitions, a 108-inch ground ceiling and a 52-inch upper knee wall. Upper height zones exclude dormers and finish thickness. The limited template is unsuitable for arbitrary freeform floor plans.
 
 Review the selected rules against the permit date, intended use, current local adoption, amendments and exceptions. The ruleset is a versioned snapshot, IN-2020-residential.2. The authority selector records a candidate. The software does not assign a site to an authority automatically.
 
@@ -123,4 +123,4 @@ The separate template DXF includes the ground-floor linework and labels in inche
 
 ## Rebuild
 
-Run sh build-engine.sh with Blood 0.0.27 and the compatible LLVM 19 WebAssembly toolchain. Run the regression suite again after editing code, references or thresholds. Update the policy ID whenever the interpretation changes. The developer kit excludes hosted storage, private records and deployment configuration.
+Run `sh build-engine.sh` with Blood 0.0.27, the LLVM 19 WebAssembly toolchain and Python 3. The build runs VM and native tests and includes the math notices in the module. Keep the kit and module from the same release. Run the regression suite again after editing code, references or thresholds. Update the policy ID whenever the interpretation changes. The developer kit excludes hosted storage, private records and deployment configuration.

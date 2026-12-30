@@ -1,7 +1,8 @@
+import {blood} from '../domain/blood.js';
 import {escapeMarkup as esc} from './markup.js';
 // All graphic coordinates are recomputed from the same object model. Keep
 // identity, confidence and size legible when printed at full sheet size.
-import {validateModel,modelReport,indexModel,lineBox,stairBox,roofRise,repeatMember} from '../domain/model.js';
+import {validateModel,modelReport,indexModel,lineBox,stairBox,roofRise,roofHeight,repeatMember} from '../domain/model.js';
 
 const n=x=>Number(x.toFixed(3));
 const inch=x=>x===null?'TBD':n(x)+'″';
@@ -183,10 +184,10 @@ function elevation(m,index,side,i){
 }
 function roofHeightAt(r,w){
   const x=w.x+(w.axis==='X'?w.length/2:0),y=w.y+(w.axis==='Y'?w.length/2:0);
-  return x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.d?r.knee:null;
+  return roofHeight(r,x,y);
 }
 
-function section(m,index,flight,i){
+function section(m,index,flight,i,dimensions){
   const {byId,wallDepth}=index,b=modelBounds(m,index),{low,high}=heightBounds(m,index);
   const alongX=!!flight&&['East','West'].includes(flight.dir);
   const cut=flight?((alongX?flight.y:flight.x)+flight.width/2):b.x+b.w/2;
@@ -222,25 +223,27 @@ function section(m,index,flight,i){
     const h=byId[r.level].z+r.knee;
     const x=X(offset(r)),end=X(offset(r)+span(r)),y=Y(-h);
     const gable=alongX?r.shape==='Gable Y':r.shape==='Gable X';
-    const side=alongX?r.y:r.x;
-    const z=Y(-h-(gable?roofRise(r):r.shape==='Flat'?0:Math.min(cut-side,side+(alongX?r.d:r.w)-cut)*r.pitch/12));
+    // Use the roof plane relative to the eave. Keep the datum separate so
+    // a large level elevation cannot round away a shallow rise.
+    const rise=gable?roofRise(r):roofHeight({...r,knee:0},alongX?r.x:cut,alongX?cut:r.y);
+    const z=Y(-h-rise);
     const profile=gable?'M'+x+' '+y+'L'+(x+end)/2+' '+z+'L'+end+' '+y:'M'+x+' '+z+'H'+end;
     v+=group(r,path(profile,aqua,3)+tx((x+end)/2,z-13,r.id+' · '+n(r.pitch)+'/12',15,aqua,'middle',600));
   }
   if(flight){
-    const s=flight,run=(s.risers-1)*s.tread,lower=byId[s.level].z,h=byId[s.to].z-lower;
+    const s=flight,{run,rise}=dimensions,lower=byId[s.level].z;
     const dir=['North','West'].includes(s.dir)?-1:1;
     const start=offset(s)+(dir===1?0:run);
     let d='M'+X(start)+' '+Y(-lower);
-    for(let j=0;j<s.risers;j++)d+=' V'+Y(-lower-h*(j+1)/s.risers)+(j<s.risers-1?' H'+X(start+(j+1)*dir*s.tread):'');
+    for(let j=0;j<s.risers;j++)d+=' V'+Y(-lower-blood().geom_step_height(rise,j+1,s.risers))+(j<s.risers-1?' H'+X(start+(j+1)*dir*s.tread):'');
     v+=group(s,path(d,aqua,3));
   }
   const title=flight?'Stair profile · '+flight.id:'Building section';
-  const detail=flight?flight.risers+' risers at '+inch((byId[flight.to].z-byId[flight.level].z)/flight.risers)+' · '+(flight.risers-1)+' treads at '+inch(flight.tread):'Typical cut';
+  const detail=flight?flight.risers+' risers at '+inch(dimensions.riser)+' · '+(flight.risers-1)+' treads at '+inch(flight.tread):'Typical cut';
   return sheet('A4'+String(i+1).padStart(2,'0'),title,(alongX?'West to east · Y ':'North to south · X ')+inch(cut)+'    /    '+detail,v+measure(),den,'Reference section. Verify roof cuts, wall tops, deck thickness, rails, landings and stair openings. Undefined footings omitted.');
 }
 
-function schedules(m,report){
+function schedules(m,report,index){
   const pages=[];
   function table(title,columns,rows,note){
     const rowCount=18;
@@ -276,7 +279,7 @@ function schedules(m,report){
   table('Door and window schedule',[['ID',140],['Wall',136],['Type',142],['From start',120],['Width × height',216],['Sill',106],['Product / detail',770]],
     m.openings.map(r=>[r.id,r.host,r.type,inch(r.offset),inch(r.w)+' × '+inch(r.h),inch(r.sill),r.detail]),'Nominal opening geometry only. Confirm rough and net clear openings, head and sill heights, flashing, glass and hardware.');
   table('Room and zone schedule',[['Zone',180],['Level',170],['Name',550],['X / Y',260],['Width × depth',255],['Gross ft²',195]],
-    m.spaces.map(r=>[r.id,r.level,r.name,location(r),inch(r.w)+' × '+inch(r.d),n(r.w*r.d/144)]),'Rectangular zone area includes low headroom. Does not establish legal habitable area. Verify wall faces after edits.');
+    m.spaces.map(r=>[r.id,r.level,r.name,location(r),inch(r.w)+' × '+inch(r.d),n(blood().room(r.w,r.d,index.byId[r.level].height,0))]),'Rectangular zone area includes low headroom. Does not establish legal habitable area. Verify wall faces after edits.');
   table('Framing schedule',[['ID',110],['Level',105],['Type',115],['X / Y',200],['Z offset',126],['Axis / length',143],['Count @ O.C.',150],['Width × depth',205],['Specification',470]],
     m.members.map(r=>[r.id,r.level,r.type,location(r),inch(r.z),r.axis+' · '+inch(r.length),r.count+' @ '+inch(r.spacing),inch(r.width)+' × '+inch(r.depth),r.spec]),'Z is the member bottom relative to the level. Repetition advances perpendicular to the axis toward increasing coordinates.');
   table('Footing schedule',[['ID',145],['Level',120],['X / Y',225],['Axis / length',180],['Base offset',160],['Width × depth',220],['Specification',570]],
@@ -292,12 +295,12 @@ export function modelSheets(model,identity){
   const pages=index.levels.map((l,i)=>plan(m,index,l,i,'plan'));
   for(const side of ['South','West','North','East'])pages.push(elevation(m,index,side,pages.length-index.levels.length+1));
   index.levels.forEach((l,i)=>{if(index.on('roofs',l.id).length)pages.push(plan(m,index,l,i,'roof'))});
-  (m.stairs.length?m.stairs:[null]).forEach((s,i)=>pages.push(section(m,index,s,i)));
+  (m.stairs.length?m.stairs:[null]).forEach((s,i)=>pages.push(section(m,index,s,i,report.flights[i])));
   index.levels.forEach((l,i)=>{
     if(!i||index.on('footings',l.id).length)pages.push(plan(m,index,l,i,'base'));
     pages.push(plan(m,index,l,i,'frame'));
   });
-  const all=pages.concat(schedules(m,report));
+  const all=pages.concat(schedules(m,report,index));
   if(!identity)return all;
   const project=Array.from(String(identity.name||'Building').replace(/[\u0000-\u001f]/g,' ')).slice(0,39).join('');
   const revision=Number.isSafeInteger(identity.revision)&&identity.revision>0?'Rev '+identity.revision:'Draft';

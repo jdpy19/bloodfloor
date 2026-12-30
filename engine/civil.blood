@@ -1,0 +1,365 @@
+namespace fieldwork
+
+// BF-ENGINE, IN-SURVEY and NIST-FOOT. Use the same local feet and south
+// positive coordinates as the design. Survey control remains external.
+@derive(Copy)
+priv struct EngPoint { x: f64, y: f64, z: f64 = 0.0 }
+
+priv fn eng_pt(x: f64, y: f64) -> EngPoint { EngPoint { x, y } }
+
+priv fn eng_at(ring: [f64], index: u64) -> EngPoint {
+    let i = (2*index)%ring.len()
+    eng_pt(ring[i],ring[i+1])
+}
+
+priv fn eng_cross(a: EngPoint, b: EngPoint, c: EngPoint) -> f64 {
+    (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+}
+
+priv fn eng_point_distance(p: EngPoint, a: EngPoint, b: EngPoint) -> f64 {
+    let x = b.x-a.x
+    let y = b.y-a.y
+    let denom = x*x+y*y
+    if denom == 0.0 { return scaled_hypot(p.x-a.x,p.y-a.y) }
+    let t = std.f64.clamp(((p.x-a.x)*x+(p.y-a.y)*y)/denom,0.0,1.0)
+    scaled_hypot(p.x-a.x-x*t,p.y-a.y-y*t)
+}
+
+priv fn eng_separation(a: EngPoint, b: EngPoint, c: EngPoint, d: EngPoint) -> f64 {
+    if eng_cross(a,b,c)*eng_cross(a,b,d) < 0.0 && eng_cross(c,d,a)*eng_cross(c,d,b) < 0.0 { return 0.0 }
+    std.num.min(std.num.min(eng_point_distance(a,c,d),eng_point_distance(b,c,d)),
+                std.num.min(eng_point_distance(c,a,b),eng_point_distance(d,a,b)))
+}
+
+priv fn eng_disjoint(a: f64, b: f64, u: f64, v: f64) -> bool {
+    std.num.max(a,b)+ENG_EPS < std.num.min(u,v) || std.num.min(a,b)-ENG_EPS > std.num.max(u,v)
+}
+
+priv fn eng_simple(poly: [f64]) -> bool {
+    if poly.len() < 6 || poly.len() > 1000 || polygon_area(poly)*2.0 < ENG_EPS { return false }
+    let n = poly.len()/2
+    for i in 0..n {
+        let a = eng_at(poly,i)
+        let b = eng_at(poly,i+1)
+        let c = eng_at(poly,i+2)
+        if scaled_hypot(a.x-b.x,a.y-b.y) < ENG_EPS || eng_point_distance(c,a,b) < ENG_EPS || eng_point_distance(a,b,c) < ENG_EPS {
+            return false
+        }
+        for j in (i+2)..n {
+            if i == 0 && j == n-1 { continue }
+            let u = eng_at(poly,j)
+            let v = eng_at(poly,j+1)
+            if eng_disjoint(a.x,b.x,u.x,v.x) || eng_disjoint(a.y,b.y,u.y,v.y) { continue }
+            if eng_separation(a,b,u,v) < ENG_EPS { return false }
+        }
+    }
+    true
+}
+
+priv fn eng_gap(distance: f64, limit: f64, margin: f64) -> f64 {
+    if distance <= ENG_EPS || distance+margin < limit-ENG_EPS { return ENG_FAIL }
+    if distance-margin < limit-ENG_EPS { return ENG_REVIEW }
+    ENG_PASS
+}
+
+priv fn eng_rect(mut corners: [f64], x: f64, y: f64, w: f64, d: f64) {
+    corners[0] = x
+    corners[1] = y
+    corners[2] = x+w
+    corners[3] = y
+    corners[4] = x+w
+    corners[5] = y+d
+    corners[6] = x
+    corners[7] = y+d
+}
+
+priv fn eng_parts(p: [f64], parts: [f64], mut rects: [f64]) -> bool {
+    for i in 0..(rects.len()/8) {
+        let j = i*4
+        let (x,y,w,d): (f64,f64,f64,f64) = if p[7] == 1.0 {
+            if i == 0 { (0.0,0.0,p[2],p[3]) } else { ((p[2]-288.0)/2.0,p[3],288.0,p[4]) }
+        } else { (parts[j],parts[j+1],parts[j+2],parts[j+3]) }
+        if !eng_numeric(x,-1.0e7,1.0e7,false) || !eng_numeric(y,-1.0e7,1.0e7,false)
+            || !eng_numeric(w,0.0,1.0e7,false) || !eng_numeric(d,0.0,1.0e7,false) || w == 0.0 || d == 0.0 { return false }
+        eng_rect(mut rects[(i*8)..],p[0]+x/12.0,p[1]+y/12.0,w/12.0,d/12.0)
+    }
+    true
+}
+
+priv fn eng_offset(poly: [f64], rects: [f64]) -> (f64,f64,bool) {
+    let distance = std.f64.INFINITY
+    let edge = std.f64.NAN
+    let fits = rects.len() != 0
+    for i in 0..(poly.len()/2) {
+        let a = eng_at(poly,i)
+        let b = eng_at(poly,i+1)
+        for j in 0..(rects.len()/8) {
+            let rect = rects[(j*8)..(j*8+8)]
+            for k in 0u64..4u64 {
+                let corner = eng_at(rect,k)
+                let offset = eng_separation(a,b,corner,eng_at(rect,k+1))
+                if offset < distance {
+                    distance = offset
+                    edge = (i+1).to_f64()
+                }
+                if i == 0 && polygon_inside(poly,corner.x,corner.y) != 1 { fits = false }
+            }
+        }
+    }
+    (distance,edge,fits && distance > ENG_EPS)
+}
+
+// p: x,y,width,depth,porch,lotW,lotD,template,east,north,grid,datum,
+// uniform setback,uncertainty. Return the local footprint and optional
+// projected coordinates after the fixed 256-element findings buffer.
+@export("eng_survey")
+pub fn eng_survey(p: [f64], points: [f64], parts: [f64], documented: bool, mut out: [f64]) -> i32 {
+    if p.len() != 14 || points.len() > 1000 || points.len()%2 != 0 { return -1 }
+    for n in p[..7] { if !eng_numeric(n,-1.0e7,1.0e7,false) { return -1 } }
+    for n in points { if !eng_numeric(n,-1.0e7,1.0e7,false) { return -1 } }
+    if parts.len() > 2000 || parts.len()%4 != 0 { return -2 }
+    let num_rects = if p[7] == 1.0 { 2u64 } else { parts.len()/4 }
+    let num_points = if points.len() == 0 { 8u64 } else { points.len() }
+    let boundary = 256+num_points
+    let grid = boundary+8*num_rects
+    if out.len() < grid+num_points { return -3 }
+    eng_begin(mut out,documented)
+    if points.len() == 0 { eng_rect(mut out[256..boundary],0.0,0.0,p[5],p[6]) }
+    else { for i in 0..points.len() { out[256+i] = points[i] } }
+    if !eng_parts(p,parts,mut out[boundary..grid]) { return -2 }
+    let valid = eng_simple(out[256..boundary])
+    out[25] = if valid { 1.0 } else { 0.0 }
+    out[26] = 0.0
+    out[27] = boundary.to_f64()
+    out[28] = grid.to_f64()
+    if !valid {
+        eng_note(mut out,"LOT",ENG_FAIL)
+    } else {
+        let area = polygon_area(out[256..boundary])
+        out[4] = area
+        out[5] = area/43560.0
+        if num_rects == 0 {
+            eng_note(mut out,"FOOTPRINT",ENG_UNKNOWN)
+        } else {
+            let (distance,edge,fits) = eng_offset(out[256..boundary],out[boundary..grid])
+            out[6] = distance
+            out[7] = edge
+            out[26] = if fits { 1.0 } else { 0.0 }
+            if !fits { eng_note(mut out,"FOOTPRINT",ENG_FAIL) }
+            else if !p[12].is_finite() || !p[13].is_finite() { eng_note(mut out,"OFFSET",ENG_UNKNOWN) }
+            else { eng_note(mut out,"OFFSET",eng_gap(distance,p[12],p[13])) }
+        }
+    }
+    if valid && p[8].is_finite() && p[9].is_finite() && p[10] == 1.0 && p[11] == 1.0 {
+        for i in 0..(num_points/2) {
+            out[grid+2*i] = p[8]+out[256+2*i]
+            out[grid+2*i+1] = p[9]-out[257+2*i]
+        }
+        out[29] = 1.0
+        eng_note(mut out,"GRID",ENG_REVIEW)
+    } else {
+        out[29] = 0.0
+        eng_note(mut out,"GRID",ENG_UNKNOWN)
+    }
+    0
+}
+
+priv fn eng_easement(r: [f64], rects: [f64], mut out: [f64]) {
+    if !eng_require(mut out,r,6) { return }
+    if rects.len() == 0 {
+        eng_note(mut out,"SHAPE",ENG_UNKNOWN)
+        return
+    }
+    let a = eng_pt(r[0],r[1])
+    let b = eng_pt(r[2],r[3])
+    let distance = std.f64.INFINITY
+    for i in 0..(rects.len()/8) {
+        let rect = rects[(i*8)..(i*8+8)]
+        if polygon_inside(rect,a.x,a.y) == 1 || polygon_inside(rect,b.x,b.y) == 1 {
+            distance = 0.0
+            break
+        }
+        for j in 0u64..4u64 {
+            distance = std.num.min(distance,eng_separation(eng_at(rect,j),eng_at(rect,j+1),a,b))
+        }
+    }
+    eng_values(mut out,[distance,distance-r[4]])
+    eng_note(mut out,"EXCLUSION",eng_gap(distance,r[4],r[5]))
+}
+
+priv fn eng_gravity(r: [f64], mut out: [f64]) {
+    if !eng_require(mut out,r,10) { return }
+    let run = scaled_hypot(r[2]-r[0],r[3]-r[1])
+    let fall = r[4]-r[5]
+    let slope = if run > ENG_EPS { fall*100.0/run } else { std.f64.NAN }
+    let crown = (r[9]+r[8])/12.0
+    let cover = std.num.min(r[6]-r[4],r[7]-r[5])-crown
+    eng_values(mut out,[run,fall,slope,cover])
+    if run <= ENG_EPS {
+        eng_note(mut out,"RUN",ENG_FAIL)
+        return
+    }
+    eng_compare(mut out,"SLOPE",slope,r[10],true)
+    eng_compare(mut out,"COVER",cover,r[11],true)
+    if slope <= 0.0 { eng_note(mut out,"FALL",ENG_FAIL) }
+}
+
+priv fn eng_drainage(r: [f64], mut out: [f64]) {
+    if !eng_require(mut out,r,6) { return }
+    // FHWA HDS-2 §6.2. Conventional peak estimate in customary units.
+    if r[2] < r[3] {
+        eng_note(mut out,"STORM",ENG_UNKNOWN)
+        return
+    }
+    let before = r[0]*r[1]*r[4]
+    let after = r[0]*r[1]*r[5]
+    eng_values(mut out,[before,after,after-before])
+    eng_compare(mut out,"PEAK",after,r[6],false)
+}
+
+priv fn eng_disturbance(r: [f64], mut out: [f64]) {
+    if !eng_require(mut out,r,3) { return }
+    // IDEM CSGP. Single-family lots in a development use the lesser
+    // of half an acre or the actual area for this contribution.
+    let residential = r[0] == 1.0
+    let area = if residential { std.num.min(0.5,r[2]) } else { r[2] }
+    eng_values(mut out,[r[1]*area])
+    out[33] = r[0]
+    eng_note(mut out,"AREA",ENG_REVIEW)
+}
+
+// BF-ENGINE earthwork. Each vertex z is the difference in elevations,
+// finished minus existing. Interpolate that difference at the very same
+// crossing as the plan coordinates. Split the mesh at zero before summing.
+priv fn eng_mix(a: EngPoint, b: EngPoint, t: f64) -> EngPoint {
+    EngPoint { x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, z:a.z+(b.z-a.z)*t }
+}
+
+priv fn eng_clip(poly: [EngPoint], mut result: [EngPoint], side: |EngPoint| -> f64) -> u64 {
+    let count = 0u64
+    for i in 0..poly.len() {
+        let a = poly[i]
+        let b = poly[(i+1)%poly.len()]
+        let v = side(a)
+        let w = side(b)
+        if v >= 0.0 {
+            result[count] = a
+            count += 1
+        }
+        if (v < 0.0) != (w < 0.0) {
+            result[count] = eng_mix(a,b,v/(v-w))
+            count += 1
+        }
+    }
+    count
+}
+
+priv fn eng_volume(t: [EngPoint], sign: f64) -> f64 {
+    let poly = [eng_pt(0.0,0.0); 6]
+    let n = eng_clip(t,mut poly) { p => sign*p.z }
+    if n < 3 { return 0.0 }
+    let total = 0.0f64
+    let a = poly[0]
+    for i in 1..(n-1) {
+        let b = poly[i]
+        let c = poly[i+1]
+        total += std.f64.abs(eng_cross(a,b,c))*(a.z+b.z+c.z)/6.0
+    }
+    std.f64.abs(total)/27.0
+}
+
+// A half-plane clips each input edge to at most two vertices. Even in
+// degenerate cases 3 × 2^3 slots suffice. Shared edges have zero area.
+priv fn eng_overlap(a: [f64], b: [EngPoint]) -> bool {
+    let path = [eng_pt(0.0,0.0); 24]
+    let temp = [eng_pt(0.0,0.0); 24]
+    let dir = std.f64.signum(eng_cross(b[0],b[1],b[2]))
+    let n = 3u64
+    for i in 0..n { path[i] = eng_pt(a[2*i],a[2*i+1]) }
+    for i in 0..b.len() {
+        let u = b[i]
+        let v = b[(i+1)%b.len()]
+        n = eng_clip(path[..n],mut temp) { p => eng_cross(u,v,p)*dir }
+        if n < 3 { return false }
+        for j in 0..n { path[j] = temp[j] }
+    }
+    let area = 0.0f64
+    for i in 0..n { area += eng_cross(path[0],path[i],path[(i+1)%n]) }
+    std.f64.abs(area) > ENG_EPS
+}
+
+priv fn eng_vertex(r: [f64], i: u64) -> EngPoint {
+    EngPoint { x:r[i], y:r[i+1], z:r[i+3]-r[i+2] }
+}
+
+priv fn eng_grade(r: [f64], previous: [f64], mut out: [f64]) {
+    if !eng_require(mut out,r,12) { return }
+    let a = eng_vertex(r,0)
+    let b = eng_vertex(r,4)
+    let c = eng_vertex(r,8)
+    let triangle = [a,b,c]
+    let area = std.f64.abs(eng_cross(a,b,c))/2.0
+    eng_values(mut out,[a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z,area,eng_volume(triangle,-1.0),eng_volume(triangle,1.0)])
+    if area < ENG_EPS {
+        eng_note(mut out,"SIZE",ENG_FAIL)
+        return
+    }
+    out[31] = 1.0
+    for i in 0..(previous.len()/6) {
+        if eng_overlap(previous[(6*i)..],triangle) {
+            out[32] = i.to_f64()
+            eng_note(mut out,"MESH",ENG_FAIL)
+            return
+        }
+    }
+    eng_note(mut out,"MESH",ENG_REVIEW)
+}
+
+test "civil irregular rings, contacts and uncertainty bands" {
+    let p: [f64;14] = [84.0,90.0,720.0,480.0,72.0,240.0,360.0,1.0,100.0,500.0,1.0,1.0,84.0,0.01]
+    let out = [0.0f64;300]
+    assert eng_survey(p,[],[],true,mut out) == 0
+    assert out[4] == 86400.0 && out[6] == 84.0 && out[7] == 4.0
+    assert out[26] == 1.0 && out[29] == 1.0
+    assert out[284] == 340.0 && out[285] == 140.0
+    assert eng_gap(84.0,84.0,0.01) == ENG_REVIEW
+    assert eng_gap(84.0,84.0,0.0) == ENG_PASS
+    assert eng_gap(84.0,85.0,0.0) == ENG_FAIL
+    assert eng_survey(p,[0.0,0.0,100.0,0.0,100.0,95.0,103.0,95.0,103.0,0.0,240.0,0.0,240.0,360.0,0.0,360.0],[],true,mut out) == -3
+    assert eng_survey(p,[0.0,0.0,140.0,180.0,0.0,180.0,200.0,0.0],[],true,mut out) == 0
+    assert out[1] == ENG_FAIL && out[25] == 0.0
+    p[7] = 0.0
+    assert eng_survey(p,[],[0.0,0.0,0.0,10.0],true,mut out) == -2
+    assert eng_survey(p,[],[],true,mut out) == 0 && out[1] == ENG_UNKNOWN
+}
+
+test "mixed cut and fill and repeated earthwork" {
+    let t: [f64;12] = [0.0,0.0,0.0,1.0,18.0,0.0,0.0,-1.0,0.0,12.0,0.0,-1.0]
+    let out = [0.0f64; 256]
+    eng_begin(mut out,true)
+    eng_grade(t,[],mut out)
+    assert out[1] == ENG_REVIEW && out[13] == 108.0
+    assert out[14] == 5.0/3.0 && out[15] == 1.0/3.0
+    eng_begin(mut out,true)
+    eng_grade(t,[18.0,12.0,18.0,0.0,0.0,12.0],mut out)
+    assert out[1] == ENG_REVIEW
+    eng_begin(mut out,true)
+    eng_grade(t,[1.0,1.0,18.0,0.0,0.0,12.0],mut out)
+    assert out[1] == ENG_FAIL && out[32] == 0.0
+}
+
+test "civil water, storm, corridor and common-plan limits" {
+    let out = [0.0f64; 256]
+    eng_begin(mut out,true)
+    eng_gravity([0.0,0.0,60.0,80.0,900.0,899.0,906.0,904.0,11.0,1.0,1.0,4.0],mut out)
+    assert out[1] == ENG_PASS && out[4] == 100.0 && out[7] == 4.0
+    eng_begin(mut out,true)
+    eng_drainage([5.0,4.0,20.0,15.0,0.2,0.65,11.0],mut out)
+    assert out[4] == 4.0 && out[5] == 13.0 && out[1] == ENG_FAIL
+    eng_begin(mut out,true)
+    eng_easement([1.0,1.0,1.0,2.0,0.0,0.0],[0.0,0.0,4.0,0.0,4.0,4.0,0.0,4.0],mut out)
+    assert out[4] == 0.0 && out[1] == ENG_FAIL
+    eng_begin(mut out,true)
+    eng_disturbance([1.0,2.0,1.2],mut out)
+    assert out[4] == 1.0 && out[1] == ENG_REVIEW
+}

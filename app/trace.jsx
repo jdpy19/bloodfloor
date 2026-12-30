@@ -1,5 +1,6 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
+import {blood} from '../domain/blood.js'
 import {fields} from '../domain/project.js'
 
 const dimensions={
@@ -11,7 +12,7 @@ const dimensions={
 const empty=()=>Array.from({length:4},()=>['',''])
 const markers='ABCD'
 const ink=i=>i<2?'#08614d':'#ac431b'
-const distance=([x,y],[u,v])=>Math.hypot(u-x,v-y)
+const distance=([x,y],[u,v])=>blood().measure_trace(x,y,u,v)
 const pairGrid={display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(0,1fr)',gap:10}
 const length=n=>Math.floor(n/12)+'′ '+n%12+'″'
 
@@ -59,9 +60,9 @@ export default function Trace({d,apply}){
   const valid=pt=>Boolean(photo)&&pt.every((v,k)=>v!==''&&Number.isFinite(+v)&&+v>=0&&+v<=(k?photo.h:photo.w))
   const segment=i=>valid(points[i])&&valid(points[i+1])?distance(points[i],points[i+1]):null
   const ab=segment(0),cd=segment(2),reference=Number(known)*unit
-  const result=ab>0&&cd>0&&reference>0?reference*cd/ab:NaN
-  const rounded=Math.round(result)
-  const allowed=rounded>=lo&&rounded<=hi
+  const result=blood().measure_length(ab,cd,known,unit,0)
+  const rounded=blood().measure_length(ab,cd,known,unit,1)
+  const allowed=!!blood().within_bounds(rounded,lo,hi)
   const same=rounded===d.p[target]
   function place(e){
     if(active<0)return

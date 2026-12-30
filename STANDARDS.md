@@ -8,6 +8,7 @@ Bloodfloor separates the **software baseline** from the **project basis**. The s
 | --- | --- |
 | Find the controls behind one file | `npm run standards -- server/access.mjs` |
 | Inspect a decision and its tests | `npm run standards -- BF-DR` |
+| Review the [Blood migration](docs/BLOOD.md) | `npm run standards -- BF-BLOOD` |
 | Find decisions informed by a source | `npm run standards -- ISO-19650-4` |
 | Read the entire software map as JSON | `npm run --silent standards -- --json` |
 | Inspect a specific design | `node cli.mjs standards review house.json` |

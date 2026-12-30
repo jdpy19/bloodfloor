@@ -755,6 +755,7 @@ test('status notices expire and downloaded blob URLs are released after the down
     delayed.set(ms,fn);
     return {unref(){}};
   });
+  const create=t.mock.method(URL,'createObjectURL');
   const revoke=t.mock.method(URL,'revokeObjectURL');
   await start('','/api/projects');
   assert.match(q('.toast').textContent,/No connection/);
@@ -763,8 +764,16 @@ test('status notices expire and downloaded blob URLs are released after the down
   await click('Export');
   await click(/^Private project backup/);
   assert.equal(downloads.size,1);
-  assert.equal(revoke.mock.callCount(),0);
+  // A previous test's real timer can fire during this assertion on a busy
+  // runner. Check the lifetime of this download's specific object URL.
+  const [blob]=downloads.values();
+  assert.ok(blob);
+  const created=create.mock.calls.filter(c=>c.arguments[0]===blob);
+  assert.equal(created.length,1);
+  const href=created[0].result;
+  assert.match(href,/^blob:/);
+  const released=()=>revoke.mock.calls.filter(c=>c.arguments[0]===href).length;
+  assert.equal(released(),0);
   await turn(delayed.get(20000));
-  assert.equal(revoke.mock.callCount(),1);
-  assert.match(revoke.mock.calls[0].arguments[0],/^blob:/);
+  assert.equal(released(),1);
 });

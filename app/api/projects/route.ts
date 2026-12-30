@@ -48,6 +48,7 @@ export async function POST(req:Request) {
         typeof base!=='number'||!Number.isSafeInteger(base)||base<0||base>=Number.MAX_SAFE_INTEGER||
         typeof reason!=='string'||reason.length>160||!reason.trim()||/[\u0000-\u001f\u007f]/.test(reason))
       return json({error:'Check project ID, revision and change summary.'},400);
+    const engine=await load(wasm);
     let data;
     try{
       data=validate(payload.data);
@@ -64,7 +65,6 @@ export async function POST(req:Request) {
           return json({error:'Preserve previously saved records. Append a new entry or superseding edition.'},422);
       }
     }
-    const engine=await load(wasm);
     const review=engine(data);
     if(!review.lot.valid)return json({error:'Resolve crossing or repeated parcel edges before saving.'},422);
     const records:Record<string,{file:Evidence|null}>=data.records;

@@ -32,7 +32,7 @@ export function Inspector({d,engine,report,part,setPart,sheet,select,change,open
   const problem=report.checks.find(c=>c.state==='fail');
   const land=()=> <>
     <h3>Site placement</h3>
-    <div className="metricline"><span>Lot area</span><b>{report.lot.valid?fmt(report.lot.area/43560)+' ac':'Invalid'}</b></div>
+    <div className="metricline"><span>Lot area</span><b>{report.lot.valid?fmt(engine.blood.rule_acres(report.lot.area))+' ac':'Invalid'}</b></div>
     <p className="subtle">{p.points.length?'Imported polygon · Local projection':'Illustrative rectangle · South frontage'}. Offsets use the northwest bounding corner.</p>
     <div className="fields">{!p.points.length&&controls(['lotW','lotD'])}{controls(['x','y'])}</div>
     <button className="outline fill" onClick={()=>open('parcel')}><MapPinned/>Import parcel</button>

@@ -13,7 +13,7 @@ writeFileSync('public/house.svg',modelSheets(model).find(s=>s.code==='A201').svg
 execFileSync('sh',['package-kit.sh']);
 await build({
   entryPoints:['app/client.jsx'],bundle:true,platform:'browser',jsx:'automatic',
-  define:{'process.env.NODE_ENV':'"production"'},target:'es2022',minify:true,
+  define:{'import.meta.url':'undefined','globalThis.process':'undefined','process.env.NODE_ENV':'"production"'},target:'es2022',minify:true,
   external:['/dm-sans.woff2'],outfile:'dist/studio.js'
 });
 await build({

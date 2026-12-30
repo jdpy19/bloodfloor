@@ -2,6 +2,12 @@
 
 **Review date** 30 December 2026. Scope covers the 0.4.0 standalone distribution, its build, data paths, recovery tools and sample exports. Evidence comes from source review and defensive tests. This is an internal assessment. It excludes independent penetration testing, operator infrastructure and professional certification. See [release decisions](READINESS.md) and [control traceability](STANDARDS.md).
 
+## 0.5.0 engine changes
+
+A single WebAssembly module now handles calculations, review rules and release decisions. Both host loaders check the interface revision and require a denied release before accepting a module. The CLI also denies release independently. The browser blocks project access on startup failure. The build verifies the exact artifact digest, the exported symbols, zero module imports, license notices and agreement of the two copies. CI rebuilds the module and compares it with the checked-in bytes.
+
+These checks detect accidental drift. They cannot authenticate software from a compromised distributor. Treat the compiler and linker as trusted build inputs. Keep build tools off the production host when using the reviewed artifacts. Validate project shapes and bound collection sizes before passing arrays to Blood. See [engine checks and limitations](docs/BLOOD.md).
+
 ## Trust boundaries
 
 - **Local owner** — Use one trusted operating system account, a private browser profile and encrypted storage. The listener accepts only IPv4 loopback with a fixed Host and a unique local password. Never forward this listener. Browser Basic credentials may remain cached. Stop the service, close the profile and rotate the password after suspected exposure. Anyone holding it can act as the owner, including clients with direct HTTP access.

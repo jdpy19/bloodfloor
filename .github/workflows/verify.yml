@@ -25,16 +25,21 @@ jobs:
         env:
           BLOODFLOOR_CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: npm run check
-      - name: Verify Blood source in the VM
+      - name: Compare reports with the pinned 0.4.0 release
+        run: npm run equivalence
+      - name: Rebuild Blood, run both test engines and require full function coverage
         run: |
           set -euo pipefail
           work=$(mktemp -d)
           curl -fsSL --retry 2 https://github.com/anomalyco/blood/releases/download/v0.0.27/blood-0.0.27-linux-x86_64.tar.gz -o "$work/blood.tar.gz"
           echo "cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a  $work/blood.tar.gz" | sha256sum -c -
           tar -xzf "$work/blood.tar.gz" -C "$work"
-          cd engine
-          "$work/blood" check
-          "$work/blood" test --engine vm
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19
+          export PATH="$work:/usr/lib/llvm-19/bin:$PATH"
+          sh build-engine.sh
+          git diff --exit-code -- engine/fieldwork.wasm public/fieldwork.wasm
+          npm run coverage:blood
       - name: Desktop and mobile viewport checks
         run: CHROME_BIN="$(command -v google-chrome)" npm run browser
       - name: Parse DXF, IFC and PDF independently

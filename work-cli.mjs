@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { starter, validate, propose, delta, basis, policy, recordState, tasks } from './domain/project.js';
 import { standardsReview } from './domain/standards.js';
-import { load } from './domain/verify.js';
+import { load, verdicts } from './domain/verify.js';
+import { blood } from './domain/blood.js';
 import { drawings, showcase, svgFile } from './drawings/deliver.js';
 import { dxf } from './drawings/cad.js';
 import { ifc } from './drawings/bim.js';
@@ -70,7 +71,7 @@ function envelope(edit, id) {
 }
 
 function failed(checks, strict) {
-  return checks.some(c => c.state === 'fail' || (strict && c.state !== 'pass'));
+  return checks.some(c => blood().rule_blocks(verdicts.indexOf(c.state), strict));
 }
 function json(data) {
   return JSON.stringify(data, null, 2) + '\n';
@@ -154,7 +155,7 @@ export async function coordinate(command, { d, id, agent }, verify, strict, edit
     }
     default: throw Error('Unknown command');
   }
-  const pending = strict && detail.gates?.some(g => g.missing.length || g.blockers.length);
+  const pending = strict && detail.gates?.some(g => !blood().rule_ready(g.missing.length,g.blockers.length));
   return {
     out: json({ ...id, command, policy, scope, approval: false, allowedToBuild: false, note,
       summary: counts(selected), checks: selected, ...detail }),

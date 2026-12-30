@@ -1,0 +1,631 @@
+namespace fieldwork
+
+// BF-ENGINE and BF-TRACE. The report format and wording belong to the
+// client. Routing, eligibility, uncertainty and numerical comparisons stay
+// here. Values are in international feet on site and inches in the building.
+// ABI verdicts include the two original clearance outcomes and uncertainty.
+priv const RULE_FAIL: i32 = 0
+priv const RULE_PASS: i32 = 1
+priv const RULE_REVIEW: i32 = 2
+priv const RULE_UNKNOWN: i32 = 3
+priv const RULE_UNSUPPORTED: i32 = 4
+priv const RULE_OMIT: i32 = -1
+
+priv fn rule_test(ok: bool) -> i32 {
+    if ok { RULE_PASS } else { RULE_FAIL }
+}
+
+priv fn rule_compare(known: bool, ok: bool) -> i32 {
+    if known { rule_test(ok) } else { RULE_UNKNOWN }
+}
+
+// BF-TRACE. A reserved finding cannot become a pass by supplying a number
+// or recording a document. Fail closed on an unrecognized internal ID.
+@export("rule_reserved")
+pub fn rule_reserved(id: [u8]) -> i32 {
+    if std.bytes.eq(id,b"ROOF-Z") || std.bytes.eq(id,b"SITE-EVIDENCE") ||
+        std.bytes.eq(id,b"R311-REVIEW") || std.bytes.eq(id,b"DOCS") ||
+        std.bytes.eq(id,b"CODE-UNIFORMITY") || std.bytes.eq(id,b"CUSTOM") { return RULE_REVIEW }
+    if std.bytes.eq(id,b"STR") || std.bytes.eq(id,b"CIV") ||
+        std.bytes.eq(id,b"MEP") || std.bytes.eq(id,b"OCC") { return RULE_UNSUPPORTED }
+    if std.bytes.eq(id,b"CODE-PACKET") { return RULE_UNKNOWN }
+    RULE_FAIL
+}
+
+// A valid polygon may still fail placement. Only these two definite
+// placement outcomes establish that the polygon itself was usable.
+@export("rule_geometry")
+pub fn rule_geometry(placement: i32) -> i32 {
+    rule_test(placement == RULE_PASS || placement == RULE_FAIL)
+}
+
+// BF-MODEL. The concept template rejects edges shorter than 0.00001 ft,
+// reversed adjacent edges and all intersections between remote edges.
+// The separate surveyed footprint worksheet has its own documented tolerance.
+@export("rule_lot")
+pub fn rule_lot(pts: [f64], x: f64, y: f64, width: f64, depth: f64, porch: f64) -> i32 {
+    let n = pts.len()
+    if parcel_area(pts) <= 0.0 { return RULE_UNKNOWN }
+    let i: u64 = 0
+    while i < n {
+        let j = (i + 2) % n
+        let k = (i + n - 2) % n
+        let ax = pts[i]
+        let ay = pts[i + 1]
+        let bx = pts[j]
+        let by = pts[j + 1]
+        let px = pts[k]
+        let py = pts[k + 1]
+        if scaled_hypot(bx - ax, by - ay) < 0.00001 { return RULE_UNKNOWN }
+        if intersects(ax,ay,bx,by,px,py,px,py) == 1 { return RULE_UNKNOWN }
+        if intersects(px,py,ax,ay,bx,by,bx,by) == 1 { return RULE_UNKNOWN }
+        let other = i + 4
+        while other < n && !(i == 0 && other == n - 2) {
+            let end = (other + 2) % n
+            if intersects(ax,ay,bx,by,pts[other],pts[other + 1],pts[end],pts[end + 1]) == 1 {
+                return RULE_UNKNOWN
+            }
+            other += 2
+        }
+        i += 2
+    }
+    let w = width / 12.0
+    let bottom = y + depth / 12.0
+    let left = x + w / 2.0 - 12.0
+    let right = left + 24.0
+    let south = bottom + porch / 12.0
+    let wall: [f64; 16] = [
+        x,y,x+w,y,x+w,bottom,right,bottom,
+        right,south,left,south,left,bottom,x,bottom
+    ]
+    // Vertices alone miss a concave lot crossing the middle of a wall.
+    i = 0
+    while i < wall.len() {
+        let j = (i + 2) % wall.len()
+        if inside(pts,wall[i],wall[i+1]) != 1 { return RULE_FAIL }
+        let u: u64 = 0
+        while u < pts.len() {
+            let v = (u + 2) % pts.len()
+            if intersects(pts[u],pts[u+1],pts[v],pts[v+1],wall[i],wall[i+1],wall[j],wall[j+1]) == 1 {
+                return RULE_FAIL
+            }
+            u += 2
+        }
+        i += 2
+    }
+    RULE_PASS
+}
+
+@export("rule_acres")
+pub fn rule_acres(area: f64) -> f64 { area / 43560.0 }
+
+// Rectangular setback assumptions do not transfer to a parcel polygon.
+@export("rule_setback_mode")
+pub fn rule_setback_mode(vertices: i32) -> i32 {
+    if vertices == 0 { RULE_OMIT } else { RULE_UNSUPPORTED }
+}
+
+@export("rule_grade")
+pub fn rule_grade(start: f64, end: f64, run: f64) -> f64 {
+    if !std.f64.is_finite(start) || !std.f64.is_finite(end) || !std.f64.is_finite(run) {
+        return std.f64.NAN
+    }
+    slope(start,end,run)
+}
+
+@export("rule_offset")
+pub fn rule_offset(measured: f64, required: f64, uncertainty: f64) -> i32 {
+    if !std.f64.is_finite(required) || !std.f64.is_finite(uncertainty) { return RULE_UNKNOWN }
+    clearance(measured,required,uncertainty)
+}
+
+// 865 IAC 1-12-7. Only a surveyor-reported point pair of the selected class.
+@export("rule_precision")
+pub fn rule_precision(distance: f64, error: f64) -> i32 {
+    rule_compare(std.f64.is_finite(distance) && std.f64.is_finite(error), error <= survey_limit(distance) + 0.0000000001)
+}
+
+// R401.3 with the Indiana amendment. One pervious ten-foot transect.
+@export("rule_fall")
+pub fn rule_fall(wall: f64, out: f64) -> i32 {
+    rule_compare(std.f64.is_finite(wall) && std.f64.is_finite(out), fall_inches(wall,out) >= 6.0 - 0.000000001)
+}
+
+@export("rule_window")
+pub fn rule_window(w: f64, h: f64, sill: f64) -> i32 {
+    if !std.f64.is_finite(w) || !std.f64.is_finite(h) || !std.f64.is_finite(sill) {
+        return RULE_UNKNOWN
+    }
+    rule_test(escape_window(w,h,sill,1) == 1.0)
+}
+
+// The proposal must use an integer riser count inside the editable template.
+@export("rule_correction")
+pub fn rule_correction(rise: f64, count: i32, tread: f64) -> f64 {
+    let minimum = stair(rise,count,tread,4)
+    if minimum >= 13.0 && minimum <= 18.0 && minimum > count.to_f64() { minimum } else { 0.0 }
+}
+
+// Plan-only kitchen clearance. Keep rounding at the layout grid boundary.
+@export("rule_kitchen_gap")
+pub fn rule_kitchen_gap(depth: f64, run: f64) -> f64 {
+    depth - 60.0 - run - std.f64.floor(depth * 0.42 + 0.5)
+}
+
+@export("rule_kitchen_fit")
+pub fn rule_kitchen_fit(depth: f64, run: f64) -> i32 {
+    rule_test(depth - 60.0 - run >= std.f64.floor(depth * 0.42 + 0.5))
+}
+
+@export("rule_rise")
+pub fn rule_rise(lower: f64, upper: f64) -> f64 { upper - lower }
+
+// R311.7.5.1 and .2 as amended. R311.7.3 uses the full rise, not a step.
+@export("rule_stair")
+pub fn rule_stair(rise: f64, count: i32, tread: f64, width: f64, key: i32) -> i32 {
+    match key {
+        0 => rule_test(stair(rise,count,tread,2) == 1.0),
+        1 => rule_test(stair(rise,count,tread,3) == 1.0),
+        2 => rule_test(rise > 0.0 && rise <= 151.0),
+        3 => rule_test(width >= 36.0),
+        4 => if count >= 4 { RULE_REVIEW } else { RULE_OMIT },
+        _ => RULE_UNKNOWN
+    }
+}
+
+@export("rule_finished_flight")
+pub fn rule_finished_flight(values: [f64], risers: bool) -> i32 {
+    if values.len() == 0 { return RULE_UNKNOWN }
+    if flight(values,3) != 1.0 { return RULE_FAIL }
+    if risers { rule_test(flight(values,1) <= 8.25) } else { rule_test(flight(values,0) >= 9.0) }
+}
+
+@export("rule_spread")
+pub fn rule_spread(values: [f64]) -> f64 { flight(values,1) - flight(values,0) }
+
+@export("rule_different")
+pub fn rule_different(actual: i32, expected: i32, total: f64, rise: f64, length: f64, run: f64) -> bool {
+    actual != expected || std.f64.abs(total - rise) > 0.0000001 || std.f64.abs(length - run) > 0.0000001
+}
+
+test "concept footprint checks the porch and rejects polygon defects" {
+    let lot: [f64; 8] = [0.0,0.0,100.0,0.0,100.0,100.0,0.0,100.0]
+    assert rule_lot(lot,20.0,20.0,720.0,480.0,72.0) == RULE_PASS
+    assert rule_lot(lot,20.0,54.0,720.0,480.0,72.0) == RULE_FAIL
+    let crossed: [f64; 8] = [0.0,0.0,100.0,100.0,100.0,0.0,0.0,90.0]
+    assert rule_lot(crossed,20.0,20.0,720.0,480.0,72.0) == RULE_UNKNOWN
+    // The direct sqrt or library hypot can flip these classifications by one
+    // ULP. Keep the historical scaled comparison even on a microunit edge.
+    let short: [f64; 10] = [0.0,0.0,0.000009997224302180006,0.00000023559764833610152,100.0,0.0,100.0,100.0,0.0,100.0]
+    let exact: [f64; 10] = [0.0,0.0,0.00000999229036240723,0.00000039259815759068615,100.0,0.0,100.0,100.0,0.0,100.0]
+    assert rule_lot(short,20.0,20.0,720.0,480.0,72.0) == RULE_UNKNOWN
+    assert rule_lot(exact,20.0,20.0,720.0,480.0,72.0) == RULE_PASS
+    assert rule_acres(43560.0) == 1.0
+    assert rule_offset(20.0,20.0,0.1) == RULE_REVIEW
+    assert rule_setback_mode(0) == RULE_OMIT
+    assert rule_setback_mode(4) == RULE_UNSUPPORTED
+    assert rule_grade(1.0,0.0,25.0) == -4.0
+    assert std.f64.is_nan(rule_grade(std.f64.NAN,0.0,25.0))
+}
+
+test "survey fall and escape window enforce inclusive independent limits" {
+    assert rule_precision(200.0,0.15) == RULE_PASS
+    assert rule_precision(200.0,0.1501) == RULE_FAIL
+    assert rule_fall(900.0,899.5) == RULE_PASS
+    assert rule_fall(900.0,899.501) == RULE_FAIL
+    assert rule_window(24.0,35.0,44.0) == RULE_PASS
+    assert rule_window(24.0,35.0,44.1) == RULE_FAIL
+}
+
+test "reported measurements and computed flights remain distinct" {
+    let values: [f64; 2] = [7.875,8.25]
+    assert rule_finished_flight(values,true) == RULE_PASS
+    assert rule_finished_flight(values,false) == RULE_FAIL
+    assert rule_spread(values) == 0.375
+    assert rule_correction(126.0,15,10.0) == 16.0
+    assert rule_correction(126.0,16,10.0) == 0.0
+    assert rule_stair(151.0,16,9.0,36.0,2) == RULE_PASS
+    assert rule_stair(151.01,16,9.0,36.0,2) == RULE_FAIL
+    assert rule_different(2,2,16.0,16.0,10.1,10.0)
+    assert !rule_different(2,2,16.0,16.0,10.0,10.0)
+    assert rule_rise(10.0,136.0) == 126.0
+    assert rule_kitchen_gap(480.0,140.0) == 78.0
+    assert rule_kitchen_fit(480.0,140.0) == RULE_PASS
+}
+
+// BF-TRACE. R311 minimums for completed, clear measurements, inches.
+// A negative upper bound means the code check has only a lower limit.
+// Missing data, exceptional profiles and contradictory rail configurations
+// must be distinct from satisfying an inclusive limit.
+priv fn rule_limits(id: [u8]) -> (f64, f64) {
+    if std.bytes.eq(id,b"exitWidth") { return (32.0,-1.0) }
+    if std.bytes.eq(id,b"exitHeight") { return (78.0,-1.0) }
+    if std.bytes.eq(id,b"hall") { return (36.0,-1.0) }
+    if std.bytes.eq(id,b"head") { return (80.0,-1.0) }
+    if std.bytes.eq(id,b"rail") { return (34.0,38.0) }
+    if std.bytes.eq(id,b"nosing") { return (0.75,1.25) }
+    if std.bytes.eq(id,b"stairClear") { return (36.0,-1.0) }
+    if std.bytes.eq(id,b"railOne") { return (31.5,-1.0) }
+    if std.bytes.eq(id,b"railTwo") { return (27.0,-1.0) }
+    (-1.0,-1.0)
+}
+
+@export("rule_limit")
+pub fn rule_limit(id: [u8], upper: bool) -> f64 {
+    let limits = rule_limits(id)
+    if upper { limits.1 } else { limits.0 }
+}
+
+@export("rule_requirement")
+pub fn rule_requirement(id: [u8], tread: f64) -> bool {
+    // A missing tread selects the dwelling-wide checks. A finite tread
+    // selects the checks for one modeled stair.
+    let common = std.bytes.eq(id,b"exitWidth") || std.bytes.eq(id,b"exitHeight") || std.bytes.eq(id,b"hall")
+    if !std.f64.is_finite(tread) { return common }
+    !common && (!std.bytes.eq(id,b"nosing") || tread < 11.0)
+}
+
+// The rail pair fields give mutually exclusive configurations. A fresh,
+// non-exception alternative removes an absent field, never a failing one.
+@export("rule_conflict")
+pub fn rule_conflict(present: bool, exception: bool, current_alternative: bool, other_exception: bool) -> bool {
+    present && !exception && current_alternative && !other_exception
+}
+
+@export("rule_reading")
+pub fn rule_reading(id: [u8], present: bool, current: bool, exception: bool, value: f64,
+    current_alternative: bool, other_exception: bool) -> i32 {
+    let alternative = current_alternative && !other_exception
+    if !present { return if alternative { RULE_OMIT } else { RULE_UNKNOWN } }
+    if !current || exception { return RULE_REVIEW }
+    let limits = rule_limits(id)
+    if limits.0 < 0.0 || !std.f64.is_finite(value) { return RULE_UNKNOWN }
+    let high = if limits.1 < 0.0 { 10000.0 } else { limits.1 }
+    if within_bounds(value,limits.0,high) != 1 { return RULE_FAIL }
+    if alternative { RULE_REVIEW } else { RULE_PASS }
+}
+
+// Dates arrive as validated local civil YYYYMMDD values. The upper bound
+// comes from the versioned source register, never from the applicant.
+@export("rule_scope")
+pub fn rule_scope(levels: i32, office: bool, new_house: bool, as_of: i32, reviewed: i32, today: i32) -> bool {
+    levels <= 3 && office && new_house && as_of >= 20191226 && as_of <= reviewed && as_of <= today
+}
+
+@export("rule_stories")
+pub fn rule_stories(levels: i32) -> i32 {
+    if levels > 3 { RULE_REVIEW } else { RULE_OMIT }
+}
+
+@export("rule_review_if_known")
+pub fn rule_review_if_known(known: bool) -> i32 {
+    if known { RULE_REVIEW } else { RULE_UNKNOWN }
+}
+
+@export("rule_unclassified")
+pub fn rule_unclassified(spaces: i32, unknown: i32) -> i32 {
+    if unknown > 0 || spaces == 0 { RULE_UNKNOWN } else { RULE_OMIT }
+}
+
+@export("rule_profile")
+pub fn rule_profile(w: f64, d: f64, height: f64, current: bool, manual: bool) -> i32 {
+    if !current || manual { return RULE_REVIEW }
+    rule_test(room(w,d,height,1) == 1.0 && room(w,d,height,2) == 1.0 && room(w,d,height,3) == 1.0)
+}
+
+@export("rule_vertical")
+pub fn rule_vertical(levels: i32, stairs: i32) -> i32 {
+    if stairs == 0 && levels > 1 { RULE_UNKNOWN } else { RULE_OMIT }
+}
+
+@export("rule_exit_candidate")
+pub fn rule_exit_candidate(door: bool, interior: bool) -> bool { door && !interior }
+
+// BF-TRACE. NOB-PERMIT and HAM-PERMIT are separate source snapshots.
+// An unrecognized authority has no local checklist or automatic fallback.
+@export("rule_office")
+pub fn rule_office(name: [u8]) -> i32 {
+    if std.bytes.eq(name,b"City of Noblesville") { return 1 }
+    if std.bytes.eq(name,b"Hamilton County") { return 2 }
+    0
+}
+
+// Stable document identifiers in packet order. Conditional items remain
+// on the checklist so a reviewer can establish applicability.
+priv fn rule_checklist(office: i32, conditional: bool) -> [u8] {
+    if office == 1 {
+        if conditional { return b"engineered" }
+        return b"site construction foundation mep wall floors landscape engineered"
+    }
+    if office == 2 {
+        if conditional { return b"truss" }
+        return b"application parcel deed site construction foundation floors wall elevations drainage truss"
+    }
+    b""
+}
+
+@export("rule_packet")
+pub fn rule_packet(office: i32, conditional: bool, mut output: [u8]) -> i32 {
+    let names = rule_checklist(office,conditional)
+    if names.len() == 0 || names.len() >= output.len() { return -1 }
+    for i in 0..names.len() { output[i] = names[i] }
+    output[names.len()] = 0
+    names.len().to_i32()
+}
+
+// Returns a description selector. Even a live plan index is a review
+// obligation. Nothing here authenticates a seal or a document's content.
+@export("rule_plan")
+pub fn rule_plan(linked: bool, current: bool, replaced: bool, conditional: bool) -> i32 {
+    if linked { return if !current || replaced { 3 } else { 2 } }
+    if conditional { 1 } else { 0 }
+}
+
+@export("rule_plan_review")
+pub fn rule_plan_review(disposition: i32) -> i32 {
+    if disposition == 0 { RULE_UNKNOWN } else { RULE_REVIEW }
+}
+
+// Authority/date gating keeps adverse results visible. A limited pass
+// outside the selected profile has to be reviewed again.
+@export("rule_comparison")
+pub fn rule_comparison(scope: bool, state: i32) -> bool {
+    !scope && (state == RULE_PASS || state == RULE_FAIL)
+}
+@export("rule_in_scope")
+pub fn rule_in_scope(scope: bool, state: i32) -> i32 {
+    if !scope && state == RULE_PASS { RULE_REVIEW } else { state }
+}
+
+@export("rule_evidence")
+pub fn rule_evidence(id: [u8]) -> i32 {
+    if std.bytes.starts_with(id,b"FIELD-") { return 1 }
+    if std.bytes.starts_with(id,b"R310-B") { return 2 }
+    if std.bytes.eq(id,b"SUR-07") { return 3 }
+    if std.bytes.eq(id,b"CIV-39") { return 4 }
+    0
+}
+
+@export("rule_link")
+pub fn rule_link(state: i32, current: bool, blocked: bool) -> i32 {
+    if state == RULE_PASS && (!current || blocked) { RULE_REVIEW } else { state }
+}
+
+priv fn rule_irc(id: [u8]) -> bool {
+    std.bytes.starts_with(id,b"IN-") || std.bytes.starts_with(id,b"R30") ||
+    std.bytes.starts_with(id,b"R31") || std.bytes.starts_with(id,b"FIELD-")
+}
+
+@export("rule_jurisdiction")
+pub fn rule_jurisdiction(id: [u8], state: i32, other: bool) -> i32 {
+    if other && (state == RULE_PASS || state == RULE_FAIL) &&
+        (rule_irc(id) || std.bytes.starts_with(id,b"SUR-") || std.bytes.starts_with(id,b"CIV-")) {
+        return RULE_REVIEW
+    }
+    state
+}
+
+// The linked template and ST1 represent one flight. Never double-count
+// its comparisons. A customized model replaces the template's findings.
+@export("rule_report")
+pub fn rule_report(id: [u8], state: i32, concept: bool, custom: bool, scope: bool) -> i32 {
+    if !concept {
+        if !custom && !scope && (std.bytes.eq(id,b"CODE-ST1-rise") || std.bytes.eq(id,b"CODE-ST1-tread") ||
+            std.bytes.eq(id,b"CODE-ST1-total")) { return RULE_OMIT }
+        return state
+    }
+    if !custom && scope && (std.bytes.eq(id,b"IN-16") || std.bytes.eq(id,b"IN-17") ||
+        std.bytes.eq(id,b"IN-311")) { return RULE_OMIT }
+    if custom && !(std.bytes.starts_with(id,b"SUR-") || std.bytes.eq(id,b"SITE-EVIDENCE") ||
+        std.bytes.starts_with(id,b"CIV-") || std.bytes.eq(id,b"SCOPE") || std.bytes.eq(id,b"STR") ||
+        std.bytes.eq(id,b"CIV") || std.bytes.eq(id,b"MEP") || std.bytes.eq(id,b"OCC") ||
+        std.bytes.eq(id,b"GEO-02")) { return RULE_OMIT }
+    if !scope && state == RULE_PASS && (rule_irc(id) || std.bytes.eq(id,b"CIV-39")) { return RULE_REVIEW }
+    state
+}
+
+// Accumulate in the original plate order. Convert square inches to square
+// feet only after the last pair. The unrounded sum determines the verdict.
+@export("rule_overlap")
+pub fn rule_overlap(plates: [f64], status: bool) -> f64 {
+    let n = plates.len()
+    if n == 0 || n % 4 != 0 { return if status { 3.0 } else { 0.0 } }
+    let area = 0.0
+    let i: u64 = 0
+    while i < n {
+        let j = i + 4
+        while j < n {
+            area += rect_overlap(plates[i],plates[i+1],plates[i+2],plates[i+3],
+                plates[j],plates[j+1],plates[j+2],plates[j+3])
+            j += 4
+        }
+        i += 4
+    }
+    if status { return if area > 0.0 { 0.0 } else { 1.0 } }
+    area / 144.0
+}
+
+priv fn rule_has(id: [u8], token: [u8]) -> bool {
+    std.bytes.find(id,0,id.len(),token) < id.len()
+}
+
+// BF-FIELD. Each unresolved check belongs to exactly one release stage.
+// Never require a completed final inspection to assemble a permit package.
+@export("rule_blocker")
+pub fn rule_blocker(id: [u8], state: i32, document: bool) -> i32 {
+    if state == RULE_PASS { return RULE_OMIT }
+    if std.bytes.eq(id,b"OCC") { return 4 }
+    if std.bytes.starts_with(id,b"FIELD-") { return 3 }
+    if std.bytes.eq(id,b"CODE-PACKET") || std.bytes.eq(id,b"DOCS") { return 1 }
+    if std.bytes.starts_with(id,b"LOG-") {
+        if rule_has(id,b"OCCUPANCY") || rule_has(id,b"ASBUILT") || rule_has(id,b"HANDOVER") { return 4 }
+        if rule_has(id,b"INSPECTION") { return 3 }
+        if rule_has(id,b"HOLDS") || rule_has(id,b"OUTSTANDING") || rule_has(id,b"CURRENT") { return 2 }
+        return 1
+    }
+    if document { 1 } else { 0 }
+}
+
+@export("rule_missing")
+pub fn rule_missing(stage: i32, recorded: bool) -> i32 {
+    if recorded { return RULE_OMIT }
+    if stage < 4 { 0 } else { stage - 3 }
+}
+
+@export("rule_ready")
+pub fn rule_ready(missing: i32, blockers: i32) -> bool {
+    missing == 0 && blockers == 0
+}
+
+@export("rule_release")
+pub fn rule_release() -> bool {
+    // No automatic approval. The register never validates authority signatures.
+    false
+}
+
+test "reserved findings stay unresolved" {
+    assert rule_reserved(b"ROOF-Z") == RULE_REVIEW
+    assert rule_reserved(b"SITE-EVIDENCE") == RULE_REVIEW
+    assert rule_reserved(b"R311-REVIEW") == RULE_REVIEW
+    assert rule_reserved(b"DOCS") == RULE_REVIEW
+    assert rule_reserved(b"CODE-UNIFORMITY") == RULE_REVIEW
+    assert rule_reserved(b"CUSTOM") == RULE_REVIEW
+    assert rule_reserved(b"STR") == RULE_UNSUPPORTED
+    assert rule_reserved(b"CIV") == RULE_UNSUPPORTED
+    assert rule_reserved(b"MEP") == RULE_UNSUPPORTED
+    assert rule_reserved(b"OCC") == RULE_UNSUPPORTED
+    assert rule_reserved(b"CODE-PACKET") == RULE_UNKNOWN
+    assert rule_reserved(b"NEW") == RULE_FAIL
+    assert rule_geometry(RULE_FAIL) == RULE_PASS
+    assert rule_geometry(RULE_PASS) == RULE_PASS
+    assert rule_geometry(RULE_UNKNOWN) == RULE_FAIL
+    assert rule_geometry(RULE_OMIT) == RULE_FAIL
+}
+
+test "authority packets stay separate and never silently truncate" {
+    let city = rule_office(b"City of Noblesville")
+    let county = rule_office(b"Hamilton County")
+    let result: [u8; 128] = [0; 128]
+    assert rule_office(b"Other") == 0 && rule_office(b"Unconfirmed") == 0
+    assert rule_packet(0,false,mut result) == -1
+    assert rule_packet(city,false,mut result[..5]) == -1
+    let n = rule_packet(city,false,mut result).to_u64()
+    assert std.bytes.eq(result[..n],b"site construction foundation mep wall floors landscape engineered")
+    assert rule_packet(city,true,mut result) == 10 && std.bytes.eq(result[..10],b"engineered") && result[10] == 0
+    let m = rule_packet(county,false,mut result).to_u64()
+    assert std.bytes.eq(result[..m],b"application parcel deed site construction foundation floors wall elevations drainage truss")
+    assert rule_packet(county,true,mut result) == 5 && std.bytes.eq(result[..5],b"truss") && result[5] == 0
+}
+
+test "R311 readings and conflicting alternatives preserve failures" {
+    assert rule_limit(b"rail",true) == 38.0
+    assert rule_limit(b"nosing",false) == 0.75
+    assert !rule_requirement(b"exitWidth",10.0)
+    assert !rule_requirement(b"nosing",11.0)
+    assert rule_requirement(b"nosing",10.99)
+    assert rule_reading(b"rail",true,true,false,34.0,false,false) == RULE_PASS
+    assert rule_reading(b"rail",true,true,false,38.0001,false,false) == RULE_FAIL
+    assert rule_reading(b"railOne",false,false,false,0.0,true,false) == RULE_OMIT
+    assert rule_reading(b"railOne",true,true,false,31.5,true,false) == RULE_REVIEW
+    assert rule_reading(b"railOne",true,true,false,31.499,true,false) == RULE_FAIL
+    assert rule_conflict(true,false,true,false)
+    assert rule_reading(b"railOne",true,false,false,32.0,false,false) == RULE_REVIEW
+    assert rule_reading(b"railOne",false,false,false,0.0,false,false) == RULE_UNKNOWN
+}
+
+test "eligibility and missing evidence cannot authorize a house" {
+    assert rule_scope(3,true,true,20191226,20261230,20261230)
+    assert !rule_scope(4,true,true,20261230,20261230,20261230)
+    assert !rule_scope(2,true,true,20191225,20261230,20261230)
+    assert !rule_scope(2,true,true,20270101,20261230,20270101)
+    assert rule_stories(4) == RULE_REVIEW
+    assert rule_unclassified(0,0) == RULE_UNKNOWN
+    assert rule_profile(84.0,120.0,84.0,false,false) == RULE_REVIEW
+    assert rule_vertical(2,0) == RULE_UNKNOWN
+    assert !rule_exit_candidate(true,true)
+    assert rule_plan(true,true,true,false) == 3
+    assert rule_plan_review(3) == RULE_REVIEW
+    assert rule_review_if_known(false) == RULE_UNKNOWN
+    assert rule_evidence(b"R310-B2") == 2
+    assert rule_link(RULE_PASS,false,false) == RULE_REVIEW
+    assert rule_link(RULE_FAIL,true,true) == RULE_FAIL
+    assert rule_jurisdiction(b"CIV-39",RULE_FAIL,true) == RULE_REVIEW
+    assert rule_comparison(false,RULE_FAIL)
+    assert rule_in_scope(false,RULE_PASS) == RULE_REVIEW
+    assert !rule_release()
+}
+
+test "pairwise overlap and release routing retain the phase of a finding" {
+    let plates: [f64; 12] = [0.0,0.0,24.0,12.0,12.0,0.0,24.0,12.0,24.0,0.0,24.0,12.0]
+    assert rule_overlap(plates,false) == 2.0
+    assert rule_overlap(plates,true) == 0.0
+    assert rule_report(b"CODE-ST1-rise",RULE_FAIL,false,false,false) == RULE_OMIT
+    assert rule_report(b"IN-16",RULE_FAIL,true,false,true) == RULE_OMIT
+    assert rule_report(b"SUR-07",RULE_PASS,true,true,false) == RULE_PASS
+    assert rule_report(b"R305-study",RULE_PASS,true,false,false) == RULE_REVIEW
+    assert rule_blocker(b"LOG-INSPECTION",RULE_UNKNOWN,false) == 3
+    assert rule_blocker(b"LOG-ASBUILT",RULE_REVIEW,false) == 4
+    assert rule_blocker(b"LOG-HOLDS",RULE_FAIL,false) == 2
+    assert rule_blocker(b"LOG-SETS",RULE_REVIEW,false) == 1
+    assert rule_blocker(b"IN-17",RULE_FAIL,false) == 0
+    assert rule_blocker(b"IN-17",RULE_PASS,false) == RULE_OMIT
+    assert rule_missing(2,false) == 0
+    assert rule_missing(5,false) == 2
+    assert rule_missing(7,true) == RULE_OMIT
+    assert rule_ready(0,0)
+    assert !rule_ready(0,1)
+}
+
+// The uniform template checks only selected room types. Its upper ceiling
+// areas are nominal profile measures, not a determination that a room passes.
+@export("rule_template_room")
+pub fn rule_template_room(id: [u8], w: f64, d: f64, height: f64, ceiling: bool) -> i32 {
+    let rectangular = std.bytes.eq(id,b"primary") || std.bytes.eq(id,b"study")
+    if ceiling {
+        if rectangular || std.bytes.eq(id,b"great") || std.bytes.eq(id,b"dining") ||
+            std.bytes.eq(id,b"kitchen") { return rule_test(room(w,d,height,3) == 1.0) }
+    } else if rectangular {
+        return rule_test(room(w,d,height,1) == 1.0 && room(w,d,height,2) == 1.0)
+    }
+    RULE_OMIT
+}
+
+@export("rule_ceiling_area")
+pub fn rule_ceiling_area(w: f64, y: f64, length: f64, d: f64, pitch: f64, upper: bool) -> f64 {
+    head_area(w,y,length,d,pitch,if upper { 84.0 } else { 60.0 })
+}
+
+@export("rule_count")
+pub fn rule_count(values: [f64], state: i32) -> i32 {
+    let total: i32 = 0
+    for v in values {
+        if v == state.to_f64() { total += 1 }
+    }
+    total
+}
+
+test "template applicability, profile area and report counts" {
+    assert rule_profile(84.0,120.0,83.0,true,false) == RULE_FAIL
+    assert rule_template_room(b"study",84.0,120.0,83.0,false) == RULE_PASS
+    assert rule_template_room(b"study",84.0,120.0,85.0,false) == RULE_PASS
+    assert rule_template_room(b"dining",84.0,120.0,85.0,false) == RULE_OMIT
+    assert rule_template_room(b"dining",84.0,120.0,83.99,true) == RULE_FAIL
+    assert rule_ceiling_area(12.0,0.0,120.0,480.0,8.0,true) == 6.0
+    let states: [f64; 4] = [1.0,1.0,3.0,0.0]
+    assert rule_count(states,RULE_PASS) == 2
+}
+
+// The CLI transports this result as an exit code. In strict mode even an
+// unrecognized state blocks progress. No command can release a drawing.
+@export("rule_blocks")
+pub fn rule_blocks(state: i32, strict: i32) -> i32 {
+    if state == RULE_FAIL || (strict != 0 && state != RULE_PASS) { 1 } else { 0 }
+}
+
+test "strict_and_normal_reviews" {
+    assert rule_blocks(RULE_FAIL,0) == 1
+    assert rule_blocks(RULE_PASS,1) == 0
+    assert rule_blocks(RULE_UNKNOWN,0) == 0
+    assert rule_blocks(RULE_UNKNOWN,1) == 1
+    assert rule_blocks(-1,1) == 1
+}

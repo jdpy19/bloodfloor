@@ -1,3 +1,4 @@
+import {blood} from './blood.js';
 import {categories} from './contract.js';
 import {authorityTable} from './review.js';
 import {basis} from './project.js';
@@ -17,10 +18,8 @@ export function permitPreview(d,hash){
     const plan=plans.find(p=>p.file.id===ref?.set);
     const page=plan?.pages.find(s=>s.page===ref.page);
     const item={category:key==='site'&&d.jurisdiction==='Hamilton County'?'Scaled site plan':categories[key],conditional:office.conditional.includes(key)};
-    if(!ref)return {...item,status:'Missing link'};
-    if(!page)return {...item,status:'Missing sheet'};
-    if(plans.some(p=>p.replaces===ref.set))return {...item,status:'Superseded'};
-    if(plan.basis!==hash)return {...item,status:'Stale design'};
+    const state=blood().record_plan(!!ref,!!page,plans.some(p=>p.replaces===ref?.set),plan?.basis===hash);
+    if(state!==4)return {...item,status:['Missing link','Missing sheet','Superseded','Stale design'][state]};
     selected.set(plan.file.id,plan.file);
     return {...item,status:'Included',path:fieldArchivePath(plan.file),page:page.page,code:page.code};
   });

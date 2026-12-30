@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {defaults,designFields,checkInputs} from './domain/project.js';
-import {seedModel,validateModel,patchModel,modelReport,roofHeight,stairBox,repeatMember} from './domain/model.js';
+import {indexModel,modelTypes,seedModel,validateModel,patchModel,modelReport,roofHeight,stairBox,repeatMember} from './domain/model.js';
 import {modelDxf} from './drawings/model-cad.js';
 import {modelSheets,documentSet} from './drawings/documents.js';
 
@@ -194,4 +194,67 @@ test('CAD labels cannot inject group codes, formatting or additional entities',(
   assert.match(modelDxf(m),/Depart/);
   m.levels[0].name='Floor\r\n  0\r\nEOF';
   assert.throws(()=>modelDxf(m));
+});
+
+test('BF-MODEL dimensional catalog drives inclusive validation and shared outlines',()=>{
+  const m=base(),{outline}=indexModel(m);
+  assert.deepEqual(outline('L1').map(p=>p.id),['F1']);
+  assert.deepEqual(outline('L1',true).map(p=>p.id),['F1','F3']);
+  const schema=JSON.parse(JSON.stringify(modelTypes));
+  assert.equal(schema.members.count.max,125);
+  assert.equal(schema.footings.base.min,-1200);
+  for(const [kind,fields] of Object.entries(schema)){
+    for(const [key,{min,max}] of Object.entries(fields)){
+      if(!Number.isFinite(min))continue;
+      const row=kind==='members'?member:m[kind][0];
+      const study=kind==='members'?{...m,members:[member]}:m;
+      for(const endpoint of [min,max])assert.doesNotThrow(()=>patch(kind,row.id,{[key]:endpoint},study));
+      for(const invalid of [min-.0001,max+.0001])assert.throws(()=>patch(kind,row.id,{[key]:invalid},study));
+    }
+  }
+});
+
+test('BF-MODEL report preserves every bearing ID, caps conflict text and rounds quantities once',()=>{
+  const m=base();
+  m.footings=[];
+  for(const w of m.walls)w.support='Bearing';
+  const bearing=check(m,'10');
+  for(const id of ['W1','W2','W3','W4','W9','W10','W11','W12'])assert.match(bearing.detail,new RegExp('\\b'+id+'\\b'));
+  m.members=Array.from({length:6},(_,i)=>({...member,id:'M'+i,count:i===5?25:125,x:900,length:1}));
+  const report=modelReport(m);
+  assert.match(report.checks.find(c=>c.id==='BLD-08').detail,/M0 beyond plan, M0 beyond plan.*and 659 more/);
+  assert.equal(report.quantities.find(q=>q.id==='M0').value,10.4167);
+  assert.throws(()=>patch('members','M5',{count:26},m),/650/);
+  assert.deepEqual(modelReport(m),report);
+});
+
+test('BF-MODEL reordered adjacent supports and plate joints keep gaps above tolerance visible',()=>{
+  const m=base(),footing=m.footings[0];
+  m.walls[0].support='Bearing';
+  m.footings[0]={...footing,x:360,length:360};
+  m.footings.push({...footing,id:'B8',length:360});
+  assert.equal(check(m,'10'),undefined);
+  m.footings.at(-1).length-=0.00000009;
+  assert.equal(check(m,'10'),undefined);
+  m.footings.at(-1).length-=0.00000002;
+  assert.match(check(m,'10').detail,/W1/);
+  const plate=m.floors[0];
+  m.floors[0]={...plate,x:360,w:360};
+  m.floors.push({...plate,id:'F8',w:360});
+  assert.equal(check(m,'03').state,'pass');
+  m.floors.at(-1).w-=0.000001;
+  assert.equal(check(m,'03').state,'fail');
+});
+
+test('section and schedule retain signed flights, cut footings and fractional room areas',()=>{
+  const m=base();
+  for(const f of m.footings)Object.assign(f,{base:-12,width:12,depth:9});
+  m.levels[1].z=-126.1;
+  Object.assign(m.stairs[0],{dir:'West',risers:17,tread:9.75});
+  Object.assign(m.spaces[0],{w:163.25,d:104.375});
+  const pages=modelSheets(m),section=svg(pages,'A401');
+  assert.match(section,/17 risers at -7\.418″ · 16 treads at 9\.75″/);
+  assert.match(section,/data-entity="B3"><rect [^>]*width="12" height="9"/);
+  assert.doesNotMatch(section,/data-entity="B1"/);
+  assert.match(svg(pages,'Q005'),/163\.25″ × 104\.375″<\/text><text [^>]*>118\.328<\/text>/);
 });

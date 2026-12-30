@@ -1,6 +1,6 @@
 {
   "name": "bloodfloor",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "Residential design, review, and field records with a Blood verification engine",
@@ -20,6 +20,8 @@
     "load": "node test/qa/load.mjs",
     "browser": "node test/qa/browser.mjs",
     "interchange": "python3 test/qa/interchange.py",
+    "equivalence": "node test/qa/equivalence.mjs",
+    "coverage:blood": "sh package-kit.sh && python3 test/qa/blood_coverage.py",
     "standards": "node scripts/standards.mjs"
   },
   "dependencies": {

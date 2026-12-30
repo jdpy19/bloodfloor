@@ -1,4 +1,5 @@
 'use client';
+import {blood} from '../domain/blood.js';
 import {useState,useRef,useEffect,useMemo} from 'react';
 import {Plus, Minus, Scan, Maximize, Minimize, Ruler, RotateCw, ChevronDown, Layers3,MousePointer2,ArrowUpRight, X} from 'lucide-react';
 import {drawings} from '../drawings/deliver.js';
@@ -66,7 +67,7 @@ export default function Viewer({p,sheet,select,part,setPart,review,rev,dirty,ope
     }else setPart(m.part||'');
   }
   const issue=review.checks.filter(c=>c.state==='fail'),size=vw/(z*100);
-  const distance=pts.length===2?niceDist(Math.hypot(pts[0][0]-pts[1][0],pts[0][1]-pts[1][1]),sheet===1):'';
+  const distance=pts.length===2?niceDist(blood().measure_trace(...pts[0],...pts[1]),sheet===1):'';
   return <section className={'drawing '+(max?'expanded':'')}>
     <nav className="sheets" aria-label="Drawing views">
       {[0,5,1,2,3,4].map(i=><button key={i} className={i===sheet?'active':''} onClick={()=>select(i)}>{names[i]}</button>)}

@@ -1,0 +1,786 @@
+namespace fieldwork
+
+// BF-MODEL / BF-DRAW. Orthogonal, local coordinates in inches. X east, Y
+// south, Z above datum. The geometric tolerance is a software choice, not a
+// construction tolerance. Keep IEEE 754 operation order for saved designs.
+priv const GEOM_EPS: f64 = 0.0000001
+priv fn geom_round(x: f64) -> f64 {
+    let lo = std.f64.floor(x)
+    if x - lo < 0.5 { lo } else { lo + 1.0 }
+}
+priv fn geom_four(x: f64) -> f64 { geom_round(x * 10000.0) / 10000.0 }
+priv fn ge_close(a: f64, b: f64) -> bool { std.f64.abs(a - b) < GEOM_EPS }
+
+// Interchange input limits. These keep studies bounded and do not imply
+// minimum code dimensions. The field editor reads the same limits.
+@export("geom_limit")
+pub fn geom_limit(kind:i32, upper:bool) -> f64 {
+    let bounds:(f64,f64)=match kind {
+        0 => (0.125,6000.0),    // plan length
+        1 => (-6000.0,6000.0),  // local coordinate
+        2 => (-1200.0,3600.0),  // floor elevation
+        3 => (1.0,600.0),       // clear height
+        4 => (0.125,120.0),     // assembly or member width
+        5 => (0.0,6000.0),      // opening offset
+        6 => (0.1,600.0),       // opening height
+        7 => (0.0,600.0),       // sill, knee or spacing
+        8 => (0.0,36.0),        // pitch
+        9 => (1.0,240.0),       // stair width
+        10 => (2.0,60.0),       // riser count
+        11 => (1.0,40.0),       // tread
+        12 => (-600.0,600.0),   // member elevation
+        13 => (1.0,125.0),      // member count
+        14 => (0.125,240.0),    // member depth
+        15 => (-1200.0,100.0),  // footing base
+        16 => (0.125,600.0),    // footing dimensions
+        _ => (std.f64.NAN,std.f64.NAN)
+    }
+    if upper { bounds.1 } else { bounds.0 }
+}
+priv fn ge_limit(collection:u64) -> u64 {
+    let limits:[u64;10]=[6,32,160,180,24,12,80,80,100,32]
+    limits[collection]
+}
+@export("geom_count_limit")
+pub fn geom_count_limit(kind:i32) -> i32 {
+    if kind<0 || kind>9 {return 0}
+    ge_limit(kind.to_u64()).to_i32()
+}
+
+@export("geom_bound")
+pub fn geom_bound(x:f64, lo:f64, hi:f64, whole:bool) -> bool {
+    ge_bound(x, lo, hi, whole)
+}
+priv fn ge_bound(x:f64, lo:f64, hi:f64, whole:bool) -> bool {
+    x >= lo && x <= hi && (!whole || std.f64.floor(x) == x)
+}
+@export("geom_direction")
+pub fn geom_direction(axis_y:bool, side:i32) -> bool {
+    side == 0 || axis_y == (side == 3 || side == 4)
+}
+@export("geom_capacity")
+pub fn geom_capacity(counts:[f64]) -> bool {
+    let n = 0.0
+    for count in counts { n = n + count }
+    n <= 650.0
+}
+
+@derive(Copy) priv struct GeRect { x:f64, y:f64, w:f64, d:f64 }
+priv fn ge_rect(x:f64, y:f64, w:f64, d:f64) -> GeRect { GeRect {x,y,w,d} }
+priv fn ge_read(v:[f64], i:u64) -> GeRect { ge_rect(v[i],v[i+1],v[i+2],v[i+3]) }
+priv fn ge_line(x:f64, y:f64, axis_y:bool, thickness:f64, offset:f64, length:f64) -> GeRect {
+    if axis_y { ge_rect(x-thickness/2.0,y+offset,thickness,length) }
+    else { ge_rect(x+offset,y-thickness/2.0,length,thickness) }
+}
+priv fn ge_stair(x:f64, y:f64, north_south:bool, width:f64, risers:f64, tread:f64) -> GeRect {
+    let run = (risers - 1.0) * tread
+    if north_south { ge_rect(x,y,width,run) } else { ge_rect(x,y,run,width) }
+}
+priv fn ge_coordinate(r:GeRect, key:i32) -> f64 {
+    match key { 0 => r.x, 1 => r.y, 2 => r.w, _ => r.d }
+}
+@export("geom_line")
+pub fn geom_line(x:f64, y:f64, axis_y:bool, thickness:f64, offset:f64, length:f64, key:i32) -> f64 {
+    ge_coordinate(ge_line(x,y,axis_y,thickness,offset,length),key)
+}
+@export("geom_stair")
+pub fn geom_stair(x:f64, y:f64, north_south:bool, width:f64, risers:f64, tread:f64, key:i32) -> f64 {
+    ge_coordinate(ge_stair(x,y,north_south,width,risers,tread),key)
+}
+@export("geom_repeat")
+pub fn geom_repeat(start:f64, along:bool, i:f64, spacing:f64) -> f64 {
+    ge_repeat(start, along, i, spacing)
+}
+priv fn ge_repeat(start:f64, along:bool, i:f64, spacing:f64) -> f64 {
+    start + (if along { i * spacing } else { 0.0 })
+}
+@export("geom_rise")
+pub fn geom_rise(w:f64, d:f64, pitch:f64, shape:i32) -> f64 {
+    ge_rise(w, d, pitch, shape)
+}
+priv fn ge_rise(w:f64, d:f64, pitch:f64, shape:i32) -> f64 {
+    if shape == 2 { return 0.0 }
+    let span = if shape == 0 { d } else { w }
+    span * pitch / 24.0
+}
+priv fn ge_height(r:GeRect, knee:f64, pitch:f64, shape:i32, x:f64, y:f64) -> f64 {
+    if x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.d { return -1.0 }
+    if shape == 2 { return knee }
+    let span = if shape == 0 { std.num.min(y-r.y,r.y+r.d-y) } else { std.num.min(x-r.x,r.x+r.w-x) }
+    knee + span * pitch / 12.0
+}
+@export("geom_height")
+pub fn geom_height(rx:f64, ry:f64, w:f64, d:f64, knee:f64, pitch:f64, shape:i32, x:f64, y:f64) -> f64 {
+    ge_height(ge_rect(rx,ry,w,d),knee,pitch,shape,x,y)
+}
+
+// A single template drives the worksheet, seed model and concept drawings.
+// Out contains the grid, window centers, 16 rooms, 18 wall axes, 29 openings.
+priv fn ge_room(mut out:[f64], number:u64, x:f64, y:f64, right:f64, bottom:f64) {
+    let i = 36 + 4 * number
+    out[i] = x
+    out[i+1] = y
+    out[i+2] = right - x
+    out[i+3] = bottom - y
+}
+priv fn ge_axis(mut out:[f64], number:u64, x:f64, y:f64, length:f64) {
+    let i = 100 + 3 * number
+    out[i] = x
+    out[i+1] = y
+    out[i+2] = length
+    // Level, axis, exterior face. Face order matches modelTypes.walls.side.
+    let j = 212 + 3 * number
+    let sides:[f64;4]=[1.0,2.0,4.0,3.0]
+    out[j]=if number<4 || (number>=8 && number<12) {1.0} else {2.0}
+    let axis_y=if number<8 {number%4>=2} else {number==8 || number==10 || number==12 || number==13}
+    out[j+1]=if axis_y {1.0} else {0.0}
+    out[j+2]=if number<8 {sides[number%4]} else {0.0}
+}
+priv fn ge_open(mut out:[f64], number:u64, offset:f64, width:f64) {
+    let i = 154 + 2 * number
+    out[i] = geom_four(offset)
+    out[i+1] = width
+    let hosts:[u64;29]=[1,1,1,2,2,2,3,3,3,4,4,6,6,6,7,7,8,8,9,9,10,10,13,13,14,16,16,18,18]
+    let j=266+4*number
+    let window=number<18 && number!=5
+    out[j]=hosts[number].to_f64()
+    out[j+1]=if window {
+        if number>=11 && number<14 {3.0} else {0.0}
+    } else if number>=25 {2.0} else {1.0}
+    out[j+2]=if window {54.0} else {80.0}
+    out[j+3]=if window {30.0} else {0.0}
+}
+@export("geom_template")
+pub fn geom_template(p:[f64], mut out:[f64]) -> bool {
+    if p.len()!=9 || out.len()<390 { return false }
+    // Remaining allowances: upper height, partition, slab, roof, porch
+    // deck, porch width, knee wall and flight width.
+    let defaults:[f64;8]=[96.0,4.0,6.0,10.0,8.0,288.0,52.0,42.0]
+    for i in 0..8u64 {out[382+i]=defaults[i]}
+    let w=p[0]
+    let d=p[1]
+    let s=p[2]
+    let t=p[3]
+    let a=geom_round(0.4*d)
+    let b=geom_round(0.65*d)
+    let j=geom_round(0.57*s)
+    let k=s+geom_round((w-s)*0.54)
+    let q=geom_round(0.42*d)
+    let left=(w+p[4])/2.0
+    let bottom=d-60.0
+    let top=bottom-(p[5]-1.0)*p[6]
+    let u=geom_round(0.41*d)
+    let v=u-36.0
+    let e=w-180.0
+    let grid:[f64;16]=[a,b,j,k,q,left,bottom,top,u,v,e,s/2.0,w/2.0,w*0.845,w/2.0-defaults[5]/2.0,p[7]-p[8]]
+    for i in 0..16u64 { out[i]=grid[i] }
+    let panes:[f64;20]=[s/2.0,84.0,s+110.0,72.0,w*0.83,96.0,s/2.0,84.0,w*0.845,96.0,
+                         d*0.21,60.0,d*0.52,36.0,d*0.82,60.0,d*0.22,72.0,d*0.67,96.0]
+    for i in 0..20u64 { out[16+i]=panes[i] }
+    ge_room(mut out,0,t,t,s-2.0,a-2.0)
+    ge_room(mut out,1,t,a+2.0,j-2.0,b-2.0)
+    ge_room(mut out,2,j+2.0,a+2.0,s-2.0,b-2.0)
+    ge_room(mut out,3,t,b+2.0,s-2.0,d-t)
+    ge_room(mut out,4,s+2.0,t,k,q)
+    ge_room(mut out,5,k,t,w-t,q)
+    ge_room(mut out,6,s+2.0,q,left-4.0,d-t)
+    ge_room(mut out,7,left+46.0,q,w-t,d-t)
+    ge_room(mut out,8,t,u+2.0,s-2.0,d-t)
+    ge_room(mut out,9,e+2.0,u+2.0,w-t,d-t)
+    ge_room(mut out,10,t,t,s-2.0,v-2.0)
+    ge_room(mut out,11,s+2.0,t,w-t,v-2.0)
+    ge_room(mut out,12,t,v+2.0,s-2.0,u-2.0)
+    ge_room(mut out,13,e+2.0,v+2.0,w-t,u-2.0)
+    ge_room(mut out,14,s+2.0,v-2.0,left-4.0,d-t)
+    ge_room(mut out,15,left-4.0,v-2.0,e-2.0,top)
+    for n in 0..2u64 {
+        ge_axis(mut out,n*4,0.0,t/2.0,w)
+        ge_axis(mut out,n*4+1,0.0,d-t/2.0,w)
+        ge_axis(mut out,n*4+2,t/2.0,t,d-2.0*t)
+        ge_axis(mut out,n*4+3,w-t/2.0,t,d-2.0*t)
+    }
+    ge_axis(mut out,8,s,t,d-2.0*t)
+    ge_axis(mut out,9,t,a,s-t-2.0)
+    ge_axis(mut out,10,j,a+2.0,b-a-4.0)
+    ge_axis(mut out,11,t,b,s-t-2.0)
+    ge_axis(mut out,12,s,t,d-2.0*t)
+    ge_axis(mut out,13,e,v-2.0,d-v+2.0-t)
+    ge_open(mut out,5,w/2.0-21.0,42.0)
+    for n in 0..10u64 {
+        let width=panes[n*2+1]
+        let center=panes[n*2]
+        if n < 5 { ge_open(mut out,n,center-width/2.0,width) }
+        else {
+            ge_open(mut out,n+1,center-width/2.0-t,width)
+            if n != 7 { ge_open(mut out,if n<7 {n+9} else {n+8},center-width/2.0-t,width) }
+        }
+    }
+    for n in 0..3u64 { ge_open(mut out,11+n,grid[11+n]-27.0,54.0) }
+    ge_open(mut out,18,a-46.0-t,36.0)
+    ge_open(mut out,19,b+43.0-t,36.0)
+    ge_open(mut out,20,j-46.0-t,32.0)
+    ge_open(mut out,21,j+14.0-t,32.0)
+    ge_open(mut out,22,v-48.0-t,34.0)
+    ge_open(mut out,23,u+14.0-t,36.0)
+    ge_open(mut out,24,u+14.0-v+2.0,36.0)
+    for n in 0..2u64 {
+        let from=if n==0 {t} else {e+2.0}
+        let to=if n==0 {s-2.0} else {w-t}
+        ge_axis(mut out,14+2*n,from,v,to-from)
+        ge_axis(mut out,15+2*n,from,u,to-from)
+        ge_open(mut out,25+2*n,7.0,(to-from)/2.0-10.0)
+        ge_open(mut out,26+2*n,(to-from)/2.0+3.0,(to-from)/2.0-10.0)
+    }
+    true
+}
+
+// Model wire format. All identifiers are opaque, positive dictionary indexes.
+// Inputs use the collection order and widths declared in ge_decode. Equal
+// elevations retain input order. Openings retain increasing host offsets.
+@derive(Copy) priv struct GeLevel { id:f64, z:f64, height:f64 }
+priv struct GeFloor { id:f64, level:f64, rect:GeRect, assembly:f64, thickness:f64, porch:bool }
+@derive(Copy) priv struct GeSpace { id:f64, level:f64, rect:GeRect }
+priv struct GeWall {
+    id:f64, level:f64, x:f64, y:f64, axis_y:bool, length:f64, thickness:f64, assembly:f64, side:i32, support:i32
+}
+@derive(Copy) priv struct GeOpening { id:f64, host:f64, offset:f64, w:f64, h:f64, sill:f64, kind:i32 }
+priv struct GeRoof {
+    id:f64, level:f64, rect:GeRect, pitch:f64, knee:f64, shape:i32, assembly:f64
+}
+priv struct GeFlight {
+    id:f64, level:f64, to:f64, rect:GeRect, lower:f64, upper:f64, risers:f64, tread:f64
+}
+priv struct GeMember {
+    id:f64, level:f64, x:f64, y:f64, axis_y:bool, length:f64, z:f64, count:u64, spacing:f64, width:f64, depth:f64
+}
+priv struct GePrism { id:f64, rect:GeRect, lower:f64, upper:f64, sized:bool, row:u64 }
+@derive(Copy) priv struct GeFooting {
+    id:f64, level:f64, x:f64, y:f64, axis_y:bool, length:f64, has_base:bool, width:f64, depth:f64
+}
+priv struct GeModel {
+    levels:Vec<GeLevel>, floors:Vec<GeFloor>, walls:Vec<GeWall>, openings:Vec<GeOpening>,
+    roofs:Vec<GeRoof>, flights:Vec<GeFlight>, members:Vec<GeMember>, footings:Vec<GeFooting>, spaces:Vec<GeSpace>
+}
+priv fn ge_wire_valid(v:[f64]) -> bool {
+    let widths:[u64;9]=[3,9,10,7,10,11,11,9,6]
+    if v.len()<9 {return false}
+    let n=9u64
+    for i in 0..9u64 {
+        if !ge_bound(v[i],0.0,ge_limit(i).to_f64(),true) {return false}
+        n=n+widths[i]*v[i].to_u64()
+    }
+    if n!=v.len() {return false}
+    // Each collection is visited at most once per level. Duplicate keys
+    // would invalidate the fixed bearing and quantity output capacities.
+    for i in 0..v[0].to_u64() {
+        for j in (i+1)..v[0].to_u64() {
+            if v[9+i*3]==v[9+j*3] {return false}
+        }
+    }
+    true
+}
+priv fn ge_decode(v:[f64]) -> GeModel {
+    let m=GeModel {
+        levels:Vec.new<GeLevel>(), floors:Vec.new<GeFloor>(), walls:Vec.new<GeWall>(), openings:Vec.new<GeOpening>(),
+        roofs:Vec.new<GeRoof>(), flights:Vec.new<GeFlight>(), members:Vec.new<GeMember>(),
+        footings:Vec.new<GeFooting>(), spaces:Vec.new<GeSpace>()
+    }
+    let i=9u64
+    while m.levels.len()<v[0].to_u64() {
+        m.levels.push(GeLevel{id:v[i],z:v[i+1],height:v[i+2]})
+        i=i+3
+    }
+    while m.floors.len()<v[1].to_u64() {
+        m.floors.push(GeFloor{id:v[i],level:v[i+1],rect:ge_read(v,i+2),assembly:v[i+6],thickness:v[i+7],porch:v[i+8]!=0.0})
+        i=i+9
+    }
+    while m.walls.len()<v[2].to_u64() {
+        m.walls.push(GeWall{id:v[i],level:v[i+1],x:v[i+2],y:v[i+3],axis_y:v[i+4]!=0.0,length:v[i+5],
+            thickness:v[i+6],assembly:v[i+7],side:v[i+8].to_i32(),support:v[i+9].to_i32()})
+        i=i+10
+    }
+    while m.openings.len()<v[3].to_u64() {
+        m.openings.push(GeOpening{id:v[i],host:v[i+1],offset:v[i+2],w:v[i+3],h:v[i+4],sill:v[i+5],kind:v[i+6].to_i32()})
+        i=i+7
+    }
+    while m.roofs.len()<v[4].to_u64() {
+        m.roofs.push(GeRoof{id:v[i],level:v[i+1],rect:ge_read(v,i+2),pitch:v[i+6],knee:v[i+7],shape:v[i+8].to_i32(),assembly:v[i+9]})
+        i=i+10
+    }
+    while m.flights.len()<v[5].to_u64() {
+        m.flights.push(GeFlight{id:v[i],level:v[i+1],to:v[i+2],rect:ge_stair(v[i+3],v[i+4],v[i+5]!=0.0,v[i+6],v[i+7],v[i+8]),
+            lower:v[i+9],upper:v[i+10],risers:v[i+7],tread:v[i+8]})
+        i=i+11
+    }
+    while m.members.len()<v[6].to_u64() {
+        m.members.push(GeMember{id:v[i],level:v[i+1],x:v[i+2],y:v[i+3],axis_y:v[i+4]!=0.0,length:v[i+5],
+            z:v[i+6],count:v[i+7].to_u64(),spacing:v[i+8],width:v[i+9],depth:v[i+10]})
+        i=i+11
+    }
+    while m.footings.len()<v[7].to_u64() {
+        m.footings.push(GeFooting{id:v[i],level:v[i+1],x:v[i+2],y:v[i+3],axis_y:v[i+4]!=0.0,length:v[i+5],
+            has_base:v[i+6]!=0.0,width:v[i+7],depth:v[i+8]})
+        i=i+9
+    }
+    while m.spaces.len()<v[8].to_u64() {
+        m.spaces.push(GeSpace{id:v[i],level:v[i+1],rect:ge_read(v,i+2)})
+        i=i+6
+    }
+    m
+}
+
+// 12 screens, each with state, total issue count and six display triples
+// (message, first ID, second ID). All bearing wall IDs are also preserved.
+priv fn ge_screen(screen:u64) -> u64 { (screen-1)*20 }
+priv fn ge_issue(mut out:[f64], screen:u64, message:f64, a:f64, b:f64) {
+    let pos=ge_screen(screen)
+    let count=out[pos+1].to_u64()
+    if count < 6 {
+        let start=pos+2+count*3
+        out[start]=message
+        out[start+1]=a
+        out[start+2]=b
+    }
+    if screen==10 { out[240+count]=a }
+    out[pos+1]=count.to_f64()+1.0
+}
+priv fn ge_state(mut out:[f64], screen:u64, applicable:bool) {
+    let i=ge_screen(screen)
+    out[i]=if out[i+1]>0.0 {1.0} else if applicable {0.0} else {2.0}
+}
+
+// Counts grouped by assembly or member ID and measure, in first-seen order.
+// At most (4 × 32 assembly totals + 80 member lengths + 2 × 80 footings).
+priv fn ge_quantity(mut out:[f64], id:f64, kind:f64, amount:f64) {
+    let count=out[400].to_u64()
+    for i in 0..count {
+        let p=401+3*i
+        if out[p]==id && out[p+1]==kind {
+            out[p+2]=out[p+2]+amount
+            return
+        }
+    }
+    let p=401+3*count
+    out[p]=id
+    out[p+1]=kind
+    out[p+2]=amount
+    out[400]=out[400]+1.0
+}
+
+priv fn ge_overlap(a:f64,b:f64,c:f64,d:f64) -> bool {
+    std.num.min(b,d)-std.num.max(a,c)>GEOM_EPS
+}
+priv fn ge_clash(a:GeRect,b:GeRect) -> bool {
+    ge_overlap(a.x,a.x+a.w,b.x,b.x+b.w) && ge_overlap(a.y,a.y+a.d,b.y,b.y+b.d)
+}
+priv fn ge_wbox(w:GeWall) -> GeRect { ge_line(w.x,w.y,w.axis_y,w.thickness,0.0,w.length) }
+priv fn ge_edge(r:GeRect,side:i32) -> f64 {
+    match side { 1=>r.y, 2=>r.y+r.d, 3=>r.x+r.w, _=>r.x }
+}
+
+@derive(Copy) priv struct GeInterval { lo:f64, hi:f64 }
+priv fn ge_run(r:GeRect,vertical:bool) -> GeInterval {
+    if vertical { GeInterval{lo:r.y,hi:r.y+r.d} } else { GeInterval{lo:r.x,hi:r.x+r.w} }
+}
+// Grow a covered interval until complete or no contiguous run remains.
+// Equivalent to sorting the union, independent of input order.
+priv fn ge_covers(runs:[GeInterval], span:GeInterval) -> bool {
+    let end=span.lo
+    while end<span.hi-GEOM_EPS {
+        let next=end
+        for r in runs { if r.lo<=end+GEOM_EPS {next=std.num.max(next,r.hi)} }
+        if next==end {return false}
+        end=next
+    }
+    true
+}
+// Sweep every distinct x edge. A notch inside the bounding box remains a gap.
+priv fn ge_covered(r:GeRect, plates:[GeRect]) -> bool {
+    let left=r.x
+    let right=r.x+r.w
+    let runs=Vec.new<GeInterval>()
+    while left<right {
+        let end=right
+        for p in plates {
+            if p.x>left {end=std.num.min(end,p.x)}
+            if p.x+p.w>left {end=std.num.min(end,p.x+p.w)}
+        }
+        runs.clear()
+        for p in plates {
+            if p.x<=left+GEOM_EPS && p.x+p.w>=end-GEOM_EPS {runs.push(ge_run(p,true))}
+        }
+        if !ge_covers(runs,ge_run(r,true)) {return false}
+        left=end
+    }
+    true
+}
+priv fn ge_perimeter(m:GeModel, level:f64, mut out:[f64]) {
+    let sides:[i32;4]=[1,2,4,3]
+    let opposites:[i32;4]=[2,1,3,4]
+    let runs=Vec.new<GeInterval>()
+    for p in m.floors {
+        if p.level!=level || p.porch {continue}
+        for i in 0..4u64 {
+            runs.clear()
+            let coord=ge_edge(p.rect,sides[i])
+            for q in m.floors {
+                if q.level==level && !q.porch && q.id!=p.id && ge_close(ge_edge(q.rect,opposites[i]),coord) {
+                    runs.push(ge_run(q.rect,i>=2))
+                }
+            }
+            for wall in m.walls {
+                if wall.level!=level || wall.side==0 {continue}
+                let b=ge_wbox(wall)
+                if ge_close(ge_edge(b,sides[i]),coord) {runs.push(ge_run(b,i>=2))}
+            }
+            if !ge_covers(runs,ge_run(p.rect,i>=2)) {ge_issue(mut out,4,6.0+i.to_f64(),p.id,0.0)}
+        }
+    }
+}
+priv fn ge_floor_checks(m:GeModel, n:u64, enclosed:[GeRect], mut out:[f64]) {
+    let l=m.levels[n]
+    let all=0u64
+    let thickness=0.0
+    for p in m.floors {
+        if p.level!=l.id {continue}
+        all=all+1
+        if !p.porch {thickness=std.num.max(thickness,p.thickness)}
+        ge_quantity(mut out,p.assembly,0.0,p.rect.w*p.rect.d/144.0)
+    }
+    if all==0 { ge_issue(mut out,1,1.0,l.id,0.0) }
+    else if enclosed.len()==0 { ge_issue(mut out,1,2.0,l.id,0.0) }
+    if n>0 {
+        let low=m.levels[n-1]
+        if l.z-low.z<low.height+thickness-GEOM_EPS { ge_issue(mut out,1,3.0,low.id,l.id) }
+    }
+    for i in 0..m.floors.len() {
+        let p=m.floors[i]
+        if p.level!=l.id {continue}
+        for j in (i+1)..m.floors.len() {
+            let q=m.floors[j]
+            if q.level==l.id && ge_clash(p.rect,q.rect) {ge_issue(mut out,1,4.0,p.id,q.id)}
+        }
+    }
+    for s in m.spaces {
+        if s.level==l.id && !ge_covered(s.rect,enclosed) { ge_issue(mut out,2,5.0,s.id,0.0) }
+    }
+    for i in 0..m.spaces.len() {
+        let p=m.spaces[i]
+        if p.level!=l.id {continue}
+        for j in (i+1)..m.spaces.len() {
+            let q=m.spaces[j]
+            if q.level==l.id && ge_clash(p.rect,q.rect) {ge_issue(mut out,2,4.0,p.id,q.id)}
+        }
+    }
+    ge_perimeter(m,l.id,mut out)
+}
+
+priv fn ge_crossing(h:GeWall, v:GeWall) -> bool {
+    v.x>h.x+GEOM_EPS && v.x<h.x+h.length-GEOM_EPS && h.y>v.y+GEOM_EPS && h.y<v.y+v.length-GEOM_EPS
+}
+priv fn ge_roof_cut(r:GeRoof, hole:GeRect, top:f64) -> bool {
+    // The extremum of a gable's clear height on the clipped opening
+    // occurs at a span endpoint, even under a partial roof.
+    let x0=std.num.max(r.rect.x,hole.x)
+    let y0=std.num.max(r.rect.y,hole.y)
+    let x1=std.num.min(r.rect.x+r.rect.w,hole.x+hole.w)
+    let y1=std.num.min(r.rect.y+r.rect.d,hole.y+hole.d)
+    if x1<=x0 || y1<=y0 {return false}
+    let lo=ge_height(r.rect,r.knee,r.pitch,r.shape,x0,y0)
+    let hi=ge_height(r.rect,r.knee,r.pitch,r.shape,x1,y1)
+    std.num.min(lo,hi)+GEOM_EPS<top
+}
+priv fn ge_openings(m:GeModel, l:GeLevel, w:GeWall, mut out:[f64]) {
+    for o in m.openings {
+        if o.host!=w.id {continue}
+        if o.offset+o.w>w.length+GEOM_EPS { ge_issue(mut out,5,12.0,o.id,w.id) }
+        if o.h+o.sill>l.height+GEOM_EPS { ge_issue(mut out,5,13.0,o.id,0.0) }
+        if o.kind==1 && o.sill>GEOM_EPS { ge_issue(mut out,5,14.0,o.id,0.0) }
+        let hole=ge_line(w.x,w.y,w.axis_y,w.thickness,o.offset,o.w)
+        // Extend across the host face only. A jamb may touch a partition.
+        let throat=if w.axis_y {
+            GeRect {x:hole.x-2.0*GEOM_EPS,w:hole.w+4.0*GEOM_EPS,..hole}
+        } else {
+            GeRect {y:hole.y-2.0*GEOM_EPS,d:hole.d+4.0*GEOM_EPS,..hole}
+        }
+        for other in m.walls {
+            if other.level==l.id && other.id!=w.id && ge_clash(throat,ge_wbox(other)) {
+                ge_issue(mut out,5,4.0,o.id,other.id)
+            }
+        }
+        if o.kind!=3 {
+            for r in m.roofs {
+                if r.level==l.id && ge_roof_cut(r,hole,o.h+o.sill) { ge_issue(mut out,5,15.0,o.id,r.id) }
+            }
+        }
+        ge_quantity(mut out,w.assembly,2.0,o.w*o.h/144.0)
+    }
+    for i in 0..m.openings.len() {
+        let p=m.openings[i]
+        if p.host!=w.id {continue}
+        for j in (i+1)..m.openings.len() {
+            let q=m.openings[j]
+            if q.host==w.id && ge_overlap(p.offset,p.offset+p.w,q.offset,q.offset+q.w)
+                && ge_overlap(p.sill,p.sill+p.h,q.sill,q.sill+q.h) {
+                ge_issue(mut out,5,4.0,p.id,q.id)
+            }
+        }
+    }
+}
+priv fn ge_walls(m:GeModel, l:GeLevel, enclosed:[GeRect], mut out:[f64]) {
+    for i in 0..m.walls.len() {
+        let a=m.walls[i]
+        if a.level!=l.id {continue}
+        for j in (i+1)..m.walls.len() {
+            let b=m.walls[j]
+            if b.level!=l.id || !ge_clash(ge_wbox(a),ge_wbox(b)) {continue}
+            if a.axis_y==b.axis_y { ge_issue(mut out,3,10.0,a.id,b.id) }
+            else if (if a.axis_y {ge_crossing(b,a)} else {ge_crossing(a,b)}) {
+                ge_issue(mut out,9,4.0,a.id,b.id)
+            }
+        }
+    }
+    for w in m.walls {
+        if w.level!=l.id {continue}
+        let r=ge_wbox(w)
+        if !ge_covered(r,enclosed) {ge_issue(mut out,3,5.0,w.id,0.0)}
+        if w.side!=0 {
+            let at=ge_edge(r,w.side)
+            let found=for f in enclosed {
+                if ge_close(at,ge_edge(f,w.side)) {break true}
+            } else {false}
+            if !found {ge_issue(mut out,3,11.0,w.id,0.0)}
+        }
+        ge_quantity(mut out,w.assembly,1.0,w.length/12.0)
+        ge_openings(m,l,w,mut out)
+    }
+}
+priv fn ge_roofs(m:GeModel,n:u64,mut out:[f64]) {
+    let l=m.levels[n]
+    let roofs=Vec.new<GeRect>()
+    for r in m.roofs {
+        if r.level!=l.id {continue}
+        roofs.push(r.rect)
+        if (r.shape==2)!=(r.pitch==0.0) {ge_issue(mut out,7,16.0,r.id,0.0)}
+        let span=if r.shape==0 {r.rect.d} else {r.rect.w}
+        let factor=scaled_hypot(1.0,2.0*ge_rise(r.rect.w,r.rect.d,r.pitch,r.shape)/span)
+        ge_quantity(mut out,r.assembly,3.0,r.rect.w*r.rect.d*factor/144.0)
+    }
+    if n+1==m.levels.len() {
+        for f in m.floors {
+            if f.level==l.id && !f.porch && !ge_covered(f.rect,roofs) {ge_issue(mut out,7,17.0,f.id,0.0)}
+        }
+    }
+    for i in 0..m.roofs.len() {
+        let a=m.roofs[i]
+        if a.level!=l.id {continue}
+        for j in (i+1)..m.roofs.len() {
+            let b=m.roofs[j]
+            if b.level==l.id && ge_clash(a.rect,b.rect) {ge_issue(mut out,9,18.0,a.id,b.id)}
+        }
+    }
+}
+priv fn ge_stairs(m:GeModel,n:u64,enclosed:[GeRect],mut out:[f64]) {
+    let l=m.levels[n]
+    let incoming=false
+    for s in m.flights {
+        if s.level!=l.id && s.to!=l.id {continue}
+        if s.to==l.id {incoming=true}
+        if !ge_covered(s.rect,enclosed) {ge_issue(mut out,6,19.0,s.id,l.id)}
+        if s.level==l.id && (n+1>=m.levels.len() || m.levels[n+1].id!=s.to) {
+            ge_issue(mut out,6,20.0,s.id,0.0)
+        }
+        for w in m.walls {
+            if w.level==l.id && ge_clash(s.rect,ge_wbox(w)) {ge_issue(mut out,6,4.0,s.id,w.id)}
+        }
+        for z in m.spaces {
+            if z.level==l.id && ge_clash(s.rect,z.rect) {ge_issue(mut out,6,4.0,s.id,z.id)}
+        }
+    }
+    for i in 0..m.flights.len() {
+        let a=m.flights[i]
+        if a.level!=l.id && a.to!=l.id {continue}
+        for j in (i+1)..m.flights.len() {
+            let b=m.flights[j]
+            if (b.level==l.id || b.to==l.id) && ge_clash(a.rect,b.rect) {ge_issue(mut out,9,21.0,a.id,b.id)}
+        }
+    }
+    if n>0 && !incoming {ge_issue(mut out,6,22.0,l.id,0.0)}
+}
+priv fn ge_bearing(w:GeWall, x:f64, y:f64, axis_y:bool, length:f64, mut runs:Vec<GeInterval>) {
+    if w.axis_y!=axis_y {return}
+    if axis_y && ge_close(x,w.x) { runs.push(GeInterval{lo:y,hi:y+length}) }
+    if !axis_y && ge_close(y,w.y) { runs.push(GeInterval{lo:x,hi:x+length}) }
+}
+priv fn ge_support(m:GeModel,n:u64,mut out:[f64]) {
+    let l=m.levels[n]
+    let runs=Vec.new<GeInterval>()
+    for w in m.walls {
+        if w.level!=l.id || w.support!=1 {continue}
+        runs.clear()
+        if n==0 {
+            for r in m.footings {
+                if r.level==l.id { ge_bearing(w,r.x,r.y,r.axis_y,r.length,mut runs) }
+            }
+        } else {
+            for r in m.walls {
+                if r.level==m.levels[n-1].id && r.support==1 {ge_bearing(w,r.x,r.y,r.axis_y,r.length,mut runs)}
+            }
+        }
+        let start=if w.axis_y {w.y} else {w.x}
+        if !ge_covers(runs,GeInterval{lo:start,hi:start+w.length}) {ge_issue(mut out,10,0.0,w.id,0.0)}
+    }
+}
+priv fn ge_members(m:GeModel,l:GeLevel,mut beams:Vec<GePrism>,mut out:[f64]) {
+    let faces=Vec.new<GeRect>()
+    for p in m.floors {if p.level==l.id {faces.push(p.rect)}}
+    for r in m.roofs {if r.level==l.id {faces.push(r.rect)}}
+    for n in 0..m.members.len() {
+        let r=m.members[n]
+        if r.level!=l.id {continue}
+        if r.count>1 && (r.spacing<=0.0 || r.spacing<r.width) {ge_issue(mut out,8,23.0,r.id,0.0)}
+        let lower=l.z+r.z
+        let upper=lower+std.num.max(0.125,r.depth)
+        let sized=r.width>0.0 && r.depth>0.0
+        for i in 0..r.count {
+            let x=ge_repeat(r.x,r.axis_y,i.to_f64(),r.spacing)
+            let y=ge_repeat(r.y,!r.axis_y,i.to_f64(),r.spacing)
+            let rect=ge_line(x,y,r.axis_y,std.num.max(0.125,r.width),0.0,r.length)
+            if !ge_covered(rect,faces) { ge_issue(mut out,8,24.0,r.id,0.0) }
+            for s in m.flights {
+                if lower<s.upper && upper>s.lower && ge_clash(s.rect,rect) { ge_issue(mut out,8,4.0,r.id,s.id) }
+            }
+            beams.push(GePrism{id:r.id,rect,lower,upper,sized,row:n})
+        }
+        ge_quantity(mut out,r.id,4.0,r.length*r.count.to_f64()/12.0)
+    }
+}
+// Global elevations can intersect across stories. Retain one finding for
+// each first conflicting pair of member groups, in instance order.
+priv fn ge_frame_clashes(beams:[GePrism],mut out:[f64]) {
+    let seen:[bool;6400]=[false;6400]
+    for i in 0..beams.len() {
+        let a=beams[i]
+        for j in (i+1)..beams.len() {
+            let b=beams[j]
+            let index=a.row*80+b.row
+            if a.row==b.row || seen[index] {continue}
+            if !ge_clash(a.rect,b.rect) || !ge_overlap(a.lower,a.upper,b.lower,b.upper) {continue}
+            seen[index]=true
+            if a.sized && b.sized {ge_issue(mut out,8,4.0,a.id,b.id)}
+            else {ge_issue(mut out,9,25.0,a.id,b.id)}
+        }
+    }
+}
+
+priv fn ge_finish(m:GeModel,mut out:[f64]) {
+    let enclosed=false
+    let missing_foot=false
+    let missing_size=false
+    let undetermined=false
+    for p in m.floors {if !p.porch {enclosed=true}}
+    for r in m.members {if r.width==0.0 || r.depth==0.0 {missing_size=true}}
+    for w in m.walls {if w.support==0 {undetermined=true}}
+    for f in m.footings {
+        ge_quantity(mut out,f.id,5.0,f.length/12.0)
+        if f.width>0.0 && f.depth>0.0 {ge_quantity(mut out,f.id,6.0,f.length*f.width*f.depth/46656.0)}
+        if !f.has_base || f.width==0.0 || f.depth==0.0 {missing_foot=true}
+    }
+    for i in 0..out[400].to_u64() {
+        let p=403+3*i
+        out[p]=geom_four(out[p])
+    }
+    for i in 0..m.flights.len() {
+        let p=2300+3*i
+        let s=m.flights[i]
+        out[p]=s.upper-s.lower
+        out[p+1]=(s.upper-s.lower)/s.risers
+        out[p+2]=(s.risers-1.0)*s.tread
+    }
+    // State codes: pass, fail, unknown, review, omit, unknown section.
+    ge_state(mut out,1,true)
+    ge_state(mut out,2,m.spaces.len()>0)
+    ge_state(mut out,3,m.walls.len()>0)
+    ge_state(mut out,4,enclosed)
+    ge_state(mut out,5,m.openings.len()>0)
+    ge_state(mut out,6,m.flights.len()>0)
+    ge_state(mut out,7,m.roofs.len()>0)
+    ge_state(mut out,8,m.members.len()>0)
+    if missing_size && out[ge_screen(8)+1]==0.0 {out[ge_screen(8)]=5.0}
+    for n in 9u64..11u64 {
+        let i=ge_screen(n)
+        out[i]=if out[i+1]==0.0 {4.0} else {3.0}
+    }
+    if m.footings.len()==0 {ge_issue(mut out,11,26.0,0.0,0.0)}
+    if missing_foot {ge_issue(mut out,11,27.0,0.0,0.0)}
+    if m.members.len()==0 {ge_issue(mut out,11,28.0,0.0,0.0)}
+    if missing_size {ge_issue(mut out,11,29.0,0.0,0.0)}
+    if undetermined {ge_issue(mut out,11,30.0,0.0,0.0)}
+    out[ge_screen(11)]=if out[ge_screen(11)+1]>0.0 {2.0} else {3.0}
+    out[ge_screen(12)]=3.0
+}
+
+@export("geom_report")
+pub fn geom_report(v:[f64],mut out:[f64]) -> bool {
+    if out.len()<2336 || !ge_wire_valid(v) {return false}
+    let m=ge_decode(v)
+    let total=0u64
+    for r in m.members {
+        if r.count>125 {return false}
+        total=total+r.count
+    }
+    if total>650 {return false}
+    for i in 0..2336u64 {out[i]=0.0}
+    let beams=Vec.new<GePrism>()
+    for n in 0..m.levels.len() {
+        let l=m.levels[n]
+        let enclosed=Vec.new<GeRect>()
+        for p in m.floors {if p.level==l.id && !p.porch {enclosed.push(p.rect)}}
+        ge_floor_checks(m,n,enclosed,mut out)
+        ge_walls(m,l,enclosed,mut out)
+        ge_roofs(m,n,mut out)
+        ge_stairs(m,n,enclosed,mut out)
+        ge_members(m,l,mut beams,mut out)
+        ge_support(m,n,mut out)
+    }
+    ge_frame_clashes(beams,mut out)
+    ge_finish(m,mut out)
+    true
+}
+
+test "model union, sloped height and exact edge contact" {
+    let floor=ge_rect(0.0,0.0,200.0,160.0)
+    let p:[GeRect;2]=[ge_rect(100.0,0.0,100.0,160.0), ge_rect(0.0,0.0,100.0,160.0)]
+    assert ge_covered(floor,p)
+    assert !ge_clash(p[0],p[1])
+    p[1].d=159.9
+    assert !ge_covered(floor,p)
+    assert ge_height(floor,52.0,9.0,0,4.0,80.0)==112.0
+    assert ge_height(floor,52.0,9.0,0,-1.0,80.0)==-1.0
+    assert geom_rise(200.0,160.0,9.0,1)==75.0
+    assert !geom_bound(15.5,2.0,60.0,true)
+    assert !geom_direction(true,2)
+}
+test "template axes, dormer centers and door cuts" {
+    let p:[f64;9]=[720.0,480.0,240.0,6.0,96.0,15.0,10.0,126.0,108.0]
+    let out:[f64;390]=[0.0;390]
+    assert geom_template(p,mut out)
+    assert out[5]==408.0 && out[7]==280.0
+    assert out[14]==216.0 && out[15]==18.0
+    assert out[154]==78.0 && out[178]==333.0
+    assert out[211]==76.0
+    assert !geom_template(p[..3],mut out)
+}
+test "one floor, no roof, no fabrication assumptions" {
+    let input:[f64;21]=[1.0,1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,
+        1.0,0.0,108.0, 2.0,1.0,0.0,0.0,240.0,120.0,3.0,6.0,0.0]
+    let out:[f64;2336]=[0.0;2336]
+    assert !geom_report(input[..10],mut out)
+    assert geom_report(input,mut out)
+    assert out[ge_screen(1)]==0.0
+    assert out[ge_screen(4)+1]==4.0
+    assert out[ge_screen(7)]==1.0
+    assert out[ge_screen(8)]==2.0
+    assert out[ge_screen(11)]==2.0
+    assert out[403]==200.0
+}

@@ -1,5 +1,6 @@
 // Persistent extensions are optional so all original project snapshots still open.
 import {seedModel,validateModel,patchModel} from './model.js';
+import {blood,text} from './blood.js';
 import {seedEngineering,validateEngineering} from './engineering.js';
 import {seedField,validateField} from './field.js';
 export const schema='coordination/2';
@@ -20,17 +21,26 @@ export function designExtension(d){
 function ck(v,msg){if(!v)throw Error(msg)}
 function shape(x,keys){ck(x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)),'Unexpected review field')}
 export const dateOK=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+// R311 minima, maxima and applicability are defined in engine/verification.blood.
 export const bounds=[
-  ['exitWidth','Egress door clear width',32,null,'R311.2','Measure at 90° between the door face and stop.'],
-  ['exitHeight','Egress door clear height',78,null,'R311.2','Measure from threshold to bottom of stop.'],
-  ['hall','Narrowest hallway',36,null,'R311.6','Measure unobstructed finished width.'],
-  ['head','Stair headroom',80,null,'R311.7.2','Minimum vertical clearance above the nosing line and landings. Refer exceptions.'],
-  ['rail','Handrail height',34,38,'R311.7.8.1','Check the regular run above the nosing line. Transitions and exceptions require review.'],
-  ['nosing','Nosing projection',.75,1.25,'R311.7.5.3','Regular tread under 11 inches. Confirm profile and maximum ⅜ inch variation.'],
-  ['stairClear','Above-rail stair width',36,null,'R311.7.1','Clear between finished surfaces above the permitted handrail height.'],
-  ['railOne','One-rail stair clearance',31.5,null,'R311.7.1','Only at or below handrail height on a flight with one handrail.'],
-  ['railTwo','Two-rail stair clearance',27,null,'R311.7.1','Only at or below handrail height on a flight with two handrails.']
-];
+  ['exitWidth','Egress door clear width','R311.2','Measure at 90° between the door face and stop.'],
+  ['exitHeight','Egress door clear height','R311.2','Measure from threshold to bottom of stop.'],
+  ['hall','Narrowest hallway','R311.6','Measure unobstructed finished width.'],
+  ['head','Stair headroom','R311.7.2','Minimum vertical clearance above the nosing line and landings. Refer exceptions.'],
+  ['rail','Handrail height','R311.7.8.1','Check the regular run above the nosing line. Transitions and exceptions require review.'],
+  ['nosing','Nosing projection','R311.7.5.3','Regular tread under 11 inches. Confirm profile and maximum ⅜ inch variation.'],
+  ['stairClear','Above-rail stair width','R311.7.1','Clear between finished surfaces above the permitted handrail height.'],
+  ['railOne','One-rail stair clearance','R311.7.1','Only at or below handrail height on a flight with one handrail.'],
+  ['railTwo','Two-rail stair clearance','R311.7.1','Only at or below handrail height on a flight with two handrails.']
+].map(([key,title,ref,detail])=>{
+  // Keep the original public tuple. The browser installs Wasm after module
+  // evaluation, so only resolve a limit when a client reads that column.
+  const limit=upper=>text(key,(ptr,n)=>blood().rule_limit(ptr,n,upper));
+  return Object.defineProperties([key,title,null,null,ref,detail],{
+    2:{get:()=>limit(false)},
+    3:{get:()=>{const hi=limit(true);return hi<0?null:hi}}
+  });
+});
 export const categories={
   application:'Signed and dated Improvement Location Permit application',parcel:'Parcel identification and owner / contractor contacts',site:'Surveyed site plan',construction:'Construction plans',foundation:'Foundation plans',mep:'MEP plans',wall:'Wall or building section',floors:'All floor plans',
   landscape:'Landscaping plans',engineered:'Engineered construction plans',elevations:'Front, rear and side elevations',truss:'Manufactured truss drawings and calculations',deed:'Recorded deed',drainage:'Drainage sign-off'
@@ -46,7 +56,7 @@ export function validateCoord(w){
       shape(r,['type','reference','basis','window']);
       ck(/^[A-Z][A-Z0-9_-]{0,15}$/.test(id)&&['flat','bedroom','manual'].includes(r.type)&&
         typeof r.basis==='string'&&/^[a-f0-9]{64}$/.test(r.basis)&&typeof r.reference==='string'&&r.reference.trim().length>=2&&r.reference.length<=180,'Check room ID, use and source.');
-      ck(r.type==='bedroom'?Array.isArray(r.window)&&r.window.length===3&&r.window.every((v,i)=>v===null||Number.isFinite(v)&&v>=(i===2?0:.01)&&v<=1000):r.window===null,'Use inches for net clear width, height and sill.');
+      ck(r.type==='bedroom'?Array.isArray(r.window)&&r.window.length===3&&r.window.every((v,i)=>v===null||Number.isFinite(v)&&blood().within_bounds(v,i===2?0:.01,1000)):r.window===null,'Use inches for net clear width, height and sill.');
     }
   }
   ck(['unconfirmed','new','other'].includes(c.scope)&&(c.asOf===''||dateOK(c.asOf)),'Invalid scope or code date');
@@ -62,7 +72,7 @@ export function validateCoord(w){
         ck(bounds.some(b=>key===b[0]||key.startsWith(b[0]+'.'))&&/^[A-Za-z0-9_.-]{1,45}$/.test(key),'Unknown code input');
         shape(r,['basis','value','reference','exception']);
         ck(typeof r.basis==='string'&&/^[a-f0-9]{64}$/.test(r.basis)&&typeof r.reference==='string'&&r.reference.trim().length>=2&&r.reference.length<=180&&typeof r.exception==='boolean'&&
-          (Number.isFinite(r.value)&&r.value>=0&&r.value<=10000||r.exception&&r.value===null),'Add a valid measurement and a drawing or field reference.');
+          (Number.isFinite(r.value)&&blood().within_bounds(r.value,0,10000)||r.exception&&r.value===null),'Add a valid measurement and a drawing or field reference.');
       }
     }
   }

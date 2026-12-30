@@ -1,9 +1,13 @@
+import {blood,outVector} from '../domain/blood.js'
 // IFC4 concept model. The origin is the SW wall corner at ground-floor level.
 // +X east, +Y north, +Z up. The local survey and all personal records stay out.
 export function ifc(p) {
-  const {width:w, depth:d, wall:t, rise, pitch, porch} = p
-  if (![w,d,t,rise,pitch,porch].every(v=>Number.isFinite(v) && v>0 && v<=1e6)
-      || w < 288 || 2*t>=Math.min(w,d)) throw new RangeError('Invalid massing dimensions')
+  // BF-CAD. Blood supplies all massing dimensions in IFC metres.
+  const dimensions=[p.width,p.depth,p.wall,p.rise,p.pitch,p.porch]
+  const [w,d,t,rise,knee,innerKnee,mid,ridge,eastWall,northWall,span,left,right,south]=outVector(14,(ptr,n)=>{
+    if(!dimensions.every(Number.isFinite)||!blood().geom_massing(...dimensions,ptr,n))
+      throw new RangeError('Invalid massing dimensions')
+  })
 
   const rows = []
   function entity(type, values) {
@@ -21,7 +25,7 @@ export function ifc(p) {
     }
     return "'" + id + "'"
   }
-  const size = inches=>(inches*.0254).toFixed(10)
+  const size = metres=>metres.toFixed(10)
   const vector = xyz=>'('+xyz.map(size).join(',')+')'
   const point = xyz=>entity('CARTESIANPOINT',vector(xyz))
   const up = entity('DIRECTION','(0.,0.,1.)')
@@ -69,17 +73,16 @@ export function ifc(p) {
     part(level,'WALL',side+' wall mass','Solid envelope without openings. No framing or quantities.',
       'SweptSolid',solid,'.NOTDEFINED.')
   }
-  const ridge=52+d*pitch/24
   for(const level of [ground,upper]) {
-    const low=level===ground?rise:52
-    const high=level===ground?rise:52+t*pitch/12
+    const low=level===ground?rise:knee
+    const high=level===ground?rise:innerKnee
     const end=[[0,0],[d,0],[d,low]]
-    if(level===upper)end.push([d/2,ridge])
+    if(level===upper)end.push([mid,ridge])
     end.push([0,low])
     wall(level,'West',0,t,end)
-    wall(level,'East',w-t,t,end)
-    wall(level,'South',t,w-2*t,[[0,0],[t,0],[t,high],[0,low]])
-    wall(level,'North',t,w-2*t,[[d-t,0],[d,0],[d,low],[d-t,high]])
+    wall(level,'East',eastWall,t,end)
+    wall(level,'South',t,span,[[0,0],[t,0],[t,high],[0,low]])
+    wall(level,'North',t,span,[[northWall,0],[d,0],[d,low],[northWall,high]])
   }
   // Open surface representations avoid suggesting a structural thickness.
   function surface(points,indices) {
@@ -91,10 +94,10 @@ export function ifc(p) {
     part(level,'BUILDINGELEMENTPROXY',name,'Reference surface only. No floor assembly or framing.',
       'Tessellation',mesh,'.USERDEFINED.',"'Reference plane'")
   }
-  plane(ground,'Ground floor reference',t,t,w-t,d-t)
-  plane(upper,'Upper floor reference',t,t,w-t,d-t)
-  plane(ground,'South porch reference',w/2-144,-porch,w/2+144,0)
-  const roof=surface([[0,0,52],[w,0,52],[w,d/2,ridge],[0,d/2,ridge],[w,d,52],[0,d,52]],
+  plane(ground,'Ground floor reference',t,t,eastWall,northWall)
+  plane(upper,'Upper floor reference',t,t,eastWall,northWall)
+  plane(ground,'South porch reference',left,south,right,0)
+  const roof=surface([[0,0,knee],[w,0,knee],[w,mid,ridge],[0,mid,ridge],[w,d,knee],[0,d,knee]],
     '(1,2,3),(1,3,4),(4,3,5),(4,5,6)')
   part(upper,'ROOF','Gable roof planes','Two zero-thickness surfaces to wall lines. Overhangs and dormers omitted.',
     'Tessellation',roof,'.GABLE_ROOF.')

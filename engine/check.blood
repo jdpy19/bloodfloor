@@ -70,7 +70,9 @@ pub fn slope(start: f64, end: f64, length: f64) -> f64 {
 priv fn cross(x: f64, y: f64, u: f64, v: f64) -> f64 { x * v - y * u }
 
 @export("parcel_area")
-pub fn parcel_area(pts: [f64]) -> f64 {
+pub fn parcel_area(pts: [f64]) -> f64 { polygon_area(pts) }
+
+priv fn polygon_area(pts: [f64]) -> f64 {
     let n = pts.len()
     if n < 6 || n % 2 != 0 { return -1.0 }
     let acc = 0.0
@@ -100,7 +102,9 @@ pub fn perimeter(pts: [f64]) -> f64 {
 }
 
 @export("inside")
-pub fn inside(pts: [f64], x: f64, y: f64) -> i32 {
+pub fn inside(pts: [f64], x: f64, y: f64) -> i32 { polygon_inside(pts,x,y) }
+
+priv fn polygon_inside(pts: [f64], x: f64, y: f64) -> i32 {
     let n = pts.len()
     if n < 6 || n % 2 != 0 { return -1 }
     let state: i32 = 0
@@ -249,4 +253,23 @@ test "limits_and_intersections" {
     assert within_bounds(0.0,1.0,-1.0) == -1
     assert rect_overlap(0.0,0.0,20.0,30.0,10.0,-5.0,15.0,10.0) == 50.0
     assert rect_overlap(0.0,0.0,20.0,30.0,20.0,0.0,2.0,4.0) == 0.0
+}
+
+// IEEE 754. Preserve the original two-term scaled norm order. A different
+// rounding can change parcel validity at the inclusive 0.00001 ft boundary.
+priv fn scaled_hypot(dx: f64, dy: f64) -> f64 {
+    let scale = std.num.max(std.f64.abs(dx),std.f64.abs(dy))
+    if scale == 0.0 { return 0.0 }
+    let x = dx/scale
+    let y = dy/scale
+    std.f64.sqrt(x*x+y*y)*scale
+}
+
+// BF-BLOOD. Increment on incompatible changes to the shared module contract.
+// The policy version of stored projects is independent of the transport ABI.
+@export("engine_abi")
+pub fn engine_abi() -> i32 { 5 }
+
+test "engine identifies the expected host contract" {
+    assert engine_abi() == 5
 }

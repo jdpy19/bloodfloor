@@ -1,3 +1,4 @@
+import { blood } from '../domain/blood.js'
 import { rooms, openings } from './sheets.js'
 
 const ink = '#172b42', pen = '#536c84', fine = '#91a4b6', paper = '#fff', timber = '#ebe4d8'
@@ -41,7 +42,7 @@ function roof(x,y,w,h,spacing=15) {
   return s+box(x-1,y-2,w+2,3,'#42546a',.9)+box(x-1,y+h,w+2,6,paper,1.2)
 }
 function frame(p){
-  const eave=p.rise+52, h=eave+p.depth*p.pitch/24
+  const engine=blood(), eave=engine.roof(0,p.rise,p.pitch), h=engine.roof(p.depth,p.rise,p.pitch)
   const ground=(p.depth+h)/2
   return { ground, top:ground-h, knee:ground-eave, upper:ground-p.rise }
 }
@@ -93,7 +94,8 @@ export function section(p) {
   const {width:w,depth:d,rise,risers,tread,height:h,pitch,porch}=p
   const {ground:g,top:t,knee:k,upper:u}=frame(p)
   const a=(w-d+porch)/2, b=a+d, c=(a+b)/2, e=a-porch
-  const start=a+60, run=(risers-1)*tread, end=start+run, dy=rise/risers
+  const engine=blood(), run=engine.stair(rise,risers,tread,1), dy=engine.stair(rise,risers,tread,0)
+  const start=a+60, end=start+run
   const slab=(x,y,w,h)=>{
     let s=box(x,y,w,h,'#e3eaf0',1.35)
     for(let j=x+4;j<x+w;j+=6) s+=line(j,y,j-Math.min(h,j-x),y+Math.min(h,j-x),fine,.65)
@@ -253,7 +255,7 @@ export function axon(p) {
     [t,a-2,m-t-46,4],[m-14,a-2,28,4],[m+46,a-2,s-m-46,4],[m-2,a+2,4,b-a-4],[t,b-2,s-t,4]])
     solid(x,y,0,dx,dy,43,'','#869fb1')
   for(let i=1;i<risers;i++){
-    const y=B-i*tread, z=p.rise*i/risers
+    const y=B-i*tread, z=blood().geom_step_height(p.rise,i,risers)
     solid(L,y,0,42,tread,z,'stair',timber)
     for(const x of [L-4,L+42])solid(x,y,0,4,tread,z+6,'stair')
   }

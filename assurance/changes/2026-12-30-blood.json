@@ -1,0 +1,208 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Record the new Blood engine, binary format reference and independent numerical and coverage gates.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": [
+      "app/api/projects/route.ts"
+    ],
+    "reason": "Prepare the compiled module before validating a project request that may contain an engineering model.",
+    "tests": [
+      "test-api.mjs",
+      "test/access.test.mjs",
+      "test/server.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-TRACE",
+    "files": [
+      "domain/permit.js",
+      "domain/review.js",
+      "domain/stages.js",
+      "domain/standards.js",
+      "engine/records.blood",
+      "engine/verification.blood"
+    ],
+    "reason": "Trace applicability, record precedence, permit packets and milestone gates to the Blood rules that now calculate them.",
+    "tests": [
+      "standards.test.mjs",
+      "test/standards-ui.test.mjs",
+      "coordination.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-MODEL",
+    "files": [
+      "app/trace.jsx",
+      "domain/contract.js",
+      "domain/model.js",
+      "domain/project.js",
+      "drawings/plot.js",
+      "engine/geometry.blood",
+      "engine/measurement.blood",
+      "engine/model.blood",
+      "engine/projection.blood"
+    ],
+    "reason": "Derive geometry and dimensions, validate model relationships and perform import measurements in Blood to avoid contradictory reports.",
+    "tests": [
+      "model.test.mjs",
+      "domain-quality.test.mjs",
+      "test/domain-ui.test.mjs",
+      "test/drawings-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": [
+      "build-engine.sh",
+      "domain/blood.js",
+      "domain/engineering.js",
+      "domain/verify.js",
+      "engine/beam_power.blood",
+      "engine/check.blood",
+      "engine/civil.blood",
+      "engine/engineering.blood",
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "engine/projection.blood",
+      "engine/verification.blood",
+      "public/fieldwork.wasm"
+    ],
+    "reason": "Run structural, services, civil, survey and residential checks in one Blood engine. Preserve evaluation order and reference beam rounding at limits.",
+    "tests": [
+      "regression.mjs",
+      "engineering.test.mjs",
+      "coordination.test.mjs",
+      "test/domain-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-AGENT",
+    "files": [
+      "work-cli.mjs"
+    ],
+    "reason": "Use the engine verdict policy and gate readiness to select command exit status. Retain unconditional local release denial.",
+    "tests": [
+      "test-api.mjs",
+      "cli.test.mjs",
+      "test/ui.test.mjs",
+      "test/access.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FIELD",
+    "files": [
+      "domain/asbuilt.js",
+      "domain/field.js",
+      "engine/measurement.blood",
+      "engine/records.blood"
+    ],
+    "reason": "Evaluate decimal differences, issue status, supersession, closure and evidence counts once for every client.",
+    "tests": [
+      "field.test.mjs",
+      "asbuilt.test.mjs",
+      "test/drawings-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-DRAW",
+    "files": [
+      "drawings/documents.js",
+      "drawings/projection.js",
+      "drawings/sheets.js",
+      "engine/geometry.blood"
+    ],
+    "reason": "Use Blood geometry for sheets, stairs, room areas, roof and projection dimensions before styling the views.",
+    "tests": [
+      "drawings-quality.test.mjs",
+      "gallery.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  },
+  {
+    "decision": "BF-CAD",
+    "files": [
+      "drawings/bim.js",
+      "engine/geometry.blood"
+    ],
+    "reason": "Apply the same checked dimensions and metric conversions when serializing IFC solids and storeys.",
+    "tests": [
+      "drawings-quality.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  },
+  {
+    "decision": "BF-UI",
+    "files": [
+      "app/panels.jsx",
+      "app/studio.jsx",
+      "app/viewer.jsx"
+    ],
+    "reason": "Measure plan distance, parcel area and initial lot placement through the same engine used by exported reports.",
+    "tests": [
+      "test/qa/browser.mjs",
+      "test/ui.test.mjs",
+      "test/standards-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BLOOD",
+    "files": [
+      ".github/workflows/verify.yml",
+      "app/api/projects/route.ts",
+      "app/studio.jsx",
+      "build-engine.sh",
+      "domain/blood.js",
+      "domain/verify.js",
+      "engine/beam_power.blood",
+      "engine/check.blood",
+      "engine/civil.blood",
+      "engine/engineering.blood",
+      "engine/fieldwork.wasm",
+      "engine/geometry.blood",
+      "engine/measurement.blood",
+      "engine/model.blood",
+      "engine/package.blood",
+      "engine/projection.blood",
+      "engine/records.blood",
+      "engine/verification.blood",
+      "public/fieldwork.wasm",
+      "scripts/build.mjs",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Load the shared artifact before validation, ship the Arm notice in the binary, check exports, rebuild with no verdict cache and compare against 0.4.0.",
+    "tests": [
+      "blood.test.mjs",
+      "test/qa/blood_coverage.py",
+      "test/qa/equivalence.mjs",
+      "test/qa/browser.mjs",
+      "test-api.mjs",
+      "regression.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      ".github/workflows/verify.yml",
+      "package-lock.json",
+      "package.json",
+      "scripts/build.mjs",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Set the release version, add deterministic migration checks and run the pinned compiler tests and artifact comparison in CI.",
+    "tests": [
+      "test/assurance.test.mjs",
+      "regression.mjs",
+      "cli.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  }
+]

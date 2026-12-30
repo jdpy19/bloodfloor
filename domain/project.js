@@ -1,3 +1,4 @@
+import {blood,text,vector} from './blood.js';
 import {validateAttachment} from './field.js';
 import {designExtension,validateCoord,buildingKeys,codeVersion} from './contract.js';
 // Public interchange contract. Inputs contain decisions and observations, never verdicts.
@@ -36,20 +37,16 @@ export function checkInputs(p){
   exact(p,Object.keys(defaults));
   for(const [key,[label,,lo,hi]] of Object.entries(fields)){
     const n=p[key]; if(n===null&&optional.includes(key))continue;
-    assert(Number.isFinite(n)&&n>=lo&&n<=hi,label+' must be between '+lo+' and '+hi);
-    if(key==='risers')assert(Number.isInteger(n),'Use whole risers');
-    if(['width','depth','split','hall','rise','porch','pitch'].includes(key))assert(Number.isInteger(n),'Use whole inches or whole pitch values for '+label);
-    if(key==='tread')assert(Number.isInteger(n*4),'Use quarter inches for tread depth');
+    const status=text(key,(ptr,len)=>blood().measure_step(ptr,len,Number.isFinite(n)?n:NaN,lo,hi));
+    assert(status,label+' must be between '+lo+' and '+hi);
+    if(status===2)throw Error(key==='tread'?'Use quarter inches for tread depth':key==='risers'?'Use whole risers':'Use whole inches or whole pitch values for '+label);
   }
-  assert(p.wall===6&&p.height===108,'This template uses 6-inch exterior walls and a 108-inch clear ceiling');
+  assert(Number.isFinite(p.wall)&&Number.isFinite(p.height)&&blood().measure_template(p.wall,p.height),'This template uses 6-inch exterior walls and a 108-inch clear ceiling');
   const a=p.points;
   assert(Array.isArray(a)&&(!a.length||a.length>=3)&&a.length<=500,'Use a simple polygon with 3–500 vertices');
   if(a.length){
-    assert(a.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(n=>Number.isFinite(n)&&n>=0&&n<=20000)),'Invalid lot vertex');
-    for(const [i,key] of [[0,'lotW'],[1,'lotD']]){
-      const vals=a.map(t=>t[i]);
-      assert(Math.min(...vals)<.001&&Math.abs(Math.max(...vals)-p[key])<.01,'Parcel extents do not match');
-    }
+    assert(a.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(n=>Number.isFinite(n)&&blood().within_bounds(n,0,20000))),'Invalid lot vertex');
+    assert(vector(a.flat(),(ptr,len)=>blood().measure_extents(ptr,len,p.lotW,p.lotD)),'Parcel extents do not match');
   }
   return p;
 }
@@ -76,7 +73,7 @@ export function validate(d) {
       exact(r.values,Object.keys(config));
       for(const [k,[label,min,max]] of Object.entries(config)){
         const n=r.values[k];
-        assert(n===null||(Number.isFinite(n)&&n>=min&&n<=max),label+' must be between '+min+' and '+max);
+        assert(n===null||(Number.isFinite(n)&&blood().within_bounds(n,min,max)),label+' must be between '+min+' and '+max);
       }
     }
     exact(r,['note','by','date','file','basis',...(observed?['readings']:[]),...(hasValues?['values']:[]),...(Object.hasOwn(r??{},'blocked')?['blocked']:[])]);
@@ -84,7 +81,8 @@ export function validate(d) {
     if(observed){
       exact(r.readings,['risers','treads']);
       const {risers,treads}=r.readings;
-      assert([risers,treads].every(a=>Array.isArray(a)&&a.length<=30&&a.every(n=>Number.isFinite(n)&&n>0&&n<100))&&risers.length>=2&&treads.length===risers.length-1,'Use 2–30 positive riser heights and one fewer tread depths, all in inches.');
+      assert([risers,treads].every(a=>Array.isArray(a)&&a.length<=30&&a.every(Number.isFinite))&&
+        vector(risers,(a,n)=>vector(treads,(b,m)=>blood().measure_flight(a,n,b,m))),'Use 2–30 positive riser heights and one fewer tread depths, all in inches.');
     }
     assert(str(r.note,2400,3)&&str(r.by,120,1)&&str(r.date,10,10)&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&Number.isFinite(Date.parse(r.date))&&new Date(r.date).toISOString().slice(0,10)===r.date&&r.date<=projectDay(),'Provide a reference, responsible person and valid date');
     assert(typeof r.basis==='string'&&/^[a-f0-9]{64}$/.test(r.basis),'Invalid evidence revision');
@@ -114,7 +112,8 @@ export async function digest(bytes){
   return Array.from(new Uint8Array(value),n=>n.toString(16).padStart(2,'0')).join('');
 }
 export const basis=d=>digest(new TextEncoder().encode(designKey(d)));
+export const recordStates=['open','blocked','outdated','recorded'];
 export function recordState(d,id,hash){
   const r=d.records[id];
-  return !r?'open':r.blocked?'blocked':r.basis===hash?'recorded':'outdated';
+  return recordStates[blood().record_milestone(!!r,!!r?.blocked,r?.basis===hash)];
 }

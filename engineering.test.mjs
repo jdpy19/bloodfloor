@@ -174,3 +174,51 @@ test('Unlinked and legacy cases are identified and preserve old snapshots',()=>{
   assert.deepEqual(d,old);
   for(const id of ['../M2',null,3,'m1','NEW ID'])assert.throws(()=>validateEngineering(add('beams',{member:id})));
 });
+test('Blood adapter preserves missing survey rings and rejects invalid projected coordinates and footprints',()=>{
+  const {points,...rectangle}=params;
+  assert.deepEqual(run(fresh(),rectangle),run(fresh()));
+  for(const patch of [{x:Infinity},{y:'12'},{points:[[0,0],[3e8,0],[0,10]]},{points:[[0,0],[undefined,2],[3,4]]}]){
+    assert.throws(()=>run(fresh(),{...params,...patch}),/Invalid site projection/);
+  }
+  for(const patch of [{w:0},{x:NaN},{d:1e8},{y:null}]){
+    assert.throws(()=>run(fresh(),params,[{x:1,y:2,w:12,d:12,...patch}]),/Invalid ground rectangle/);
+  }
+});
+test('Incomplete common plans keep a known trigger without inventing missing inputs',()=>{
+  const d=add('disturbance',{kind:'Other disturbed area',count:1,area:1},add('disturbance',{}));
+  const report=run(d);
+  assert.deepEqual(report.summary.disturbance,{acres:1,complete:false,threshold:'reached'});
+  assert.equal(check(report,'D-CSGP'),'review');
+  assert.equal(check(report,'D1-INPUT'),'unknown');
+  assert.equal(report.approval,false);
+});
+test('Three-deep transfers, missing inputs and beam case order stay consistent',()=>{
+  let d=add('beams',caseB);
+  d=add('beams',{...caseB,from:'B1'},d);
+  d=add('beams',{...caseB,from:'B2'},d);
+  d.beams.reverse();
+  const solved=run(d);
+  assert.deepEqual(Object.keys(solved.results),['B1','B2','B3','P1']);
+  assert.equal(solved.results.B3.calculation.total.reaction,5250);
+  near(solved.results.B3.calculation.variable.reaction,3500,1e-15);
+  d.beams[2].trib=null;
+  const pending=run(d);
+  assert.equal(check(pending,'B3-TRANSFER'),'unknown');
+  assert.equal(check(pending,'B2-TRANSFER'),'unknown');
+  assert.equal(check(pending,'B1-INPUT'),'unknown');
+});
+// Captured from 0.4.0 (Node 24.24.0, x86-64 Linux). The middle divisor in
+// each row gives equality. The neighbors are the adjacent binary64 values.
+// A tolerance on the result could hide a change in the actual judgment.
+test('Beam deflection decisions preserve both sides of a one-bit limit',()=>{
+  for(const [span,h,load,displacement,ratios] of [
+    [8.82,10.82,'total',0.12092820285924497,[875.2300745194487,875.2300745194489,875.230074519449]],
+    [9.54,11.54,'variable',0.09095359172237882,[1258.6638727740594,1258.6638727740597,1258.6638727740599]]
+  ]){
+    for(const [i,ratio] of ratios.entries()){
+      const report=run(add('beams',{...caseB,span,h,[load+'Ratio']:ratio}));
+      assert.equal(report.results.B1.calculation[load].deflection,displacement);
+      assert.equal(check(report,'B1-'+load.toUpperCase()),['pass','pass','fail'][i]);
+    }
+  }
+});

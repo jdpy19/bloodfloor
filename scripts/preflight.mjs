@@ -7,8 +7,21 @@ import {createHash} from 'node:crypto';
 
 const wasm=readFileSync('engine/fieldwork.wasm');
 assert.deepEqual(wasm,readFileSync('public/fieldwork.wasm'),'Browser and server engines differ.');
-assert.equal(createHash('sha256').update(wasm).digest('hex'),'287e2ba263e5000cba4bade59ced2b20fb826dc43faa88a57948e355fa493dad','Rebuild, review and update the expected engine digest.');
+assert.equal(createHash('sha256').update(wasm).digest('hex'),'7e051be4b3eb876dfe47ede1b04f00d366fda8d387e95bbf62ed2f74f0f289f7','Rebuild, review and update the expected engine digest.');
 assert(WebAssembly.validate(wasm));
+const module=new WebAssembly.Module(wasm);
+assert.deepEqual(WebAssembly.Module.imports(module),[],'Engine must be self-contained');
+const abi=globSync('engine/*.blood').flatMap(path=>Array.from(
+  readFileSync(path,'utf8').matchAll(/^@export\("([^"]+)"\)/gm),m=>m[1]));
+const api=JSON.parse(readFileSync('engine/package.blood','utf8').match(/symbols:\s*(\[[^\]]*\])/)[1]);
+assert.deepEqual(api.sort(),abi.sort(),'Review the Blood export manifest');
+assert.deepEqual(WebAssembly.Module.exports(module).map(e=>e.name).sort(),
+  [...api,'memory','__wasm_call_ctors','blood_alloc','blood_free','__blood_last_trap_ptr'].sort());
+const notices=WebAssembly.Module.customSections(module,'license');
+assert.equal(notices.length,1);
+const licenses=new TextDecoder().decode(notices[0]);
+assert.match(licenses,/Arm Limited[\s\S]*Permission is hereby granted[\s\S]*SOFTWARE\./);
+assert.match(licenses,/Sun Microsystems/i);
 const lock=JSON.parse(readFileSync('package-lock.json'));
 for(const [name,entry] of Object.entries(lock.packages)){
   if(name){

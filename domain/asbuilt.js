@@ -1,3 +1,4 @@
+import {blood,text,outText} from './blood.js';
 import { modelLabels, modelTypes, validateModel } from './model.js';
 import { appendField } from './field.js';
 
@@ -15,27 +16,20 @@ export function dimensionOptions(model) {
   });
 }
 
-// Compare decimals as entered, without a floating-point tolerance allowance.
-// Use a common power of ten for the model's serialized number and both readings.
+// Send canonical decimal strings to preserve values at tolerance boundaries.
 function exactDifference(target, observed, tolerance) {
-  const parts = [target, observed, tolerance].map(n => {
-    const [mantissa,exp='0'] = String(n).toLowerCase().split('e');
-    const [whole,frac=''] = mantissa.split('.');
-    return {coefficient:BigInt(whole+frac), power:Number(exp)-frac.length};
-  });
-  const power = Math.min(0,...parts.map(p=>p.power));
-  const [base,value,limit] = parts.map(p=>p.coefficient*10n**BigInt(p.power-power));
-  const change = value-base;
-  const digits = String(change<0n ? -change : change).padStart(1-power,'0');
-  const amount = power ? (digits.slice(0,power)+'.'+digits.slice(power)).replace(/0+$/,'').replace(/\.$/,'') : digits;
-  return {difference:(change>0n?'+':change<0n?'-':'')+amount, outside:change>limit || change< -limit};
+  const e=blood();
+  const [status,difference]=text(String(target),(a,n)=>
+    text(String(observed),(b,m)=>text(String(tolerance),(c,k)=>
+      outText(344,(ptr,len)=>e.record_difference(a,n,b,m,c,k,ptr,len)))));
+  return {difference,outside:status===1};
 }
 const decimal = input => {
   if (!['string','number'].includes(typeof input)) return null;
   const raw=String(input).trim();
   if (!/^[+-]?(?:\d{1,7}(?:\.\d{1,6})?|\.\d{1,6})$/.test(raw)) return null;
   const n=Number(raw);
-  return Math.abs(n)<=1000000?n:null;
+  return n;
 };
 export function compareDimension(model, input) {
   const item=dimensionOptions(model).find(c=>c.id===input.id);
@@ -44,8 +38,9 @@ export function compareDimension(model, input) {
   if (!dim) return unmeasured('Choose a component and a linear dimension.');
   if (!Number.isFinite(dim.value)) return unmeasured('This dimension has no value in the current building.');
   const observed=decimal(input.observed), tolerance=decimal(input.tolerance);
-  if (observed===null || tolerance===null || tolerance<0) return unmeasured('Enter both readings in decimal inches, with a nonnegative tolerance and up to six decimal places.');
-  if (observed<0 && !['x','y','z','base'].includes(dim.key)) return unmeasured('This dimension cannot be negative.');
+  const validity=blood().record_observation(observed??NaN,tolerance??NaN,['x','y','z','base'].includes(dim.key));
+  if (validity===1) return unmeasured('Enter both readings in decimal inches, with a nonnegative tolerance and up to six decimal places.');
+  if (validity===2) return unmeasured('This dimension cannot be negative.');
   const {difference,outside}=exactDifference(dim.value,observed,tolerance);
   return {state:outside?'outside':'within',id:item.id,collection:item.collection,key:dim.key,
     label:dim.label,target:dim.value,observed,tolerance,difference,approval:false};
