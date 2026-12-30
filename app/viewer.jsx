@@ -1,7 +1,7 @@
 'use client';
 import {blood} from '../domain/blood.js';
 import {useState,useRef,useEffect,useMemo} from 'react';
-import {Plus, Minus, Scan, Maximize, Minimize, Ruler, RotateCw, ChevronDown, Layers3,MousePointer2,ArrowUpRight, X} from 'lucide-react';
+import {Plus,Minus,Scan,Maximize,Minimize,Ruler,RotateCw,MousePointer2,X} from 'lucide-react';
 import {drawings} from '../drawings/deliver.js';
 const names=['Ground floor','Site plan','Elevation','Section','3D view','Upper floor'];
 export const sheetTags=['A101','C101','A201','A301','A901','A102'];
@@ -10,9 +10,9 @@ function niceDist(x,site){
   if(site)return Number(x.toFixed(2))+' ft';
   return Math.floor(x/12)+'′ '+Number((x%12).toFixed(2))+'″';
 }
-export default function Viewer({p,sheet,select,part,setPart,review,rev,dirty,openChecks,rotate,setRotate}){
+export default function Viewer({p,sheet,select,part,setPart,rev,dirty,rotate,setRotate}){
   const [max,setMax]=useState(false),[measuring,measure]=useState(false),[pts,setPts]=useState([]),[view,setView]=useState([1,0,0]);
-  const ref=useRef(null),cursor=useRef(null),pointers=useRef(new Map()),drag=useRef(null);
+  const ref=useRef(null),pointers=useRef(new Map()),drag=useRef(null);
   const current=useMemo(()=>drawings(p,rotate)[sheet],[p,rotate,sheet]);
   const [vx,vy,vw,vh]=current.view;
   const [z,u,v]=view;
@@ -66,7 +66,7 @@ export default function Viewer({p,sheet,select,part,setPart,review,rev,dirty,ope
       setPts(t=>[...(t.length===1?t:[]),[pt.x,pt.y]]);
     }else setPart(m.part||'');
   }
-  const issue=review.checks.filter(c=>c.state==='fail'),size=vw/(z*100);
+  const size=vw/(z*100);
   const distance=pts.length===2?niceDist(blood().measure_trace(...pts[0],...pts[1]),sheet===1):'';
   return <section className={'drawing '+(max?'expanded':'')}>
     <nav className="sheets" aria-label="Drawing views">

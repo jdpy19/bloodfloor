@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { starter, validate, propose, delta, basis, policy, recordState, tasks } from './domain/project.js';
 import { standardsReview } from './domain/standards.js';
-import { load, verdicts } from './domain/verify.js';
+import { verifier, verdicts } from './domain/verify.js';
 import { blood } from './domain/blood.js';
 import { drawings, showcase, svgFile } from './drawings/deliver.js';
 import { dxf } from './drawings/cad.js';
@@ -120,7 +120,7 @@ export async function coordinate(command, { d, id, agent }, verify, strict, edit
       blocked: true
     };
   }
-  let selected, detail = {};
+  let selected, detail;
   switch (command) {
     case 'model validate':
       selected = checks.filter(c => c.area === 'model');
@@ -259,7 +259,7 @@ async function dispatch(argv, stdin) {
     requireValue(args.length === (creating ? 3 : 2), help);
     requireValue(args[1] !== '-' || args[2] !== '-', 'Only one JSON stream may use stdin');
     const input = await source(readJSON(args[1], stdin), values);
-    const verify = await load(readFileSync(new URL('./public/fieldwork.wasm', import.meta.url)));
+    const verify = verifier();
     return coordinate(action, input, verify, !!values.strict, creating ? readJSON(args[2], stdin) : null);
   }
   const format = command === 'export' ? args.shift() : undefined;
@@ -268,7 +268,7 @@ async function dispatch(argv, stdin) {
     (command === 'export' && ['html','svg','dxf','ifc'].includes(format) && args.length === (format === 'svg' ? 2 : 1)), help);
   requireValue(args[0] !== '-' || args[1] !== '-', 'Only one JSON stream may use stdin');
   const { d, agent, id } = await source(readJSON(args[0], stdin), values);
-  const verify = await load(readFileSync(new URL('./public/fieldwork.wasm', import.meta.url)));
+  const verify = verifier();
   if (d.work?.model) {
     requireValue(command !== 'export', 'Template export is disabled for edited buildings. Use drawings generate.');
     if (command === 'propose') {

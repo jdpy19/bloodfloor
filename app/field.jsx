@@ -1,5 +1,5 @@
 'use client';
-import React,{useState,useRef,useEffect} from 'react';
+import {useState,useRef,useEffect} from 'react';
 import {AlertTriangle,ArrowUpRight,ChevronLeft,ChevronRight,Download,FileText,FileUp,LockKeyhole,MapPin,Plus,Search} from 'lucide-react';
 import {
   appendField,documentKinds,fieldDay,fieldFiles,fieldHandover,fieldKinds,fieldRows,

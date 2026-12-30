@@ -147,6 +147,7 @@ const states=['pass','review','unknown','fail','review'];
 const number=v=>typeof v==='number'?v:NaN;
 const optional=v=>Number.isFinite(v)?v:null;
 const fmt=v=>Number(v.toFixed(5)).toLocaleString('en-US',{maximumFractionDigits:5});
+export {fmt as formatEngineeringValue};
 const display=v=>Number.isFinite(v)?fmt(v)+' in':'unknown';
 const pairs=a=>Array.from({length:a.length/2},(_,i)=>[a[i*2],a[i*2+1]]);
 const documented=r=>!!(r.name.trim()&&r.source.trim());

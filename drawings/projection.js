@@ -47,7 +47,7 @@ function frame(p){
   return { ground, top:ground-h, knee:ground-eave, upper:ground-p.rise }
 }
 export function elevation(p) {
-  const {width:w,depth:d,pitch,porch}=p
+  const {width:w,pitch,porch}=p
   const {ground:g,top:t,knee:k}=frame(p)
   const c=w/2, left=c-144, right=c+144, windows=openings(p).south
   const e=k+12*pitch/12

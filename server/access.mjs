@@ -1,7 +1,6 @@
 // NIST SP 800-53 Rev. 5 AC-2, AC-3, IA-2 and SC-8. See docs/DEPLOYMENT.md.
 import {closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync} from 'node:fs';
-import {join} from 'node:path';
-import {isAbsolute} from 'node:path';
+import {isAbsolute,join} from 'node:path';
 import {createLocalJWKSet, jwtVerify} from 'jose';
 
 const atom = value => typeof value === 'string' && /^[!-~]{1,256}$/.test(value);

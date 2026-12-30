@@ -3,9 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { starter, validate, propose, delta, basis, recordState, tasks } from './domain/project.js';
-import { stages } from './domain/stages.js';
+import { progress, stages } from './domain/stages.js';
 import { load } from './domain/verify.js';
 import { floor, rooms, openings } from './drawings/sheets.js';
+import {drawings,showcase,svgFile} from './drawings/deliver.js';
+import {handover} from './drawings/handover.js';
+import {dxf} from './drawings/cad.js';
+import {ifc} from './drawings/bim.js';
+import {readParcel} from './drawings/plot.js';
 
 const inspect = await load(await readFile(new URL('./public/fieldwork.wasm', import.meta.url)));
 const project = p => {
@@ -241,12 +246,6 @@ test('Evidence files need valid identifiers, sizes, MIME types and digests', asy
   }
 });
 
-import {progress} from './domain/stages.js';
-import {drawings,showcase,svgFile} from './drawings/deliver.js';
-import {handover} from './drawings/handover.js';
-import {dxf} from './drawings/cad.js';
-import {ifc} from './drawings/bim.js';
-import {readParcel} from './drawings/plot.js';
 const noted=(hash,values)=>({by:'Test',date:'2026-01-01',note:'Trial',basis:hash,file:null,...values});
 test('Field reports compare count, run, rise and spread, with staleness and gap handling',async()=>{
   const d=project({risers:16}),hash=await basis(d);

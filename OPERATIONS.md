@@ -81,7 +81,7 @@ The standards review returns 1 for a failed comparison or unmapped finding. Stri
 
 ## AI review
 
-In **AI workspace**, download **Agent input** for the current draft. Review it before sharing. It includes site geometry, applicable design fields, review findings and entered measurements, and excludes record text and file contents. A private backup contains much more information. An agent using the reduced input cannot independently verify records that were omitted. Use a full trusted backup locally for that review.
+In **AI workspace**, download **Agent input** for the current draft. The examples use `agent-input.json`. Substitute the downloaded filename, such as `modern-farmhouse-input.json`. Review it before sharing. It includes site geometry, applicable design fields, review findings and entered measurements, and excludes record text and file contents. A private backup contains much more information. An agent using the reduced input cannot independently verify records that were omitted. Use a full trusted backup locally for that review.
 
 ```sh
 node cli.mjs propose agent-input.json '{"risers":16,"tread":10}' > proposal.json

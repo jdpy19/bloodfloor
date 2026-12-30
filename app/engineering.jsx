@@ -1,9 +1,8 @@
 'use client';
 import {useState} from 'react';
 import {ArrowUpRight,ChevronRight,Download,Plus,Trash2} from 'lucide-react';
-import {addEngineeringRow,engineeringSchema,validateEngineering} from '../domain/engineering.js';
+import {addEngineeringRow,engineeringSchema,formatEngineeringValue as format,validateEngineering} from '../domain/engineering.js';
 
-const format=n=>Number(n.toFixed(5)).toLocaleString('en-US',{maximumFractionDigits:5});
 const labels={pass:'Within input limit',unknown:'Incomplete',review:'Review',fail:'Conflict'};
 const fmtPoint=pt=>pt.join(',');
 const simple=(label,suffix)=>label+(suffix?' ('+suffix+')':'');

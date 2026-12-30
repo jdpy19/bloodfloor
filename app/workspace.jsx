@@ -41,7 +41,7 @@ function Overview({r,go,open,download,record}){
     {list.map(c=><CheckItem key={c.id} c={c} go={go}/>)}{!list.length&&<p>No matching findings. Clear a filter to see more.</p>}</div>
   </>
 }
-function Reading({row,r,hash,save,remove}){
+function Reading({r,hash,save,remove}){
   const [value,set]=useState(r?.value??''),[ref,source]=useState(r?.reference||''),[except,exception]=useState(r?.exception||false);
   return <form className="wsReading" onSubmit={e=>{e.preventDefault();save({value:value===''?null:Number(value),basis:hash,exception:except,reference:ref.trim()})}}>
    <label>Measurement (in)<input className="control" required={!except} type="number" step="any" min="0" max="10000" value={value} onChange={e=>set(e.target.value)}/></label>
@@ -70,7 +70,7 @@ function Code({d,r,hash,edit,go,download,locked,lock}){
     <div className="wsBox"><h3>Finished dimensions</h3><p>Record clearances from the reviewed sheet or field measurement. Mark exceptions and unused rail configurations for review.</p>
       <select aria-label="Measurement" className="control" value={row.key} onChange={e=>pick(e.target.value)}>{entries.map(a=><option key={a.key} value={a.key}>{a.title} · {a.ref}</option>)}</select>
       <CheckItem c={r.code.checks.find(c=>c.input===row.key)??{title:row.title,id:row.ref,state:'review',detail:'The alternate handrail arrangement is recorded. Use only the applicable configuration.'}}/>
-      <Reading key={row.key+hash+JSON.stringify(code.readings[row.key])} {...{row,hash}} r={code.readings[row.key]} save={v=>change('readings',row.key,v)} remove={()=>change('readings',row.key)}/>
+      <Reading key={row.key+hash+JSON.stringify(code.readings[row.key])} hash={hash} r={code.readings[row.key]} save={v=>change('readings',row.key,v)} remove={()=>change('readings',row.key)}/>
     </div>
     <Zones {...{d,edit,r,hash}}/>
     <div className="wsBox"><div className="wsHead"><h3>Submittal index</h3><button className="outline" onClick={()=>go('plans')}>Open plan room<ArrowRight/></button></div>
@@ -114,7 +114,7 @@ export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upl
       {tab==='code'&&<Code {...{d,r,hash,edit,go,download,locked,lock}}/>}
       {tab==='model'&&<><div className="wsHint">{w.model?<><span>Edited building · Concept dimensions are frozen. Use these sheets for this draft.</span><button className="textlink" onClick={()=>{if(confirm('Replace edited geometry with the concept template? You can undo until the next save.'))on('model')(null)}}>Reset to concept</button></>:<span>Linked to the concept. Your first object edit creates an independent building model. Site placement stays linked.</span>}</div>
         <ModelEditor identity={{name:d.name,revision:dirty?'draft':rev,hash}} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/></>}
-      {['engineering','civil'].includes(tab)&&<EngineeringEditor model={m} key={tab} data={w.engineering} p={d.p} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/>}
+      {['engineering','civil'].includes(tab)&&<EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/>}
       {tab==='field'&&<AsBuilt key={hash} model={m} field={w.field} hash={hash} onChange={on('field')} locked={locked}/>}
       {tab==='reviews'&&<Exchange key={hash+rev} {...{r,w,hash,project,rev,dirty,download}} commit={on('field')}/>}
       {['plans','reviews','field'].includes(tab)&&<FieldEditor key={tab} data={w.field} hash={hash} report={r.field} tab={tab} onChange={on('field')} {...{download,upload,locked,lock}}/>}

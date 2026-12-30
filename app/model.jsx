@@ -1,5 +1,5 @@
 'use client';
-import React,{useMemo,useRef,useState} from 'react';
+import {useMemo,useRef,useState} from 'react';
 import {modelTypes,modelLabels,validateModel,patchModel} from '../domain/model.js';
 import {modelDxf} from '../drawings/model-cad.js';
 import {modelSheets,documentSet} from '../drawings/documents.js';

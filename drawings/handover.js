@@ -1,7 +1,6 @@
 import {escapeMarkup as esc} from './markup.js';
-import {observations} from '../domain/project.js';
+import {observations,projectDay} from '../domain/project.js';
 import {progress,stages} from '../domain/stages.js';
-import {projectDay} from '../domain/project.js';
 const label={open:'Missing',recorded:'On file',outdated:'Recheck',blocked:'Open issue',pass:'Passed',fail:'Failed',unknown:'Missing input',review:'Review',unimplemented:'Manual check'};
 export function handover(d,rev,report,hash){
   const log=progress(d,hash,report);

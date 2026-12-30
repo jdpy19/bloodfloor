@@ -1,7 +1,7 @@
 'use client';
-import {useState,useMemo,useEffect,useRef} from 'react';
-import {ArrowUpRight,ChevronRight,CircleAlert,CircleCheck,TriangleAlert,Plus,Minus,FileUp,SlidersHorizontal,MapPinned,CodeXml,ClipboardList,Info,FileCheck2,Ruler,House,ScanLine,Layers,ChevronDown,Settings2,Maximize,RotateCcw,Check,X,BookOpen,SquareMousePointer,Clock3,FileText} from 'lucide-react';
-import {fields,recordState,defaults,optional} from '../domain/project.js';
+import {useState,useEffect,useRef} from 'react';
+import {ArrowUpRight,ChevronRight,CircleAlert,CircleCheck,TriangleAlert,Plus,Minus,MapPinned,Info,FileCheck2,Ruler,Layers,X,Clock3,FileText} from 'lucide-react';
+import {fields,recordState,optional} from '../domain/project.js';
 import {fmt,sources} from '../domain/verify.js';
 import {stages,progress} from '../domain/stages.js';
 
@@ -9,7 +9,7 @@ export const counts=(report,state)=>report.checks.filter(c=>c.state===state).len
 const status={fail:'Issue',review:'Review',unknown:'Missing input',unimplemented:'Manual check',pass:'Passed'};
 export const ft=n=>Math.floor(n/12)+'′ '+Number((n%12).toFixed(2))+'″';
 export function External({href,children}){return <a className="textlink" href={href} target="_blank" rel="noopener noreferrer">{children}<ArrowUpRight size={14}/></a>}
-export function Value({field,p,change}){
+function Value({field,p,change}){
   const [label,unit,lo,hi,step]=fields[field], [val,setVal]=useState(p[field]??'');
   const dirty=useRef(false);
   useEffect(()=>{setVal(p[field]??'');dirty.current=false},[p[field],field]);
@@ -26,7 +26,7 @@ export function Value({field,p,change}){
     <input aria-label={label} type="number" min={lo} max={hi} step={step} value={val} placeholder="—" onChange={e=>{setVal(e.target.value);dirty.current=true}} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.target.blur();if(e.key==='Escape'){dirty.current=false;setVal(p[field]??'');e.target.blur()}}}/>
     {count?<button aria-label="Increase risers" disabled={p[field]>=hi} onClick={e=>{e.preventDefault();change({[field]:p[field]+1})}}><Plus/></button>:<span>{unit}</span>}</span></label>
 }
-export function Inspector({d,engine,report,part,setPart,sheet,select,change,open,openCheck,showPanel,apply,stage,hash}){
+export function Inspector({d,engine,report,part,setPart,sheet,change,open,openCheck,showPanel}){
   const p=d.p,room=(sheet===5?report.upper:report.rooms).find(r=>r.id===part),site=sheet===1;
   const controls=keys=>keys.map(f=><Value key={f} field={f} p={p} change={change}/>);
   const problem=report.checks.find(c=>c.state==='fail');
@@ -64,7 +64,7 @@ export function Inspector({d,engine,report,part,setPart,sheet,select,change,open
     </>}
   </div>
 }
-export function Findings({hash,report,openCheck,active,setActive}){
+export function Findings({hash,report,openCheck}){
   const [filter,setFilter]=useState('all');
   const checks=[...report.checks].sort((a,b)=>['fail','unknown','review','unimplemented','pass'].indexOf(a.state)-['fail','unknown','review','unimplemented','pass'].indexOf(b.state))
      .filter(c=>filter==='all'||(filter==='manual'?['unimplemented','review','unknown'].includes(c.state):filter===c.state));

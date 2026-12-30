@@ -15,7 +15,7 @@ export function seedField(){return {plans:[],events:[]}}
 const requireValue=(v,m)=>{if(!v)throw Error(m)};
 const string=(s,max,min=1)=>typeof s==='string'&&s.length<=max&&s.trim().length>=min&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(s);
 const stamp=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
-const day=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+export const dateOK=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 const dayCode=iso=>Number(iso?.replaceAll('-','')??0);
 const closureErrors=[
   null,'This sheet was superseded. Link the current sheet before closing.',
@@ -77,7 +77,7 @@ function checkRegister(data,appended){
     exact(p,'file title edition date basis pages replaces');
     checkFile(p.file);
     requireValue(p.file.type==='application/pdf'&&!byId.has(p.file.id),'Each set must point to a distinct PDF file.');
-    requireValue(string(p.title,100)&&string(p.edition,50)&&day(p.date)&&p.date<=today&&stamp(p.basis),'Check the plan title, edition, design reference and issue date.');
+    requireValue(string(p.title,100)&&string(p.edition,50)&&dateOK(p.date)&&p.date<=today&&stamp(p.basis),'Check the plan title, edition, design reference and issue date.');
     validateIndex(p.pages);
     if(p.replaces!==null){
       const old=byId.get(p.replaces);
@@ -95,7 +95,7 @@ function checkRegister(data,appended){
     requireValue(e.ticket===e.id||(prev&&prev.kind===e.kind&&prev.title===e.title&&prev.date<=e.date),'Check ticket reference, type and date.');
     requireValue(typeof e.kind==='string'&&Object.hasOwn(fieldKinds,e.kind)&&typeof e.status==='string'&&Object.hasOwn(fieldStates,e.status),'Choose a valid record type and status.');
     requireValue(string(e.owner,120)&&string(e.title,130)&&string(e.note,2000,3)&&string(e.reference,180,0)&&stamp(e.basis),'Enter a title, responsible person, design reference and details.');
-    requireValue(day(e.date)&&e.date<=today&&(e.due===''||day(e.due)),'Choose valid dates. The log date cannot be in the future.');
+    requireValue(dateOK(e.date)&&e.date<=today&&(e.due===''||dateOK(e.due)),'Choose valid dates. The log date cannot be in the future.');
     if(e.file!==null)checkFile(e.file);
     if(e.plan===null)requireValue(e.page===null&&e.pin===null,'Choose a plan before placing a pin.');
     const plan=byId.get(e.plan);

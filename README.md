@@ -46,12 +46,7 @@ Live projects, revisions and attachment bytes are in `.data/studio.sqlite` by de
 
 ### Protect work and operate a service
 
-[Configure encrypted recovery](docs/RECOVERY.md) before storing important work. **Upgrade from 0.3** — update every backup job. The CLI now requires a private 32-byte key and a new `.bfvault` destination. A JSON design export omits the attachment bytes.
-
-```sh
-npm run backup -- "$HOME/private-backups/studio-$(date -u +%Y%m%dT%H%M%SZ).bfvault"
-npm run restore -- /path/to/snapshot.bfvault /path/to/new-directory
-```
+Follow [the recovery guide](docs/RECOVERY.md) to configure the key, back up the database, test a restore or upgrade a 0.3 backup job. A JSON design export omits attachments.
 
 [Managed mode](docs/DEPLOYMENT.md) supports isolated workspaces on one Linux host behind a separately operated identity gateway. It requires mutual TLS, scoped access tokens, a private data directory and [a document scanner](docs/STORAGE.md). Local password mode remains loopback only. Check [the release criteria](READINESS.md) before changing the audience.
 

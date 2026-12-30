@@ -157,4 +157,4 @@ async function tap(target,x,y){
   await pointer(target,'Down',x,y);
   await pointer(target,'Up',x,y);
 }
-export { start, q, all, click, change, field, btn, aria, view, until, turn, file, pdf, png, stage, downloads, tap, fireEvent, modal, close, settled, dimension, save, key, pointer, label, lookup, objects, window };
+export { start, q, all, click, change, field, btn, aria, view, until, turn, file, pdf, png, stage, downloads, tap, fireEvent, modal, close, settled, dimension, save, key, pointer, label, objects, window };

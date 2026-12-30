@@ -1,0 +1,110 @@
+[
+  {
+    "decision": "BF-UI",
+    "files": [
+      "app/studio.jsx",
+      "app/panels.jsx",
+      "app/viewer.jsx"
+    ],
+    "reason": "Remove unreferenced icons, props, a cursor ref and a discarded finding filter. Retain sheet measurements, navigation and the issue count in the studio.",
+    "tests": [
+      "test/qa/browser.mjs",
+      "test/ui.test.mjs",
+      "test/standards-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-MODEL",
+    "files": [
+      "app/model.jsx",
+      "domain/contract.js",
+      "domain/project.js"
+    ],
+    "reason": "Remove an unused JSX import and an unreferenced schema constant. Validate the same civil dates as the field log while preserving saved project versions and revisions.",
+    "tests": [
+      "model.test.mjs",
+      "domain-quality.test.mjs",
+      "test/domain-ui.test.mjs",
+      "test/drawings-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FIELD",
+    "files": [
+      "app/field.jsx",
+      "domain/field.js",
+      "drawings/handover.js"
+    ],
+    "reason": "Share the calendar validation used for field records and current project dates. Remove unused and repeated imports while retaining the handover content.",
+    "tests": [
+      "field.test.mjs",
+      "asbuilt.test.mjs",
+      "test/drawings-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-TRACE",
+    "files": [
+      "app/permit.jsx",
+      "app/workspace.jsx"
+    ],
+    "reason": "Remove unused inspection and engineering props and an unused JSX import. Preserve code review rows, references and the permit checklist.",
+    "tests": [
+      "standards.test.mjs",
+      "test/standards-ui.test.mjs",
+      "coordination.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": [
+      "app/engineering.jsx",
+      "domain/engineering.js",
+      "domain/verify.js"
+    ],
+    "reason": "Use the same display formatter in reports and forms. Build a verifier around the already validated module and keep numerical decisions in Blood.",
+    "tests": [
+      "regression.mjs",
+      "engineering.test.mjs",
+      "coordination.test.mjs",
+      "test/domain-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-AGENT",
+    "files": [
+      "work-cli.mjs"
+    ],
+    "reason": "Reuse the Blood instance from project validation across both CLI review paths. Test instance identity and the independent refusal to release.",
+    "tests": [
+      "test-api.mjs",
+      "cli.test.mjs",
+      "test/ui.test.mjs",
+      "test/access.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-DRAW",
+    "files": [
+      "drawings/projection.js"
+    ],
+    "reason": "Drop the unused depth binding. Keep the complete parameter object for the roof profile and compare drawing output against the pinned release.",
+    "tests": [
+      "drawings-quality.test.mjs",
+      "gallery.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  },
+  {
+    "decision": "BF-ACCESS",
+    "files": [
+      "server/access.mjs"
+    ],
+    "reason": "Combine duplicate path imports without changing access, authentication or transport checks.",
+    "tests": [
+      "test/access.test.mjs",
+      "test/start.test.mjs",
+      "test/server.test.mjs"
+    ]
+  }
+]

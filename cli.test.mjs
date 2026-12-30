@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli, coordinate } from './work-cli.mjs';
 import { load } from './domain/verify.js';
+import { blood } from './domain/blood.js';
 import { fileURLToPath } from 'node:url';
 import { starter, basis, policy, tasks } from './domain/project.js';
 import { currentModel, coord, proposeObjects, withCoord } from './domain/contract.js';
@@ -35,6 +36,16 @@ async function invalid(args, source, msg) {
   assert.equal(r.stdout,'');
   assert.match(r.stderr,msg);
 }
+test('CLI reuses the Blood instance that validated the input for both review paths',async()=>{
+  const engine=blood();
+  for(const args of [['verify','-'],['release','check','-']]){
+    const result=await run(args);
+    assert.equal(result.status,1,result.stderr);
+    assert.equal(JSON.parse(result.stdout).approval,false);
+    assert.ok(blood()===engine,'Do not reload the module between validation and review');
+  }
+});
+
 test('CLI help, sample and legacy commands remain usable', async()=>{
   const help = await run(['--help']);
   assert.match(help.stdout,/drawings generate/);

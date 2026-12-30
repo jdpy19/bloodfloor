@@ -2,8 +2,8 @@
 import {seedModel,validateModel,patchModel} from './model.js';
 import {blood,text} from './blood.js';
 import {seedEngineering,validateEngineering} from './engineering.js';
-import {seedField,validateField} from './field.js';
-export const schema='coordination/2';
+import {dateOK,seedField,validateField} from './field.js';
+export {dateOK};
 export const codeVersion='IN-2020-residential.2';
 export const buildingKeys=['width','depth','split','hall','porch','pitch','rise','risers','tread'];
 export const coord=d=>d.work||{model:null,engineering:seedEngineering(d.p),field:seedField(),code:{scope:'unconfirmed',asOf:'',readings:{},documents:{}}};
@@ -20,7 +20,6 @@ export function designExtension(d){
 }
 function ck(v,msg){if(!v)throw Error(msg)}
 function shape(x,keys){ck(x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)),'Unexpected review field')}
-export const dateOK=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 // R311 minima, maxima and applicability are defined in engine/verification.blood.
 export const bounds=[
   ['exitWidth','Egress door clear width','R311.2','Measure at 90° between the door face and stop.'],

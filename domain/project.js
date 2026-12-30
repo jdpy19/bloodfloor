@@ -1,9 +1,9 @@
 import {blood,text,vector} from './blood.js';
-import {validateAttachment} from './field.js';
+import {dateOK,fieldDay as projectDay,validateAttachment} from './field.js';
 import {designExtension,validateCoord,buildingKeys,codeVersion} from './contract.js';
 // Public interchange contract. Inputs contain decisions and observations, never verdicts.
 export const version='fieldwork/1';
-export const projectDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Indiana/Indianapolis',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export {projectDay};
 export const policy=codeVersion;
 export const fields={
   width:['Building width','in',648,864,12],depth:['Building depth','in',456,600,12],
@@ -84,7 +84,7 @@ export function validate(d) {
       assert([risers,treads].every(a=>Array.isArray(a)&&a.length<=30&&a.every(Number.isFinite))&&
         vector(risers,(a,n)=>vector(treads,(b,m)=>blood().measure_flight(a,n,b,m))),'Use 2–30 positive riser heights and one fewer tread depths, all in inches.');
     }
-    assert(str(r.note,2400,3)&&str(r.by,120,1)&&str(r.date,10,10)&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&Number.isFinite(Date.parse(r.date))&&new Date(r.date).toISOString().slice(0,10)===r.date&&r.date<=projectDay(),'Provide a reference, responsible person and valid date');
+    assert(str(r.note,2400,3)&&str(r.by,120,1)&&dateOK(r.date)&&r.date<=projectDay(),'Provide a reference, responsible person and valid date');
     assert(typeof r.basis==='string'&&/^[a-f0-9]{64}$/.test(r.basis),'Invalid evidence revision');
     if(r.file!==null){
       validateAttachment(r.file);

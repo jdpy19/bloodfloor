@@ -1,8 +1,8 @@
 'use client';
 import {blood} from '../domain/blood.js';
 import {useState,useRef,useMemo,useEffect} from 'react';
-import {ChevronRight,ChevronDown,Check,CloudCheck,Download,Plus,History,FolderOpen,Layers3,ShieldCheck,PenTool,Map,House,FileText,FileCheck2,SlidersHorizontal,ClipboardList,HardHat,Wrench,SquareTerminal,Undo2,Redo2,Menu,X,TriangleAlert,ArrowUpRight,ScanLine,BookOpen,Save,CodeXml,Upload,Copy,Maximize,Clock3,Info,MapPin,CircleCheck,CircleDashed,Ellipsis,FileJson,Building2,SquarePen,FileUp,SearchCheck,ShieldAlert,Eye,Route,PanelsTopLeft} from 'lucide-react';
-import {starter,designKey,projectDay,observations,designFields,validate,propose,basis,recordState,delta,fields,policy,defaults,tasks} from '../domain/project.js';
+import {ChevronRight,ChevronDown,Download,Plus,History,FolderOpen,Layers3,ShieldCheck,PenTool,Map,House,FileText,FileCheck2,SlidersHorizontal,ClipboardList,HardHat,Wrench,SquareTerminal,Undo2,Redo2,Menu,X,TriangleAlert,ArrowUpRight,ScanLine,BookOpen,Save,CodeXml,Maximize,Clock3,Info,CircleCheck,CircleDashed,FileJson,Building2,SquarePen,FileUp,SearchCheck,PanelsTopLeft} from 'lucide-react';
+import {starter,designKey,projectDay,observations,designFields,validate,propose,basis,recordState,delta,fields,policy,tasks} from '../domain/project.js';
 import {load,fmt,sources} from '../domain/verify.js';
 import {stages,progress} from '../domain/stages.js';
 import {readParcel} from '../drawings/plot.js';
@@ -122,7 +122,7 @@ export default function Studio(){
         const mod=await fetch('/fieldwork.wasm',{cache:'no-store'});
         if(!mod.ok)throw Error('Verification engine unavailable');
         const verify=await load(await mod.arrayBuffer());verify(starter());setEngine(()=>verify);
-      }catch(e){setFatal('The Blood verification engine could not start. Reload to retry.');return}
+      }catch{setFatal('The Blood verification engine could not start. Reload to retry.');return}
       try{
         const list=await api('projects');P(list);
         const params=new URLSearchParams(location.search);
@@ -328,10 +328,10 @@ export default function Studio(){
      <nav className="bottom"><button onClick={openHistory}><History/>Revision history</button><button onClick={()=>dialogOpen('agent')}><SquareTerminal/>AI workspace</button><button onClick={()=>dialogOpen('standards')}><BookOpen/>Standards</button><button onClick={()=>dialogOpen('help')}><Info/>About & scope</button></nav>
    </aside>
    {custom&&<button className="wsFrozen" onClick={()=>go('model')}>Template reference only · Open current building<ArrowUpRight/></button>}
-   <Viewer {...{sheet,select,part,rev,dirty,report,rotate,setRotate}} p={d.p} setPart={choosePart} review={report}/>
+   <Viewer {...{sheet,select,part,rev,dirty,rotate,setRotate}} p={d.p} setPart={choosePart}/>
    <aside className={'panel '+(showTools?'opened':'')}>
      <nav className="tabs">{[['model','Design',SlidersHorizontal],['checks','Checks',ShieldCheck],['stage','Stage',ClipboardList]].map(([id,label,Icon])=><button key={id} className={panel===id?'chosen':''} onClick={()=>showPanel(id)}><Icon/>{label}{id==='checks'&&issues>0&&<b>{issues}</b>}</button>)}<button className="icon mobileClose" aria-label="Close inspector" onClick={()=>setTools(false)}><X/></button></nav>
-     {custom&&panel!=='stage'&&(panel==='checks'||sheet!==1)?<div className="panelcontent"><h3>Edited building</h3><p className="subtle">These concept sheets are frozen for reference. Open the current building for drawings and dimensions.</p><button className="primary fill" onClick={()=>go('model')}>Open building</button><button className="outline fill" onClick={()=>go('overview')}>All findings</button></div>:panel==='model'?<Inspector key={sheet+'-'+part} {...{d,engine,report,part,setPart,sheet,select,change,showPanel,stage,hash}} openCheck={inspect} open={dialogOpen}/>:panel==='checks'?<Findings hash={hash} report={report} openCheck={inspect}/>:<Milestones go={go} key={stage} open={dialogOpen} {...{d,hash,stage,chooseStage,taskOpen,report,select}}/>}
+     {custom&&panel!=='stage'&&(panel==='checks'||sheet!==1)?<div className="panelcontent"><h3>Edited building</h3><p className="subtle">These concept sheets are frozen for reference. Open the current building for drawings and dimensions.</p><button className="primary fill" onClick={()=>go('model')}>Open building</button><button className="outline fill" onClick={()=>go('overview')}>All findings</button></div>:panel==='model'?<Inspector key={sheet+'-'+part} {...{d,engine,report,part,setPart,sheet,change,showPanel}} openCheck={inspect} open={dialogOpen}/>:panel==='checks'?<Findings hash={hash} report={report} openCheck={inspect}/>:<Milestones go={go} key={stage} open={dialogOpen} {...{d,hash,stage,chooseStage,taskOpen,report,select}}/>}
    </aside>
    <nav className="mobileNav"><button onClick={()=>showPanel('model')}><SlidersHorizontal/>Design</button><button onClick={()=>showPanel('checks')}><ShieldCheck/>Checks {issues>0?'('+issues+')':''}</button><button onClick={()=>showPanel('stage')}><ClipboardList/>Stage</button></nav>
    </>:<Workspace key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}

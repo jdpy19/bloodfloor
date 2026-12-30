@@ -61,7 +61,7 @@ test('gallery includes only elevation, floor and roof sheets in the same self-co
 test('interactive gallery loads a deep link, changes drawings, zooms and handles unknown fragments safely',()=>{
   const html=gallery(seedModel(defaults)),js=html.split('<script>')[1].split('</script>')[0];
   const location={hash:'#A102'},listeners={},elements={};
-  const pages=Array.from(html.matchAll(/<article id="(.+?)"/g),([,id])=>({id,classList:{toggle(k,v){elements[id]=v}}}));
+  const pages=Array.from(html.matchAll(/<article id="(.+?)"/g),([,id])=>({id,classList:{toggle(k,v){assert.equal(k,'active');elements[id]=v}}}));
   const links=pages.map(p=>({textContent:p.id,setAttribute(){},removeAttribute(){},scrollIntoView(){}}));
   const document={
     getElementById:id=>elements[id]??={},

@@ -1,5 +1,5 @@
 'use client';
-import React,{useRef,useState} from 'react';
+import {useRef,useState} from 'react';
 import {Download} from 'lucide-react';
 import {permitArchive,permitPreview} from '../domain/permit.js';
 

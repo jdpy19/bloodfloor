@@ -1,5 +1,5 @@
 // BF-ENGINE. Marshal validated records into the Blood ABI and format its verdicts.
-import {install,text,vector} from './blood.js';
+import {blood,install,text,vector} from './blood.js';
 import {validate,policy} from './project.js';
 import {rooms,upperRooms} from '../drawings/sheets.js';
 import {residentialSource,citySource,countySource} from './standards.js';
@@ -32,6 +32,10 @@ export async function load(bytes) {
   const e=(mod.instance??mod).exports;
   e.__wasm_call_ctors?.();
   install(e);
+  return verifier();
+}
+export function verifier(){
+  const e=blood();
   return Object.assign((d,currentHash)=>verify(e,d,currentHash),{blood:e});
 }
 export function verify(e,d,currentHash) {
