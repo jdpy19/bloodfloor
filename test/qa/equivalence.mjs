@@ -7,24 +7,23 @@ import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
-const baseline='36603551f5d58cf7bd30f626d290f9f784eec6e3c62fc1c7d60be664592f44ba';
-const root=mkdtempSync(join(tmpdir(),'bloodfloor-reference-'));
-const archived=join(root,'reference.tar');
+const references=['36603551f5d58cf7bd30f626d290f9f784eec6e3c62fc1c7d60be664592f44ba',
+  'b02ab6beccc3ef3cbb9c76db803d2f754bb699311ddc1d7cc88c0263f81f5f16'];
 const load=async dir=>{
   const get=path=>import(pathToFileURL(join(dir,path+'.js')));
   const {load}=await get('domain/verify');
   const check=await load(readFileSync(join(dir,'public/fieldwork.wasm')));
   const tools={check};
   for(const file of ['domain/project','domain/contract','domain/review','domain/engineering',
-    'domain/field','domain/stages','domain/asbuilt','domain/permit','drawings/plot','drawings/documents','drawings/bim','drawings/projection','drawings/sheets']){
+    'domain/proposals','domain/intake','drawings/cad','drawings/model-cad','domain/field','domain/stages','domain/asbuilt','domain/permit','drawings/plot','drawings/documents','drawings/bim','drawings/projection','drawings/sheets']){
     Object.assign(tools,await get(file));
   }
   return tools;
 };
 const stats={projects:0,verdicts:0,numeric:0,asBuilt:0,sheets:0,edgeChecks:0,projectionPoints:0,contactChecks:0,
-  beamLimitChecks:0,beamPowerCases:0,views:0,ifc:0,calibrations:0};
+  beamLimitChecks:0,beamPowerCases:0,views:0,ifc:0,calibrations:0,dxf:0,proposals:0,imports:0,rotations:0};
 const seeded=seed=>()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-const random=seeded(0x00b100d);
+let random;
 const pick=n=>Math.floor(random()*n);
 
 function design(old,i){
@@ -170,6 +169,18 @@ function calibration(engine){
 
 async function run(old,next){
   calibration(next.check.blood);
+  const rotations=Array.from({length:721},(_,i)=>i-360);
+  const angleSource=seeded(0xBAD1A5);
+  for(let exponent=4;exponent<=307;exponent++) {
+    const angle=(1+angleSource()*8)*10**exponent;
+    rotations.push(angle,-angle);
+  }
+  rotations.push(11922,-11922,Number.MAX_VALUE,-Number.MAX_VALUE);
+  for(const angle of rotations){
+    const transform='translate(1.125 -2.5) scale(-1 1) rotate('+angle+')';
+    assert.deepStrictEqual(next.cadTransform(transform),old.cadTransform(transform),'CAD rotation '+angle);
+    stats.rotations++;
+  }
   for(let i=0;i<256;i++){
     const d=i===0?old.starter():design(old,i);
     const hash=await old.basis(d);
@@ -201,6 +212,24 @@ async function run(old,next){
     for(const view of ['elevation','section','axon','floor','upper','plot']){
       assert.deepStrictEqual(next[view](input.p),old[view](input.p),view+' '+i);
       stats.views++;
+    }
+    if(i%8<=1){
+      assert.equal(next.dxf(input.p),old.dxf(input.p),'template DXF '+i);
+      assert.equal(next.modelDxf(after.model),old.modelDxf(before.model),'model DXF '+i);
+      stats.dxf+=2;
+      const patch=i%2?{objects:[{collection:'levels',id:'L1',changes:{name:'Ground · '+i}}]}:
+        {changes:{x:input.p.x+.125}};
+      const preview=t=>t.previewProposal(input,'sample',i,{project:'sample',base:i,design:hash,...patch},t.check);
+      compare(await preview(old),await preview(next),'proposal '+i);
+      stats.proposals++;
+      const model=structuredClone(before.model);
+      model.levels[0].name='Ground · '+i;
+      model.members=model.members.filter(r=>r.id!=='QA1');
+      model.spaces[0].w+=.125;
+      const inspect=t=>t.inspectBuilding(input,model,t.check);
+      compare(await inspect(old),await inspect(next),'import '+i);
+      stats.imports++;
+      assert.deepStrictEqual(input,d);
     }
     if(i%32===0){
       const a=old.modelSheets(before.model),b=next.modelSheets(after.model);
@@ -256,11 +285,17 @@ async function run(old,next){
   }
   beamBoundaries(old,next);
 }
-try{
-  execFileSync('git',['archive',baseline,'--output='+archived,'domain','drawings','package.json','public/fieldwork.wasm']);
-  execFileSync('tar',['xf',archived,'-C',root]);
-  await run(await load(root),await load(resolve('.')));
-  console.log('Release equivalence',JSON.stringify(stats));
-}finally{
-  rmSync(root,{recursive:true,force:true});
+for(const baseline of references){
+  const root=mkdtempSync(join(tmpdir(),'bloodfloor-reference-'));
+  const archived=join(root,'reference.tar');
+  try{
+    execFileSync('git',['archive',baseline,'--output='+archived,'domain','drawings','package.json','public/fieldwork.wasm']);
+    execFileSync('tar',['xf',archived,'-C',root]);
+    random=seeded(0x00b100d);
+    for(const key of Object.keys(stats))stats[key]=0;
+    await run(await load(root),await load(resolve('.')));
+    console.log('Release equivalence',baseline.slice(0,12),JSON.stringify(stats));
+  }finally{
+    rmSync(root,{recursive:true,force:true});
+  }
 }

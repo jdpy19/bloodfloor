@@ -1,7 +1,7 @@
 // Orthogonal construction model. Inches, +X east, +Y south, +Z above datum.
 // Stable identifiers let dimensions, sheets, schedules and AI patches refer to
 // the same objects. No supplied quantity or analysis result is trusted.
-import {blood,vector,outVector} from './blood.js';
+import {blood,vector,outVector,text as wireText} from './blood.js';
 
 const text=(label,max=64)=>({label,type:'text',max});
 // The model UI and JSON field catalog read geometry bounds lazily, after
@@ -38,10 +38,11 @@ const plain=o=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&[Object.prototy
 function exact(v,keys,msg){
   assert(plain(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k)),msg);
 }
+const invalidID='Use unique IDs of up to 16 uppercase letters, numbers, dashes or underscores, beginning with a letter.';
 export function validateModel(m){
   exact(m,['version',...Object.keys(modelTypes)],'Expected all construction model collections.');
   assert(m.version==='building/1','Unsupported building format.');
-  const ids=new Set();
+  const network=[];
   for(const [k,fields] of Object.entries(modelTypes)){
     const list=m[k],limit=blood().geom_count_limit(wireOrder.indexOf(k));
     assert(Array.isArray(list)&&list.length<=limit,modelLabels[k]+' must be a list of at most '+limit+'.');
@@ -49,12 +50,14 @@ export function validateModel(m){
     for(const row of list){
       exact(row,['id',...Object.keys(fields)],'Check the fields for '+modelLabels[k]+'.');
       const id=row.id;
-      assert(typeof id==='string'&&/^[A-Z][A-Z0-9_-]{0,15}$/.test(id)&&!ids.has(id),'Use unique IDs of up to 16 uppercase letters, numbers, dashes or underscores, beginning with a letter.');
-      ids.add(id);
+      assert(typeof id==='string'&&id.length<=16,invalidID);
+      const links=[wireOrder.indexOf(k),id];
+      network.push(links);
       for(const [key,f] of Object.entries(fields)){
         const n=row[key],msg=id+' · '+f.label;
         if(f.type==='ref'){
-          assert(typeof n==='string'&&Array.isArray(m[f.source])&&m[f.source].some(r=>r?.id===n),msg+' needs an existing reference.');
+          assert(typeof n==='string'&&n.length<=16,msg+' needs an existing reference.');
+          links.push(n);
         }else if(f.type==='text'){
           assert(typeof n==='string'&&n.trim()&&n.length<=f.max&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff\ufffe\uffff]/u.test(n),msg+' needs 1–'+f.max+' printable characters.');
         }else if(f.type==='enum'){
@@ -66,8 +69,15 @@ export function validateModel(m){
       if(k==='walls'){
         assert(blood().geom_direction(row.axis==='Y',modelTypes.walls.side.items.indexOf(row.side)),id+' · Side and direction are inconsistent.');
       }
-      if(k==='stairs')assert(row.level!==row.to,id+' · Choose different levels.');
     }
+  }
+  const error=wireText(JSON.stringify(network),blood().geom_network);
+  if(error){
+    const [kind,id]=network[Math.floor((error-1)/4)];
+    assert(error%4!==1,invalidID);
+    assert(error%4!==0,id+' · Choose different levels.');
+    const field=Object.values(modelTypes[wireOrder[kind]]).filter(f=>f.type==='ref')[error%4-2];
+    throw Error(id+' · '+field.label+' needs an existing reference.');
   }
   assert(vector(m.members.map(r=>r.count),blood().geom_capacity),'Keep at most 650 framing members per model.');
   return m;
@@ -77,9 +87,11 @@ export function patchModel(m,request){
   exact(request,['collection','id','changes'],'Supply collection, id and changes.');
   const {collection:k,id,changes}=request;
   assert(typeof k==='string'&&Object.hasOwn(modelTypes,k)&&plain(changes)&&Object.keys(changes).length,'Missing edit or unknown collection.');
-  const row=m[k].find(t=>t.id===id);
-  assert(row,'Unknown object.');
-  for(const field of Object.keys(changes))assert(Object.hasOwn(modelTypes[k],field),'Cannot change '+field+'.');
+  const keys=Object.keys(changes);
+  const index=wireText(JSON.stringify([m[k],id,keys]),blood().revision_patch);
+  assert(index!==-1,'Unknown object.');
+  assert(index>=0,'Cannot change '+keys[-index-2]+'.');
+  const row=m[k][index];
   return validateModel({...m,[k]:m[k].map(t=>t===row?{...t,...changes}:t)});
 }
 // BF-DRAW. These labels and IDs are stable parts of the interchange format.

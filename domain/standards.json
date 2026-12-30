@@ -1,0 +1,796 @@
+{
+  "version": "bloodfloor-standards/1",
+  "reviewedOn": "2026-12-30",
+  "sources": [
+    {
+      "id": "IN-IRC",
+      "title": "Residential code applicability",
+      "kind": "Authority",
+      "authority": "Indiana Department of Homeland Security",
+      "edition": "2020 Indiana Residential Code",
+      "reference": "675 IAC 14-4.4 · effective 2019-12-26",
+      "url": "https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/",
+      "scope": "The software screens selected provisions for a new detached home under the applicant-selected office and date.",
+      "limitations": "A mailing address, modeled level count and review date cannot establish legal jurisdiction or the controlling edition.",
+      "evidence": "Ask the reviewing office to confirm parcel, scope, permit date, amendments, exceptions and required design releases.",
+      "stages": [
+        "Project brief",
+        "Survey & site",
+        "Schematic design",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/verification.blood",
+        "domain/contract.js",
+        "domain/review.js",
+        "engine/standards.blood"
+      ],
+      "tests": [
+        "coordination.test.mjs"
+      ]
+    },
+    {
+      "id": "IRC-2018",
+      "title": "Rooms, escape openings and egress",
+      "kind": "Comparison",
+      "authority": "Indiana with ICC model text",
+      "edition": "2018 IRC, first printing, as amended in Indiana",
+      "reference": "R304–305, R310.2 and R311",
+      "url": "https://codes.iccsafe.org/content/INRC2020P1",
+      "scope": "Compare selected finished dimensions, accessible openings and straight-flight geometry. Read each finding for the specific provision.",
+      "limitations": "Template zones and nominal window sizes cannot establish clear space, operability, travel paths, guards or exceptions.",
+      "evidence": "Verify room use, finished sections and opening schedules against the signed plans and field measurements.",
+      "stages": [
+        "Schematic design",
+        "Permitting",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "domain/review.js",
+        "domain/verify.js",
+        "engine/check.blood",
+        "engine/verification.blood",
+        "domain/contract.js",
+        "engine/standards.blood"
+      ],
+      "tests": [
+        "regression.mjs",
+        "coordination.test.mjs"
+      ]
+    },
+    {
+      "id": "IN-STAIRS",
+      "title": "Stair risers and treads",
+      "kind": "Comparison",
+      "authority": "Indiana Fire Prevention and Building Safety Commission",
+      "edition": "2020 residential amendments",
+      "reference": "675 IAC 14-4.4-16 and -17 · R311.7.5.1–2",
+      "url": "https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=9",
+      "scope": "Screen ordinary new straight stairs. Apply the state changes to the riser maximum and tread minimum before checking field spread.",
+      "limitations": "The model assumes equal risers. Existing framing, winders, special stairs, finish buildup and exceptions require separate review.",
+      "evidence": "Record every finished riser and tread in the flight. Check landings, headroom, railings, nosings and the approved stair section.",
+      "stages": [
+        "Schematic design",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "domain/review.js",
+        "domain/verify.js",
+        "engine/check.blood",
+        "engine/verification.blood",
+        "engine/standards.blood"
+      ],
+      "tests": [
+        "regression.mjs",
+        "coordination.test.mjs"
+      ]
+    },
+    {
+      "id": "IN-GRADE",
+      "title": "Surface drainage at foundations",
+      "kind": "Comparison",
+      "authority": "Indiana Fire Prevention and Building Safety Commission",
+      "edition": "2020 residential amendments",
+      "reference": "675 IAC 14-4.4-39 · R401.3",
+      "url": "https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=42",
+      "scope": "Compare an unobstructed pervious-soil transect from the wall to a point ten feet away using reported elevations.",
+      "limitations": "One transect cannot demonstrate drainage on every side. The amendment removes the first sentence of the model provision.",
+      "evidence": "Have the civil reviewer verify common datum, drainage routes, property limits, obstacles, impervious surfaces and exceptions.",
+      "stages": [
+        "Survey & site",
+        "Engineering",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "domain/verify.js",
+        "engine/check.blood",
+        "engine/verification.blood",
+        "engine/standards.blood"
+      ],
+      "tests": [
+        "regression.mjs"
+      ]
+    },
+    {
+      "id": "IN-SURVEY",
+      "title": "Survey classification and relative accuracy",
+      "kind": "Comparison",
+      "authority": "Indiana State Board of Registration for Professional Surveyors",
+      "edition": "865 IAC 1-12, snapshot 2026-12-30",
+      "reference": "§ 7(c)–(f) · suburban survey class",
+      "url": "https://www.law.cornell.edu/regulations/indiana/865-IAC-1-12-7",
+      "scope": "Compare a reported relative positional accuracy for one pair of points on a single-family lot. Review the rule in the Indiana register.",
+      "limitations": "The linked text is a legal mirror. The calculation cannot establish a boundary, classify a subdivision, determine setback uncertainty or grant a variance.",
+      "evidence": "Have a licensed surveyor verify classification, monuments, record evidence, all required pairs, title exceptions and the controlling plat.",
+      "stages": [
+        "Survey & site",
+        "Schematic design",
+        "Engineering",
+        "Construction",
+        "Closeout"
+      ],
+      "implementation": [
+        "domain/verify.js",
+        "engine/check.blood",
+        "engine/verification.blood",
+        "domain/engineering.js",
+        "engine/projection.blood",
+        "engine/measurement.blood",
+        "engine/civil.blood",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "regression.mjs",
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "NIST-FOOT",
+      "title": "Survey units and local coordinates",
+      "kind": "Method",
+      "authority": "NIST",
+      "edition": "International foot · 2023 transition",
+      "reference": "U.S. survey foot · revised unit conversion factors",
+      "url": "https://www.nist.gov/pml/us-surveyfoot/revised-unit-conversion-factors",
+      "scope": "Use the international foot, exactly 0.3048 m, for local civil inputs. Building objects use inches. The local plot has positive X east and positive Y south.",
+      "limitations": "A U.S. survey foot and an international foot differ. An offset in local coordinates cannot convert a legacy grid, datum or projection.",
+      "evidence": "Confirm CRS, epoch, benchmarks, axis directions and units. Request a documented transform for legacy data before entering coordinates.",
+      "stages": [
+        "Survey & site",
+        "Schematic design",
+        "Engineering",
+        "Construction",
+        "Closeout"
+      ],
+      "implementation": [
+        "drawings/plot.js",
+        "domain/engineering.js",
+        "engine/projection.blood",
+        "engine/measurement.blood",
+        "engine/civil.blood",
+        "engine/standards.blood",
+        "engine/worksheet.blood",
+        "engine/drawing_cad.blood",
+        "drawings/geometry.js"
+      ],
+      "tests": [
+        "engineering.test.mjs",
+        "regression.mjs",
+        "drawing-engine.test.mjs"
+      ]
+    },
+    {
+      "id": "RFC-7946",
+      "title": "Parcel import",
+      "kind": "Exchange",
+      "authority": "IETF",
+      "edition": "RFC 7946 · 2016",
+      "reference": "§§ 3.1.1, 3.1.6 and 4",
+      "url": "https://www.rfc-editor.org/rfc/rfc7946.html",
+      "scope": "Import a single exterior GeoJSON polygon with longitude then latitude, in decimal degrees. Bare coordinate arrays are a separate local-foot input.",
+      "limitations": "Local planar approximation only. Holes and multipolygons are unsupported. The importer does not validate every GeoJSON requirement.",
+      "evidence": "Keep the source and have the surveyor compare imported dimensions, frontage, easements and placement with the recorded survey.",
+      "stages": [
+        "Survey & site",
+        "Schematic design"
+      ],
+      "implementation": [
+        "engine/projection.blood",
+        "engine/measurement.blood",
+        "drawings/plot.js",
+        "engine/standards.blood",
+        "engine/plot.blood"
+      ],
+      "tests": [
+        "regression.mjs",
+        "drawings-quality.test.mjs",
+        "plot.test.mjs"
+      ]
+    },
+    {
+      "id": "AWC-DA6",
+      "title": "Beam actions and deflection",
+      "kind": "Method",
+      "authority": "American Wood Council",
+      "edition": "Design Aid 6 · file 0710",
+      "reference": "Simple beam · uniform and center point loads",
+      "url": "https://awc.org/wp-content/uploads/2021/12/AWC-DA6-BeamFormulas-0710.pdf",
+      "scope": "Compute simple-span rectangular beam responses for a service case. Compare with entered adjusted limits.",
+      "limitations": "No automatic selection of materials, load combinations, adjustment factors, connections, lateral bracing or complete load path.",
+      "evidence": "Have the engineer verify spans, tributary areas, member grades, reactions, deflection criteria, bearing and support details.",
+      "stages": [
+        "Engineering",
+        "Construction"
+      ],
+      "implementation": [
+        "engine/beam_power.blood",
+        "engine/engineering.blood",
+        "domain/engineering.js",
+        "app/engineering.jsx",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "ASCE-7",
+      "title": "Structural loading and hazards",
+      "kind": "External review",
+      "authority": "ASCE and SEI",
+      "edition": "ASCE/SEI 7-22 · reference example",
+      "reference": "Minimum design loads and associated criteria",
+      "url": "https://www.asce.org/publications-and-news/codes-and-standards/asce-sei-7-22",
+      "scope": "Use the project engineer’s applicable load standard to establish the inputs for each load case.",
+      "limitations": "This example edition is not assumed adopted. The worksheet cannot derive design loads, validate combinations or check wind, seismic and uplift resistance.",
+      "evidence": "Retain the governing edition, hazard inputs, load combinations, lateral system design and signed calculations.",
+      "stages": [
+        "Survey & site",
+        "Engineering",
+        "Permitting",
+        "Construction"
+      ],
+      "implementation": [
+        "engine/beam_power.blood",
+        "engine/engineering.blood",
+        "domain/engineering.js",
+        "app/engineering.jsx",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "ASTM-D1586",
+      "title": "Geotechnical input provenance",
+      "kind": "External review",
+      "authority": "ASTM International",
+      "edition": "ASTM D1586/D1586M-18e1 · example method",
+      "reference": "Standard penetration testing and split-barrel soil sampling",
+      "url": "https://store.astm.org/d1586_d1586m-18e01.html",
+      "scope": "If the geotechnical report uses this method, record its actual test designation, edition and the engineer’s interpreted bearing criterion.",
+      "limitations": "This is one possible investigation method. No penetration test is required or performed by this tool. Blow counts cannot be used directly as allowable pressure.",
+      "evidence": "Use the project geotechnical report for bearing, settlement, groundwater and footing recommendations. Confirm founding conditions in the field.",
+      "stages": [
+        "Survey & site",
+        "Engineering",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/engineering.blood",
+        "domain/engineering.js",
+        "app/engineering.jsx",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "ACCA-J",
+      "title": "Residential heating and cooling",
+      "kind": "External review",
+      "authority": "Air Conditioning Contractors of America",
+      "edition": "Manual J · 8th edition",
+      "reference": "ANSI/ACCA 2 · residential load calculation",
+      "url": "https://www.acca.org/standards/technical-manuals/manual-j",
+      "scope": "The worksheet compares winter heat loss for one zone with the entered capacity. Use a full residential load calculation for sizing.",
+      "limitations": "The simplified envelope calculation omits a complete cooling, equipment selection, ventilation and duct analysis.",
+      "evidence": "Request room-by-room calculations, local design conditions, equipment selection and distribution design from the HVAC designer.",
+      "stages": [
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/engineering.blood",
+        "domain/engineering.js",
+        "app/engineering.jsx",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "IN-TRADES",
+      "title": "Power, water, utilities and energy",
+      "kind": "External review",
+      "authority": "Indiana Fire Prevention and Building Safety Commission",
+      "edition": "State adoption register · 2026-12-30 snapshot",
+      "reference": "675 IAC 14, 16, 17 and 18 · determine applicability",
+      "url": "https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/",
+      "scope": "Compare entered limits for a resistive two-wire circuit, a flowing water path and one straight gravity run. Coordinate with the applicable utility standards.",
+      "limitations": "The software does not determine which trade provisions control, size a service, check protection or plumbing fixtures, or demonstrate energy compliance.",
+      "evidence": "Confirm effective editions and residential exclusions. Obtain trade calculations, utility approvals, equipment schedules and inspection records.",
+      "stages": [
+        "Survey & site",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/civil.blood",
+        "engine/engineering.blood",
+        "domain/engineering.js",
+        "app/engineering.jsx",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "FHWA-HDS2",
+      "title": "Stormwater peak flow",
+      "kind": "Method",
+      "authority": "Federal Highway Administration",
+      "edition": "FHWA-HIF-24-007",
+      "reference": "Highway Hydrology, HDS-2 § 6.2 · Rational Method",
+      "url": "https://www.fhwa.dot.gov/engineering/hydraulics/pubs/hif24007.pdf#page=181",
+      "scope": "Estimate a small catchment peak using C × i × A in customary units. Use a consistent storm and concentration time.",
+      "limitations": "This conventional approximation does not route runoff, size detention, test tailwater or establish an approved discharge rate.",
+      "evidence": "Have the civil engineer verify the applicable local criteria, rainfall intensity, contributing area, outlet, storage and overflow route.",
+      "stages": [
+        "Survey & site",
+        "Engineering",
+        "Permitting",
+        "Construction"
+      ],
+      "implementation": [
+        "engine/civil.blood",
+        "engine/engineering.blood",
+        "domain/engineering.js",
+        "app/engineering.jsx",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "IN-CSGP",
+      "title": "Common plan of development",
+      "kind": "Authority",
+      "authority": "Indiana Department of Environmental Management",
+      "edition": "CSGP applicability guidance · 2026-12-30 snapshot",
+      "reference": "Land disturbance and single-family residential lot assumptions",
+      "url": "https://www.in.gov/idem/stormwater/construction-land-disturbance-permitting/applicability-of-the-csgp/",
+      "scope": "Aggregate the entered lot groups and other disturbed areas. Flag the one-acre threshold for review.",
+      "limitations": "A partial sum below one acre cannot establish exemption. Shared improvements, contiguous phases and separate permits require review.",
+      "evidence": "Document the full common plan, phasing and disturbance including roads and utilities. Confirm coverage with IDEM and the local authority before disturbing soil.",
+      "stages": [
+        "Survey & site",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/civil.blood",
+        "engine/engineering.blood",
+        "domain/engineering.js",
+        "app/engineering.jsx",
+        "engine/standards.blood",
+        "engine/worksheet.blood"
+      ],
+      "tests": [
+        "engineering.test.mjs"
+      ]
+    },
+    {
+      "id": "NOB-PERMIT",
+      "title": "City residential submission",
+      "kind": "Authority",
+      "authority": "City of Noblesville",
+      "edition": "Submittal matrix · 2026-12-30 snapshot",
+      "reference": "One- and two-family residential · new construction row",
+      "url": "https://www.noblesville.in.gov/DocumentCenter/View/376/Building-Permit-Submittal-Requirements-PDF",
+      "scope": "Index the city checklist only when the user selects Noblesville. Engineered plans are conditional in that row.",
+      "limitations": "A linked drawing cannot establish completeness, city jurisdiction, zoning or a permit.",
+      "evidence": "Confirm the reviewing office, zoning district, PUD conditions, setbacks and permit checklist with the city. Keep the issued set and revisions.",
+      "stages": [
+        "Survey & site",
+        "Schematic design",
+        "Permitting",
+        "Construction"
+      ],
+      "implementation": [
+        "engine/verification.blood",
+        "engine/records.blood",
+        "domain/review.js",
+        "domain/permit.js",
+        "engine/standards.blood"
+      ],
+      "tests": [
+        "coordination.test.mjs",
+        "field.test.mjs",
+        "standards.test.mjs"
+      ]
+    },
+    {
+      "id": "NOB-INSPECT",
+      "title": "City inspection sequence",
+      "kind": "Authority",
+      "authority": "City of Noblesville",
+      "edition": "New residential packet · 2026-12-30 snapshot",
+      "reference": "One- and two-family structures · required inspections",
+      "url": "https://www.noblesville.in.gov/DocumentCenter/View/346/One-and-Two-Family-Residential-New-Construction-PDF",
+      "scope": "Track inspection records and holds when the city has jurisdiction.",
+      "limitations": "A user-entered closure cannot authorize covering work or occupancy. The application does not schedule inspections.",
+      "evidence": "Confirm the current sequence with the city and obtain each required inspection release before proceeding. Keep the final occupancy decision.",
+      "stages": [
+        "Permitting",
+        "Construction",
+        "Inspections",
+        "Closeout"
+      ],
+      "implementation": [
+        "engine/records.blood",
+        "domain/field.js",
+        "domain/stages.js",
+        "engine/standards.blood",
+        "engine/history.blood",
+        "domain/stages.json"
+      ],
+      "tests": [
+        "field.test.mjs",
+        "asbuilt.test.mjs",
+        "standards.test.mjs"
+      ]
+    },
+    {
+      "id": "HAM-PERMIT",
+      "title": "County plans and drainage",
+      "kind": "Authority",
+      "authority": "Hamilton County Plan Commission",
+      "edition": "Building permit packet · 2026-12-30 snapshot",
+      "reference": "Residential permit documents and county drainage sign-off",
+      "url": "https://www.hamiltoncounty.in.gov/DocumentCenter/View/17693/Building-Permit-PDF",
+      "scope": "Index the county submission checklist when the user selects Hamilton County. Confirm jurisdiction and conditions separately.",
+      "limitations": "The index cannot establish deed validity, county drainage approval, professional seals or acceptance of a digital-only submission.",
+      "evidence": "Verify paper and digital requirements, truss calculations, plans, drainage sign-off, construction changes, inspections and occupancy with the county.",
+      "stages": [
+        "Survey & site",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections",
+        "Closeout"
+      ],
+      "implementation": [
+        "engine/verification.blood",
+        "engine/records.blood",
+        "domain/review.js",
+        "domain/permit.js",
+        "engine/standards.blood"
+      ],
+      "tests": [
+        "coordination.test.mjs",
+        "field.test.mjs",
+        "standards.test.mjs"
+      ]
+    },
+    {
+      "id": "IEEE-754",
+      "title": "Numerical comparisons",
+      "kind": "Method",
+      "authority": "IEEE",
+      "edition": "IEEE 754-2019",
+      "reference": "Binary floating-point arithmetic",
+      "url": "https://standards.ieee.org/ieee/754/6210/",
+      "scope": "Use binary64 inputs in JavaScript and WebAssembly f64 calculations. Compare before formatting values for display.",
+      "limitations": "Finite precision and numerical tolerances are implementation choices. They cannot establish measurement accuracy or relax code thresholds.",
+      "evidence": "Check units, source precision, field uncertainty and borderline cases independently. Retain unrounded source dimensions.",
+      "stages": [
+        "Survey & site",
+        "Schematic design",
+        "Engineering",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/engineering.blood",
+        "engine/beam_power.blood",
+        "engine/model.blood",
+        "engine/geometry.blood",
+        "engine/check.blood",
+        "engine/verification.blood",
+        "domain/verify.js",
+        "domain/engineering.js",
+        "engine/projection.blood",
+        "engine/measurement.blood",
+        "engine/civil.blood",
+        "engine/standards.blood",
+        "engine/worksheet.blood",
+        "engine/drawing_cad.blood",
+        "drawings/geometry.js",
+        "engine/drawing.blood",
+        "engine/revision.blood"
+      ],
+      "tests": [
+        "blood.test.mjs",
+        "regression.mjs",
+        "engineering.test.mjs",
+        "drawing-engine.test.mjs",
+        "revision.test.mjs"
+      ]
+    },
+    {
+      "id": "ISO-129-1",
+      "title": "Drawing dimensions and tolerances",
+      "kind": "External review",
+      "authority": "ISO",
+      "edition": "ISO 129-1:2018",
+      "reference": "Technical product documentation · presentation of dimensions and tolerances",
+      "url": "https://www.iso.org/standard/64007.html",
+      "scope": "Use the dimension presentation guidance as a review reference for sheet units, legible dimensions and tolerance communication.",
+      "limitations": "Preliminary sheets have no complete construction dimensions or verified tolerance specification. Screen measurements are approximate.",
+      "evidence": "Cross-check written dimensions, scale bars, page size, tolerances and revision against the controlled drawing set. Never build from a screen measurement.",
+      "stages": [
+        "Schematic design",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/geometry.blood",
+        "engine/model.blood",
+        "drawings/documents.js",
+        "drawings/deliver.js",
+        "engine/standards.blood",
+        "engine/drawing_cad.blood",
+        "drawings/geometry.js",
+        "engine/drawing.blood",
+        "engine/plot.blood",
+        "engine/print.blood",
+        "engine/drawing_axon.blood",
+        "engine/drawing_profiles.blood",
+        "engine/drawing_sheets.blood"
+      ],
+      "tests": [
+        "model.test.mjs",
+        "drawings-quality.test.mjs",
+        "drawing-engine.test.mjs",
+        "plot.test.mjs"
+      ]
+    },
+    {
+      "id": "ISO-16739-1",
+      "title": "IFC model exchange",
+      "kind": "Exchange",
+      "authority": "ISO and buildingSMART",
+      "edition": "ISO 16739-1:2018 · legacy IFC4 reference",
+      "reference": "IFC data schema · 2018 edition superseded by 2024",
+      "url": "https://www.iso.org/standard/70303.html",
+      "scope": "The template exporter writes conceptual IFC4 massing in metres. Agree a target schema and exchange requirements first.",
+      "limitations": "No claim of schema or model-view conformance. The file omits survey control, the edited building and detailed assemblies.",
+      "evidence": "Validate the exported file independently. Open it in the receiving application and compare origin, units, extents and entity counts.",
+      "stages": [
+        "Schematic design",
+        "Engineering",
+        "Permitting",
+        "Closeout"
+      ],
+      "implementation": [
+        "engine/geometry.blood",
+        "engine/model.blood",
+        "drawings/bim.js",
+        "work-cli.mjs",
+        "engine/standards.blood"
+      ],
+      "tests": [
+        "regression.mjs",
+        "cli.test.mjs"
+      ]
+    },
+    {
+      "id": "DXF-R12",
+      "title": "CAD drawing exchange",
+      "kind": "Exchange",
+      "authority": "Autodesk",
+      "edition": "AutoCAD DXF reference · R12 target",
+      "reference": "Header group codes · AC1009",
+      "url": "https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-A85E8E67-27CD-4C59-BE61-4DC9FADBE74A.htm",
+      "scope": "Write R12 linework in model inches. Explicitly set inches in the receiving application.",
+      "limitations": "No associative dimensions, survey control, or guaranteed rendering across CAD products.",
+      "evidence": "Import into the actual CAD system. Verify a known dimension, origin, layers, linework and intended level against the same revision.",
+      "stages": [
+        "Schematic design",
+        "Engineering",
+        "Permitting",
+        "Closeout"
+      ],
+      "implementation": [
+        "drawings/cad.js",
+        "drawings/model-cad.js",
+        "drawings/r12.js",
+        "engine/standards.blood",
+        "engine/drawing_cad.blood",
+        "drawings/geometry.js",
+        "engine/drawing.blood",
+        "engine/plot.blood"
+      ],
+      "tests": [
+        "drawings-quality.test.mjs",
+        "cli.test.mjs",
+        "drawing-engine.test.mjs"
+      ]
+    },
+    {
+      "id": "ISO-19650-2",
+      "title": "Design coordination and revision control",
+      "kind": "Process",
+      "authority": "ISO",
+      "edition": "ISO 19650-2:2018",
+      "reference": "Information management during asset delivery",
+      "url": "https://www.iso.org/standard/19650-2",
+      "scope": "Identify the owner, revision and evidence for information delivered through design, construction and inspection. Internal geometry checks flag coordination issues.",
+      "limitations": "Geometry tests are product rules. ISO does not prescribe these clash thresholds. A saved snapshot is not an issued or signed drawing.",
+      "evidence": "Agree roles, naming, deliverables, suitability status and review responsibilities. Retain the authorized information outside the preliminary model.",
+      "stages": [
+        "Project brief",
+        "Schematic design",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections"
+      ],
+      "implementation": [
+        "engine/model.blood",
+        "engine/records.blood",
+        "domain/model.js",
+        "domain/stages.js",
+        "domain/field.js",
+        "engine/standards.blood",
+        "engine/history.blood",
+        "domain/stages.json",
+        "engine/revision.blood"
+      ],
+      "tests": [
+        "model.test.mjs",
+        "field.test.mjs",
+        "revision.test.mjs"
+      ]
+    },
+    {
+      "id": "ISO-19650-4",
+      "title": "Exchange and change review",
+      "kind": "Process",
+      "authority": "ISO",
+      "edition": "ISO 19650-4:2022",
+      "reference": "Information exchange",
+      "url": "https://www.iso.org/standard/19650-4",
+      "scope": "Keep the current revision and source with outgoing review packets. Recheck incoming proposals and superseded drawings.",
+      "limitations": "A matching hash checks identity of the recorded input. It cannot sign, authenticate, approve or establish the suitability of an exchange.",
+      "evidence": "Confirm recipient, intended use, revisions, completeness, confidentiality and acceptance criteria. Record the human decision.",
+      "stages": [
+        "Project brief",
+        "Schematic design",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections",
+        "Closeout"
+      ],
+      "implementation": [
+        "domain/proposals.js",
+        "domain/fieldArchive.js",
+        "drawings/review.js",
+        "engine/standards.blood",
+        "engine/history.blood",
+        "engine/revision.blood",
+        "domain/permit.js",
+        "engine/records.blood",
+        "app/api/projects/route.ts"
+      ],
+      "tests": [
+        "coordination.test.mjs",
+        "field.test.mjs",
+        "revision.test.mjs"
+      ]
+    },
+    {
+      "id": "ISO-19650-3",
+      "title": "Handover to operations",
+      "kind": "Process",
+      "authority": "ISO",
+      "edition": "ISO 19650-3:2020",
+      "reference": "Information management during asset operation",
+      "url": "https://www.iso.org/standard/19650-3",
+      "scope": "Organize as-built references, inspection closures, occupancy evidence and owner turnover records.",
+      "limitations": "A completed log cannot verify installed conditions, approval authenticity or the owner’s acceptance.",
+      "evidence": "Reconcile as-built information in the field. Transfer signed originals, manuals, warranties, commissioning results and unresolved maintenance issues to the owner.",
+      "stages": [
+        "Inspections",
+        "Closeout"
+      ],
+      "implementation": [
+        "engine/measurement.blood",
+        "engine/records.blood",
+        "domain/asbuilt.js",
+        "domain/field.js",
+        "drawings/handover.js",
+        "engine/standards.blood",
+        "engine/history.blood",
+        "domain/stages.json"
+      ],
+      "tests": [
+        "field.test.mjs",
+        "asbuilt.test.mjs"
+      ]
+    },
+    {
+      "id": "IEEE-29148",
+      "title": "Requirements and evidence traceability",
+      "kind": "Process",
+      "authority": "ISO, IEC and IEEE",
+      "edition": "ISO/IEC/IEEE 29148:2018",
+      "reference": "Systems and software requirements engineering",
+      "url": "https://www.iso.org/standard/72089.html",
+      "scope": "Connect a stated need to its source, decision, implementation, tests and remaining evidence. Use this register to review assumptions with an agent.",
+      "limitations": "This is a traceability practice. No certification, automatic adoption update or contractual acceptance is implied.",
+      "evidence": "Record scope, reviewer, authoritative source and acceptance method. Reassess affected records after each change.",
+      "stages": [
+        "Project brief",
+        "Survey & site",
+        "Schematic design",
+        "Engineering",
+        "Permitting",
+        "Construction",
+        "Inspections",
+        "Closeout"
+      ],
+      "implementation": [
+        "domain/standards.js",
+        "domain/review.js",
+        "work-cli.mjs",
+        "app/standards.jsx",
+        "engine/standards.blood",
+        "domain/standards.json",
+        "domain/stages.json"
+      ],
+      "tests": [
+        "standards.test.mjs",
+        "test/standards-ui.test.mjs"
+      ]
+    }
+  ]
+}

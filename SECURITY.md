@@ -2,6 +2,12 @@
 
 **Review date** 30 December 2026. Scope covers the 0.4.0 standalone distribution, its build, data paths, recovery tools and sample exports. Evidence comes from source review and defensive tests. This is an internal assessment. It excludes independent penetration testing, operator infrastructure and professional certification. See [release decisions](READINESS.md) and [control traceability](STANDARDS.md).
 
+## 0.6.0 review
+
+ABI 6 checks proposal identity and mutable fields, verifies model references and rejects changes to stored register prefixes. The service still verifies the owner and expected revision before a write. The comparison input uses canonical key order and preserves array order. A failure to decode history, compute progress or enumerate current tickets stops the operation. Regressions cover malformed register data, conflicting edits, reference types and a 500-entry register.
+
+Drawing and standards decisions run in the same import-free module. The host still escapes display text and enforces attachment ownership and upload limits. The embedded source catalog provides references for review. Conflicting office and jurisdiction metadata cannot establish local authority.
+
 ## 0.5.0 engine changes
 
 A single WebAssembly module now handles calculations, review rules and release decisions. Both host loaders check the interface revision and require a denied release before accepting a module. The CLI also denies release independently. The browser blocks project access on startup failure. The build verifies the exact artifact digest, the exported symbols, zero module imports, license notices and agreement of the two copies. CI rebuilds the module and compares it with the checked-in bytes.

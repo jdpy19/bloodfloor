@@ -11,7 +11,7 @@ import { dxf } from './drawings/cad.js';
 import { ifc } from './drawings/bim.js';
 import { canonical, coord, currentModel, withCoord } from './domain/contract.js';
 import { checkProject, counts, publicReview } from './domain/review.js';
-import { previewProposal } from './domain/proposals.js';
+import { previewProposal, matchesRevision } from './domain/proposals.js';
 import { documentSet } from './drawings/documents.js';
 import { modelDxf } from './drawings/model-cad.js';
 import { gallery } from './drawings/gallery.js';
@@ -64,7 +64,7 @@ function envelope(edit, id) {
   if (!has('changes') && !has('objects')) return { ...id, changes: edit };
   if (has('changes') === has('objects')) throw Error('Use either changes or objects');
   if (Object.keys(edit).length === 1) return { ...id, ...edit };
-  if (Object.keys(edit).length !== 4 || !Object.keys(id).every(k => edit[k] === id[k])) {
+  if (!matchesRevision(edit,id)) {
     throw Error('Stale or malformed proposal. Check project, base and design against the current draft.');
   }
   return edit;
@@ -222,7 +222,7 @@ async function source(input, options) {
 
 function changesFor(input, id) {
   if (!Object.hasOwn(input, 'changes')) return input;
-  requireValue(Object.keys(input).length === 4 && Object.keys(id).every(k => input[k] === id[k]),
+  requireValue(matchesRevision(input,id),
     'Stale or malformed proposal. Check project, base and design against current Agent input.');
   return input.changes;
 }

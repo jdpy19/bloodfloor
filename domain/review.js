@@ -1,5 +1,5 @@
 // Combine independent discipline reports. No status here can authorize work.
-import {blood,text,vector,outText} from './blood.js';
+import {blood,text,vector,outText,outVector} from './blood.js';
 import {verdicts,reserved} from './verify.js';
 import {coord,currentModel,bounds,categories,codeVersion} from './contract.js';
 import {modelReport} from './model.js';
@@ -7,13 +7,13 @@ import {engineeringReport} from './engineering.js';
 import {fieldReport} from './field.js';
 import {progress} from './stages.js';
 import {projectDay,validate} from './project.js';
-import {standardsReview,residentialSource,reviewedOn,citySource,countySource} from './standards.js';
+import {standardsReview,sourceURL,residentialSource,reviewedOn,citySource,countySource} from './standards.js';
 export const references={
-  register:'https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/',
+  register:sourceURL('IN-IRC'),
   model:residentialSource,
-  amendments:'https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=9',
+  amendments:sourceURL('IN-STAIRS'),
   city:citySource,
-  inspections:'https://www.noblesville.in.gov/DocumentCenter/View/346/One-and-Two-Family-Residential-New-Construction-PDF',
+  inspections:sourceURL('NOB-INSPECT'),
   county:countySource
 };
 export const reviewed=reviewedOn;
@@ -22,7 +22,7 @@ const officeSources=[null,
   {link:references.city,note:'Confirm engineering requirements with the city and submit through its permit portal.'},
   {link:references.county,note:'Confirm the current packet. Include paper and PDF sets, a scaled paper site plan up to 11 × 17 inches and county drainage sign-off. For manufactured trusses, verify the Indiana architect’s or engineer’s signature and seal on each drawing and calculation page. Submit change addenda for review before work.'}
 ];
-function officeFor(name,b=blood()){
+export function officeFor(name,b=blood()){
   const code=text(name,(p,n)=>b.rule_office(p,n),b);
   if(!code)return undefined;
   const list=conditional=>outText(128,(p,n)=>b.rule_packet(code,conditional,p,n),b)[1].split(' ');
@@ -33,6 +33,27 @@ export const authorityTable={
   get 'City of Noblesville'(){return officeFor('City of Noblesville')},
   get 'Hamilton County'(){return officeFor('Hamilton County')}
 };
+// Shared review and private packet projection. Index references by set
+// and PDF page. All evidence selection and deduplication are in Blood.
+export function documentReview(d,office,hash,b=blood()){
+  const plans=d.work?.field?.plans||[],docs=d.work?.code?.documents||{},ids=plans.map(p=>p.file.id);
+  const links=office.types.flatMap(key=>{
+    const ref=Object.hasOwn(docs,key)?docs[key]:null;
+    return [ref?ids.indexOf(ref.set)+1||-1:0,Number.isInteger(ref?.page)?ref.page:0];
+  });
+  const sets=plans.flatMap(p=>[+(p.basis===hash),ids.indexOf(p.replaces)+1]);
+  const sheets=plans.flatMap((plan,i)=>plan.pages.map(page=>({plan,page,set:i+1})));
+  const pages=sheets.flatMap(s=>[s.set,s.page.page]);
+  const data=text(d.jurisdiction,(a,n)=>vector(links,(p,j)=>vector(sets,(q,k)=>vector(pages,(r,l)=>
+    outVector(7*office.types.length,(o,m)=>{
+      if(b.standard_documents(a,n,p,j,q,k,r,l,o,m)<0)throw Error('Invalid permit data.');
+    },b),b),b),b),b);
+  return office.types.map((key,i)=>{
+    const [file,include,index,status,state,conditional,scaled]=data.slice(7*i,7*i+7);
+    return {key,category:scaled?'Scaled site plan':categories[key],file,include,sheet:sheets[index-1],
+      status,state:verdicts[state],conditional:!!conditional};
+  });
+}
 export function measurements(m,b=blood()){
   const entries=[];
   for(const [key,title,lo,hi,ref,detail] of bounds)text(key,(ptr,n)=>{
@@ -45,7 +66,7 @@ export function measurements(m,b=blood()){
 }
 const dateCode=date=>Number(date.replaceAll('-',''));
 export function codeChecks(d,m,hash,b){
-  const {code:c,field}=coord(d), office=officeFor(d.jurisdiction,b), checks=[];
+  const {code:c}=coord(d), office=officeFor(d.jurisdiction,b), checks=[];
   const scope=!!b.rule_scope(m.levels.length,!!office,c.scope==='new',dateCode(c.asOf),dateCode(reviewed),dateCode(projectDay()));
   function add(id,title,state,detail,ref,url,more={}){
     const input=verdicts.indexOf(state);
@@ -57,7 +78,8 @@ export function codeChecks(d,m,hash,b){
   if(stories)add('STORIES','Story count and eligibility',stories,'More than three modeled levels. Determine stories above grade plane with the authority and confirm code applicability.','R101.2',references.amendments);
   for(const r of measurements(m,b)){
     const entry=c.readings[r.key],stale=entry&&entry.basis!==hash;
-    const other=r.key.startsWith('railOne.')?c.readings[r.key.replace('railOne.','railTwo.')]:r.key.startsWith('railTwo.')?c.readings[r.key.replace('railTwo.','railOne.')]:null;
+    const [,pair]=text(r.key,(p,n)=>outText(48,(q,m)=>b.standard_alternative(p,n,q,m),b),b);
+    const other=c.readings[pair];
     const alternative=!!other&&other.basis===hash;
     const conflict=b.rule_conflict(!!entry,!!entry?.exception,alternative,!!other?.exception);
     const state=text(r.key.split('.')[0],(ptr,n)=>verdicts[b.rule_reading(ptr,n,
@@ -67,21 +89,28 @@ export function codeChecks(d,m,hash,b){
        (r.hi==null?'Minimum '+r.lo+'″. ':'Range '+r.lo+'–'+r.hi+'″. ')+r.detail;
     add(r.key,r.title,state,description,r.ref,references.model,{input:r.key});
   }
-  const spaces=m.spaces;
-  const unclassified=spaces.filter(z=>!c.rooms?.[z.id]);
-  const uses=verdicts[b.rule_unclassified(spaces.length,unclassified.length)];
-  if(uses)add('USES','Room use and ceiling profile',uses,spaces.length?unclassified.length+' zones lack a finished-dimension review. Confirm each room use.':'No room geometry is modeled.','R304–305',references.model);
-  for(const z of spaces){
-    const v=c.rooms?.[z.id];if(!v)continue;
-    const id='ROOM-'+z.id,title='Room '+z.id,info={zone:z.id};
-    const height=m.levels.find(l=>l.id===z.level).height;
-    const state=verdicts[b.rule_profile(z.w,z.d,height,v.basis===hash,v.type==='manual')];
+  const spaces=m.spaces,heights=spaces.map(z=>m.levels.find(l=>l.id===z.level).height);
+  const rows=spaces.flatMap((z,i)=>{
+    const v=c.rooms?.[z.id];
+    return [[undefined,'manual','flat','bedroom'].indexOf(v?.type),+(v?.basis===hash),z.w,z.d,heights[i],
+      ...[0,1,2].map(j=>v?.window?.[j]??NaN)];
+  });
+  const profiles=vector(rows,(p,n)=>outVector(2+spaces.length*3,(q,k)=>{
+    if(b.standard_rooms(p,n,q,k)<0)throw Error('Invalid room data.');
+  },b),b);
+  const uses=verdicts[profiles[0]];
+  if(uses)add('USES','Room use and ceiling profile',uses,spaces.length?profiles[1]+' zones lack a finished-dimension review. Confirm each room use.':'No room geometry is modeled.','R304–305',references.model);
+  for(const [i,z] of spaces.entries()){
+    const [room,area,escape]=profiles.slice(2+3*i,5+3*i);
+    const state=verdicts[room],windowState=verdicts[escape];
+    if(!state)continue;
+    const v=c.rooms[z.id],height=heights[i],id='ROOM-'+z.id,title='Room '+z.id,info={zone:z.id};
     if(state==='review'){
       add(id,title,state,v.basis!==hash?'Recheck room use and measurements for this design.':'Review room use, obstructions and ceiling profile manually.','R304–305',references.model,info);continue;
     }
-    add(id,title+' · Flat ceiling',state,z.w+' × '+z.d+' inches, '+b.room(z.w,z.d,height,0).toFixed(2)+' ft², height '+height+' inches. Check modeled clear dimensions against 70 ft², 84 inches each direction and 84 inches clear height.','R304–305',references.model,info);
-    if(v.type==='bedroom'){
-      const [width,h,sill]=v.window,windowState=verdicts[b.rule_window(width??NaN,h??NaN,sill??NaN)];
+    add(id,title+' · Flat ceiling',state,z.w+' × '+z.d+' inches, '+area.toFixed(2)+' ft², height '+height+' inches. Check modeled clear dimensions against 70 ft², 84 inches each direction and 84 inches clear height.','R304–305',references.model,info);
+    if(windowState){
+      const [width,h,sill]=v.window;
       add('ESC-'+z.id,title+' · Escape window',windowState,(windowState!=='unknown'?width+' × '+h+' inches clear, sill '+sill+' inches. ':'Missing net measurements. ')+'Minimum 20 × 24 inches and 5.7 ft² clear, sill at most 44 inches. Check actual operation and exterior path.','R310.2.1–2',references.model,info);
     }
   }
@@ -101,18 +130,17 @@ export function codeChecks(d,m,hash,b){
   const leaf=m.openings.filter(o=>b.rule_exit_candidate(o.type==='Door',m.walls.find(w=>w.id===o.host)?.side==='Interior'));
   add('EXIT','Exterior egress route',verdicts[b.rule_review_if_known(!!leaf.length)],leaf.length+' exterior door candidates. Verify the required door is side-hinged and operable and the exit route is continuous. Nominal dimensions cannot establish clear width.','R311.1–2',references.model);
   if(!office)add('PACKET','Local submittal checklist',reserved(b,'CODE-PACKET'),'Select the reviewing office in the brief. Other jurisdictions require a new checklist.','Review scope',references.register);
-  else for(const key of office.types){
-    const pick=c.documents[key],plan=field.plans.find(p=>p.file.id===pick?.set);
-    const conditional=office.conditional.includes(key);
-    const status=b.rule_plan(!!plan,plan?.basis===hash,field.plans.some(q=>q.replaces===plan?.file.id),conditional);
+  else for(const {key,category,conditional,status,state} of documentReview(d,office,hash,b)){
     const detail=['Index and link this document in the plan room.','Conditional. Confirm applicability and document the determination.',
       'Index link recorded. Have the issuer verify content, signatures and edition.','Linked edition is superseded or for another design.'][status];
-    add('DOC-'+key,key==='site'&&d.jurisdiction==='Hamilton County'?'Scaled site plan':categories[key],verdicts[b.rule_plan_review(status)],
+    add('DOC-'+key,category,state,
       detail,d.jurisdiction+' · New residential submittal',office.link,{category:key,linked:status===2,conditional});
   }
   return {checks,scope,edition:codeVersion,reviewed,asOf:c.asOf,jurisdiction:d.jurisdiction,office:office?.link};
 }
-const areas={model:'Building model',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Fieldwork',concept:'Concept',records:'Milestones'};
+// Area order is the wire contract for review_area.
+const areas=[['model','Building model'],['code','Code review'],['engineering','Engineering'],['civil','Survey & civil'],
+  ['plans','Plan room'],['reviews','Reviews'],['field','Fieldwork'],['concept','Concept']];
 export function counts(list){
   const b=blood();
   return vector(list.map(c=>verdicts.indexOf(c.state)),(ptr,n)=>Object.fromEntries(
@@ -123,31 +151,33 @@ export function checkProject(d,hash,verify){
   const w=coord(d),m=currentModel(d),base=verify(d,hash),model=modelReport(m);
   const eng=engineeringReport(w.engineering,d.p,model.footprint,m),field=fieldReport(w.field,hash);
   const b=verify.blood,code=codeChecks(d,m,hash,b),log=progress(d,hash,base),checks=[];
-  const collect=(area,c)=>checks.push({...c,area,group:areas[area]});
-  const append=(area,c)=>text(c.id,(ptr,n)=>{
-    const state=verdicts[b.rule_report(ptr,n,verdicts.indexOf(c.state),area==='concept',!!w.model,code.scope)];
-    if(state)collect(area,state===c.state?c:{...c,state,detail:'Illustrative comparison ('+c.state+'). '+c.detail});
-  },b);
-  for(const c of model.checks)collect('model',c);
-  for(const c of code.checks)append(c.category?'plans':'code',c);
-  for(const c of eng.checks)collect(c.tab,c);
-  for(const c of field.checks)collect(c.id==='LOG-SETS'?'plans':/REVIEW|PERMIT/.test(c.id)?'reviews':'field',c);
-  for(const c of base.checks)append('concept',c);
-  if(w.model)collect('model',{id:'CUSTOM',title:'Edited building model',state:reserved(b,'CUSTOM'),detail:'Early template sheets and room checks are reference only. Recheck all openings, assemblies, life safety, stairs, site geometry and structural connections against the edited building.'});
-  for(const level of m.levels){
+  const edit={id:'CUSTOM',title:'Edited building model',state:reserved(b,'CUSTOM'),detail:'Early template sheets and room checks are reference only. Recheck all openings, assemblies, life safety, stairs, site geometry and structural connections against the edited building.'};
+  const overlaps=m.levels.map(level=>{
     const plates=m.floors.filter(f=>f.level===level.id).flatMap(f=>[f.x,f.y,f.w,f.d]);
-    vector(plates,(ptr,n)=>collect('model',{id:'OVERLAP-'+level.id,title:'Floor overlap · '+level.id,
+    return vector(plates,(ptr,n)=>({id:'OVERLAP-'+level.id,title:'Floor overlap · '+level.id,
       state:verdicts[b.rule_overlap(ptr,n,true)],detail:b.rule_overlap(ptr,n,false).toFixed(3)+' ft² summed pairwise plate overlap. Check stacked assemblies separately.'}),b);
+  });
+  // The ABI carries ASCII IDs, verdicts and flags. Labels and private
+  // details stay on the host, reattached by source index after selection.
+  const groups=[base.checks,model.checks,code.checks,eng.checks,field.checks,[edit],overlaps];
+  const candidates=groups.flat(),ids=candidates.map(c=>c.id).join('');
+  const rows=groups.flatMap((group,i)=>group.flatMap(c=>[i,c.id.length,verdicts.indexOf(c.state),+!!c.category,+(c.tab==='civil')]));
+  const tasks=log.states.flatMap(s=>s.entries.map(t=>[s.stage,t.state==='recorded',t.id]));
+  const offset=6+tasks.length,size=offset+4*candidates.length;
+  const result=text(ids,(p,n)=>vector(rows,(q,m)=>vector(tasks.flatMap(([stage,done])=>[stage,+done]),(r,k)=>
+    outVector(size,(o,z)=>{
+      if(b.standard_assemble(p,n,q,m,r,k,!!w.model,code.scope,o,z)<0)throw Error('Invalid review data.');
+    },b),b),b),b);
+  const gates=['Design review','Permit documents','Site and framing','Inspections','Handover'].map((name,i)=>({
+    name,missing:[],blockers:[],status:result[i+1]?'records present':'needs review'
+  }));
+  tasks.forEach((t,i)=>gates[result[6+i]]?.missing.push(t[2]));
+  for(let i=offset;i<offset+4*result[0];i+=4){
+    const c=candidates[result[i]],[area,group]=areas[result[i+1]],state=verdicts[result[i+2]];
+    const detail=state===c.state?c.detail:'Illustrative comparison ('+c.state+'). '+c.detail;
+    checks.push({...c,state,detail,area,group});
+    gates[result[i+3]]?.blockers.push(c.id);
   }
-  const gates=['Design review','Permit documents','Site and framing','Inspections','Handover'].map(name=>({name,missing:[],blockers:[]}));
-  for(const {stage,entries} of log.states)for(const t of entries){
-    gates[b.rule_missing(stage,t.state==='recorded')]?.missing.push(t.id);
-  }
-  for(const c of checks)text(c.id,(ptr,n)=>{
-    const group=b.rule_blocker(ptr,n,verdicts.indexOf(c.state),!!c.category);
-    gates[group]?.blockers.push(c.id);
-  },b);
-  for(const g of gates)g.status=b.rule_ready(g.missing.length,g.blockers.length)?'records present':'needs review';
   const release=!!b.rule_release();
   return {checks,summary:counts(checks),approval:release,allowedToBuild:release,policy:codeVersion,design:hash,model,eng,code,field,gates,
     note:'Decision support only. Confirm permit, scope, signed documents, construction releases and occupancy directly with the issuing authority.'};

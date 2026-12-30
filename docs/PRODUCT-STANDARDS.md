@@ -1,6 +1,6 @@
 # How to review a design against its sources
 
-The [source register](../domain/standards.js) connects each review finding to the applicable comparison, project practice or outside review. It also records the edition, publisher, scope, evidence to request, limitations, workflow stages, implementation files and tests. The register has its own version. The project stores the design separately. A reference change cannot rewrite an old project or grant a construction release.
+The [source register](../domain/standards.json) records each reference’s edition, publisher, scope, required evidence, limitations, workflow stages, implementation files and tests. [Blood](../engine/standards.blood) links each finding to the applicable comparison, project practice or outside review. The register has its own version. The project stores the design separately. A reference change cannot rewrite an old project or grant a construction release.
 
 ## Review a project
 
@@ -9,6 +9,8 @@ The [source register](../domain/standards.js) connects each review finding to th
 3. Expand a reference. Read **Use**, **Limits** and **Evidence to obtain**. Open the publisher link and verify the edition and applicability. Follow the local amendments before applying the underlying model code. An unconfirmed profile, unknown mapping, missing measurement, stale reference or exception needs human review.
 4. Retain dated documents with the project records and plan register. Keep the original signed source separately. Discard superseded working copies from field use. Recompute and compare after every material change.
 5. Download **Full register** to retain the complete source index and finding states for this design. Filters affect only the view. The file contains the design identifier, selected jurisdiction, governing date and finding identifiers. Treat it as private project information.
+
+For a city or county project, search for `CODE-DOC-site` to find the site plan requirement. The result should link to `NOB-PERMIT` for Noblesville or `HAM-PERMIT` for Hamilton County. Check the PDF edition, sheet number and design identifier. The private packet omits missing, superseded and stale links. Each included PDF contains every page, even when several selected sheets share one file. Review the entire file before sharing.
 
 A linked reference never turns a pass into a certification. No open findings in a source row can mean no linked automated test. Read the evidence request even when the count is zero.
 
@@ -58,6 +60,6 @@ The same register appears under `standards` in **Agent input**, coordinated JSON
 
 ## Maintaining the register
 
-Add a distinct reference ID for each new authority, method or exchange agreement. Verify its public source and edition. Document the admissible inputs, exclusions and evidence. Update the finding crosswalk, stage associations and tests. Include positive and negative boundaries and the manual fallback. Source links are retrieval aids and some publishers require licensed access.
+Add a distinct reference ID for each new authority, method or exchange agreement. Verify its public source and edition. Document the admissible inputs, exclusions and evidence. Update the [finding rules](../engine/standards.blood), stage associations, implementation paths and tests. Check the register’s stage names against the [milestone list](../domain/stages.json). Confirm that an unknown finding remains in `unmapped` and that conflicting jurisdiction and office data cannot add a local inspection or occupancy reference. Include positive and negative boundaries and the manual fallback. Source links are retrieval aids and some publishers require licensed access.
 
 Separate the source catalog review date from the governing date selected by the applicant. Do not advance the policy review window without checking adoption, revisions and effective dates. Revisit affected saved records and update the calculation policy and migration decision when a threshold or interpretation changes. The tests verify mappings, not adoption or independent professional conclusions.

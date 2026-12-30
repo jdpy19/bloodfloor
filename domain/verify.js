@@ -1,13 +1,13 @@
 // BF-ENGINE. Marshal validated records into the Blood ABI and format its verdicts.
-import {blood,install,text,vector} from './blood.js';
+import {blood,install,text,vector,outVector} from './blood.js';
 import {validate,policy} from './project.js';
 import {rooms,upperRooms} from '../drawings/sheets.js';
-import {residentialSource,citySource,countySource} from './standards.js';
+import {sourceURL,residentialSource,citySource,countySource} from './standards.js';
 export const sources={
-  IN:'https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/',
-  stairs:'https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=9',
-  survey:'https://www.law.cornell.edu/regulations/indiana/865-IAC-1-12-7',
-  drainage:'https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=42',
+  IN:sourceURL('IN-IRC'),
+  stairs:sourceURL('IN-STAIRS'),
+  survey:sourceURL('IN-SURVEY'),
+  drainage:sourceURL('IN-GRADE'),
   escape:residentialSource,
   city:citySource,
   county:countySource
@@ -105,25 +105,28 @@ export function verify(e,d,currentHash) {
   for(const [id,title,detail,sheet] of [['STR','Structural design','Foundations, soil, framing, beams and load paths require design calculations.',3],['CIV','Drainage & utilities','Review grading, stormwater, erosion, septic or sewer and water routes.',1],['MEP','Building systems','HVAC, plumbing, electrical, energy, fire and life-safety reviews are outstanding.',0],['OCC','Permit & occupancy','Record agency permits, site inspections, outstanding corrections and occupancy authorization.',2]]){
     add(id,title,reserved(e,id),detail,'Professional or agency review',null,'house',sheet);
   }
-  for(const c of checks)text(c.id,(ptr,n)=>{
-    const key=evidence[e.rule_evidence(ptr,n)];
-    if(key){
-      c.task=key;
-      const record=d.records[key];
-      if(record){
-        c.evidenceDesign=record.basis;
-        const current=record.basis===currentHash;
-        const linked=verdicts[e.rule_link(verdicts.indexOf(c.state),current,!!record.blocked)];
-        if(!current)c.detail+=' Verify the link to this design before relying on this record.';
-        else if(linked!==c.state)c.detail+=' Related record has an open issue.';
-        c.state=linked;
+  const links=evidence.slice(1).flatMap(key=>{
+    const r=d.records[key];
+    return [+!!r,+(r?.basis===currentHash),+!!r?.blocked];
+  });
+  const notes=['',' Verify the link to this design before relying on this record.',' Related record has an open issue.'];
+  vector(links,(p,n)=>{
+    for(const c of checks)text(c.id,(q,m)=>{
+      const [task,note,linked,state]=outVector(4,(o,z)=>{
+        if(e.standard_evidence(q,m,verdicts.indexOf(c.state),d.jurisdiction==='Other',p,n,o,z)<0)throw Error('Invalid evidence data.');
+      },e);
+      if(task){
+        c.task=evidence[task];
+        const record=d.records[c.task];
+        if(record)c.evidenceDesign=record.basis;
       }
-    }
-    const state=verdicts[e.rule_jurisdiction(ptr,n,verdicts.indexOf(c.state),d.jurisdiction==='Other')];
-    if(state!==c.state){
-      c.detail='Indiana comparison only ('+c.state+'). '+c.detail;
-      c.state=state;c.patch=null;
-    }
+      c.detail+=notes[note];
+      if(state!==linked){
+        c.detail='Indiana comparison only ('+verdicts[linked]+'). '+c.detail;
+        c.patch=null;
+      }
+      c.state=verdicts[state];
+    },e);
   },e);
   const grade=e.rule_grade(p.startZ??NaN,p.endZ??NaN,p.run??NaN);
   return {policy,scope:'Preliminary Indiana new residence · limited checks only',approval:!!e.rule_release(),lot,upper,rooms:rs,riser,run,footprint:site(4),ridge:e.roof(p.depth,p.rise,p.pitch),slope:Number.isFinite(grade)?grade:null,checks};

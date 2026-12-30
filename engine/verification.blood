@@ -629,3 +629,35 @@ test "strict_and_normal_reviews" {
     assert rule_blocks(RULE_UNKNOWN,1) == 1
     assert rule_blocks(-1,1) == 1
 }
+
+test "setback uncertainty distinguishes a clear miss, contact and a full margin" {
+    assert rule_offset(19.25,20.0,0.5) == RULE_FAIL
+    assert rule_offset(19.5,20.0,0.5) == RULE_REVIEW
+    assert rule_offset(20.0,20.0,0.5) == RULE_REVIEW
+    assert rule_offset(20.5,20.0,0.5) == RULE_PASS
+    assert rule_offset(20.0,20.0,0.0) == RULE_PASS
+    assert rule_offset(19.99999,20.0,0.0) == RULE_FAIL
+    assert rule_offset(20.0,std.f64.NAN,0.0) == RULE_UNKNOWN
+    assert rule_offset(20.0,20.0,std.f64.NAN) == RULE_UNKNOWN
+}
+
+test "decimal feet at either end of the uncertainty interval" {
+    assert rule_offset(12.2,12.3,0.1) == RULE_REVIEW
+    assert rule_offset(16.2,16.1,0.1) == RULE_PASS
+    assert rule_offset(12.19999,12.3,0.1) == RULE_FAIL
+    assert rule_offset(16.19999,16.1,0.1) == RULE_REVIEW
+}
+
+test "straight flight threshold and actual run after a whole-riser correction" {
+    assert stair(132.0,16,9.0,0) == 8.25
+    assert stair(132.0,16,9.0,1) == 135.0
+    assert rule_stair(132.0,16,9.0,0.0,0) == RULE_PASS
+    assert rule_stair(132.0,16,9.0,0.0,1) == RULE_PASS
+    assert rule_stair(133.0,16,9.0,0.0,0) == RULE_FAIL
+    let count = rule_correction(133.0,16,9.0).to_i32()
+    assert count == 17
+    assert stair(133.0,count,9.0,1) == 144.0
+    assert rule_stair(133.0,count,9.0,0.0,0) == RULE_PASS
+    assert rule_correction(133.0,count,9.0) == 0.0
+    assert rule_correction(160.0,count,9.0) == 0.0
+}

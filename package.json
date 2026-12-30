@@ -1,6 +1,6 @@
 {
   "name": "bloodfloor",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "Residential design, review, and field records with a Blood verification engine",
@@ -11,7 +11,7 @@
     "build": "node scripts/build.mjs",
     "start": "node server/start.mjs",
     "dev": "npm run build && npm start",
-    "test": "npm run build && node --test regression.mjs *.test.mjs test-api.mjs test/*.test.mjs",
+    "test": "npm run build && node --test --test-concurrency=2 regression.mjs *.test.mjs test-api.mjs test/*.test.mjs",
     "coverage": "npm run build && node scripts/coverage.mjs",
     "check": "npm run standards && npm run coverage && node scripts/preflight.mjs && npm run load",
     "backup": "node scripts/backup.mjs",

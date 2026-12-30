@@ -3,7 +3,7 @@
 // consumers can use the synchronous APIs directly from an extracted offline kit.
 let current;
 export function install(exports){
-  if(exports!==undefined&&(exports.engine_abi?.()!==5||exports.rule_release?.()!==0)){
+  if(exports!==undefined&&(exports.engine_abi?.()!==6||exports.rule_release?.()!==0)){
     throw Error('Please refresh the checking engine.');
   }
   current=exports;
@@ -19,6 +19,16 @@ export function blood(){
     install(exports);
   }
   return current;
+}
+
+// Both sides come from the same JSON encoder. An edit can add at most
+// one change per field. Reserve space for paths, IDs and the fixed keys.
+export function revisionDiff(mode,before,after){
+  // Values are scalar. Encode -0 as a one-element array on this
+  // private wire so JSON does not discard the IEEE 754 sign bit.
+  const packet=JSON.stringify([before,after],(_,v)=>Object.is(v,-0)?[0]:v);
+  return text(packet,(ptr,n)=>JSON.parse(
+    outText(512+8*n,(dst,size)=>blood().revision_diff(ptr,n,mode,dst,size))[1]));
 }
 
 // Blood slices use an element count. The allocator takes bytes. Never keep a

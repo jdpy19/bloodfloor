@@ -1,0 +1,538 @@
+namespace fieldwork
+
+// BF-DRAW. A plan is a sequence of groups (transform, underlay or hit
+// region), vector primitives and text anchors. Coordinates remain in
+// inches. The writer owns markup and styles, including the small fixed
+// path vocabulary shared by the browser and the R12 serializer.
+priv const SP_NONE:f64=0.0
+priv const SP_INK:f64=1.0
+priv const SP_LINE:f64=2.0
+priv const SP_PALE:f64=3.0
+priv const SP_WASH:f64=4.0
+priv const SP_PAPER:f64=5.0
+priv const SP_GUIDE:f64=6.0
+priv const SP_PLANK:f64=7.0
+
+priv fn sp_group(mut v:Vec<f64>,x:f64,y:f64,angle:f64,sx:f64,sy:f64) {
+    dw_append(mut v,[1.0,x,y,angle,sx,sy])
+}
+
+priv fn sp_hit(mut v:Vec<f64>,id:f64,r:GeRect) {
+    dw_append(mut v,[3.0,id,r.x,r.y,r.w,r.d])
+}
+
+priv fn sp_rect(mut v:Vec<f64>,x:f64,y:f64,w:f64,d:f64,r:f64,fill:f64,ink:f64,weight:f64) {
+    dw_append(mut v,[6.0,x,y,w,d,r,fill,ink,weight])
+}
+
+priv fn sp_box(mut v:Vec<f64>,x:f64,y:f64,w:f64,d:f64,r:f64,fill:f64) {
+    sp_rect(mut v,x,y,w,d,r,fill,SP_LINE,1.0)
+}
+
+priv fn sp_circle(mut v:Vec<f64>,x:f64,y:f64,r:f64,fill:f64,ink:f64) {
+    dw_append(mut v,[7.0,x,y,r,fill,ink])
+}
+
+// Templates 0..4 are relative and absolute line strokes. Remaining paths
+// are fixed symbols. Emit only their model-space parameters.
+priv fn sp_path(mut v:Vec<f64>,kind:f64,args:[f64],color:f64,weight:f64,dash:f64) {
+    dw_append(mut v,[8.0,kind,args.len().to_f64(),color,weight,dash])
+    dw_append(mut v,args)
+}
+
+priv fn sp_label(mut v:Vec<f64>,id:f64,x:f64,y:f64,w:f64) {
+    dw_append(mut v,[9.0,id,x,y-2.0,y+13.0,std.num.min(12.8,w*0.135)])
+}
+
+@export("draw_label_size")
+pub fn draw_label_size(w:f64,length:f64) -> f64 { std.num.min(11.9,(w-2.0)*2.0/length) }
+
+priv fn sp_text(mut v:Vec<f64>,kind:f64,x:f64,y:f64,value:f64) {
+    dw_append(mut v,[10.0,kind,x,y,value])
+}
+
+priv fn sp_planter(mut v:Vec<f64>,x:f64,y:f64,r:f64) {
+    sp_circle(mut v,x,y,r*0.8,SP_WASH,SP_LINE)
+    for i in 0..7u64 {
+        sp_group(mut v,x,y,i.to_f64()*360.0/7.0,1.0,1.0)
+        sp_path(mut v,5.0,[r],SP_LINE,0.88,0.0)
+        v.push(4.0)
+    }
+}
+
+priv fn sp_chair(mut v:Vec<f64>,x:f64,y:f64,angle:f64) {
+    sp_group(mut v,x,y,angle,1.0,1.0)
+    sp_box(mut v,-10.0,-10.0,20.0,20.0,4.0,SP_PAPER)
+    sp_path(mut v,6.0,[],SP_LINE,1.8,0.0)
+    v.push(4.0)
+}
+
+priv fn sp_lounge(mut v:Vec<f64>,x:f64,y:f64,angle:f64,count:u64) {
+    sp_group(mut v,x,y,angle,1.0,1.0)
+    let width=count.to_f64()*28.0+10.0
+    sp_box(mut v,-width/2.0,-17.0,width,34.0,5.0,SP_WASH)
+    for i in 0..count {
+        let u=5.0-width/2.0+28.0*i.to_f64()
+        sp_box(mut v,u,-10.0,28.0,26.0,3.0,SP_PAPER)
+        sp_box(mut v,u,-15.0,28.0,7.0,3.0,SP_WASH)
+    }
+    sp_box(mut v,-width/2.0,-9.0,5.0,24.0,2.0,SP_NONE)
+    sp_box(mut v,width/2.0-5.0,-9.0,5.0,24.0,2.0,SP_NONE)
+    v.push(4.0)
+}
+
+priv fn sp_sink(mut v:Vec<f64>,x:f64,y:f64,w:f64) {
+    sp_box(mut v,x-w/2.0,y-7.0,w,14.0,4.0,SP_PAPER)
+    sp_circle(mut v,x,y,1.3,SP_NONE,SP_LINE)
+    sp_path(mut v,0.0,[x,y-9.0,5.0],SP_LINE,1.8,0.0)
+}
+
+priv fn sp_wall(mut v:Vec<f64>,x:f64,y:f64,w:f64,d:f64) {
+    sp_rect(mut v,x,y,w,d,0.0,SP_INK,SP_INK,0.45)
+}
+
+priv fn sp_door(mut v:Vec<f64>,x:f64,y:f64,size:f64,angle:f64,side:f64) {
+    sp_group(mut v,x,y,angle,1.0,side)
+    sp_path(mut v,8.0,[size],SP_LINE,0.98,0.0)
+    sp_rect(mut v,-1.0,0.0,2.0,size,0.0,SP_PAPER,SP_INK,0.95)
+    v.push(4.0)
+}
+
+// Cut every aperture through the full thickness. The south entry and
+// glazing share a stable near-jamb order, even at coincident centers.
+priv fn sp_facade(mut v:Vec<f64>,x:f64,y:f64,angle:f64,span:f64,pairs:[f64],entry:bool,t:f64) {
+    sp_group(mut v,x,y,angle,1.0,1.0)
+    let panes=draw_panes(pairs,entry,span/2.0,true)
+    let start=0.0
+    for pane in panes {
+        let u=pane.at
+        let w=pane.size
+        sp_wall(mut v,start,0.0,u-start,t)
+        if pane.entry {
+            sp_door(mut v,u,0.0,w,0.0,-1.0)
+        } else {
+            sp_rect(mut v,u,0.0,w,t,0.0,SP_NONE,SP_INK,1.35)
+            sp_path(mut v,1.0,[u,t/2.0,w],SP_LINE,1.0,0.0)
+            let count=std.f64.ceil(w/36.0)
+            for j in 1..count.to_u64() {
+                sp_rect(mut v,u+w*j.to_f64()/count-1.0,0.0,2.0,t,0.0,SP_INK,SP_INK,0.5)
+            }
+            sp_path(mut v,1.0,[u-2.0,-1.8,w+4.0],SP_LINE,0.8,0.0)
+        }
+        start=u+w
+    }
+    sp_wall(mut v,start,0.0,span-start,t)
+    v.push(4.0)
+}
+
+priv fn sp_dimension(mut v:Vec<f64>,x:f64,y:f64,angle:f64,marks:[f64],offset:f64) {
+    let dir=if offset>0.0 {1.0} else {-1.0}
+    sp_group(mut v,x,y,angle,1.0,1.0)
+    sp_path(mut v,3.0,[marks[0]-5.0,offset,marks[marks.len()-1]+5.0],SP_LINE,0.85,0.0)
+    for i in 0..marks.len() {
+        let u=marks[i]
+        sp_path(mut v,2.0,[u,dir*5.0,offset+dir*6.0],SP_LINE,0.76,0.0)
+        sp_path(mut v,4.0,[u-3.5,offset+3.5,7.0,-7.0],SP_INK,1.55,0.0)
+        if i>0 {sp_text(mut v,0.0,(u+marks[i-1])/2.0,offset-4.5,u-marks[i-1])}
+    }
+    v.push(4.0)
+}
+
+priv fn sp_stairs(mut v:Vec<f64>,g:[f64],count:u64,tread:f64,upper:bool) {
+    let x=g[5]
+    let b=g[6]
+    let t=g[7]
+    sp_hit(mut v,8.0,ge_rect(x-4.0,t,50.0,b-t+(if upper {4.0} else {0.0})))
+    if upper {
+        sp_rect(mut v,x,t,42.0,b-t,0.0,SP_WASH,SP_NONE,1.0)
+        for i in 0..count {sp_path(mut v,1.0,[x,t+i.to_f64()*tread,42.0],SP_LINE,1.1,0.0)}
+        for pad in [1.0f64,3.5] {
+            sp_path(mut v,12.0,[x-pad,t,b+pad,x+42.0+pad],SP_INK,1.23,0.0)
+        }
+        for u in [x-2.0,x+44.0] {
+            for y in [t+2.0,b+2.0] {sp_wall(mut v,u-2.0,y-2.0,4.0,4.0)}
+        }
+        sp_path(mut v,10.0,[x+21.0,t+10.0,b-14.0],SP_INK,1.7,0.0)
+        sp_circle(mut v,x+21.0,t+10.0,2.7,SP_PAPER,SP_INK)
+    } else {
+        sp_wall(mut v,x-4.0,t,4.0,b-t)
+        sp_wall(mut v,x+42.0,t,4.0,b-t)
+        for i in 0..count {sp_path(mut v,1.0,[x,b-i.to_f64()*tread,42.0],SP_LINE,1.13,0.0)}
+        sp_path(mut v,9.0,[x+21.0,b-10.0,t+14.0],SP_INK,1.7,0.0)
+        sp_circle(mut v,x+21.0,b-10.0,2.7,SP_PAPER,SP_INK)
+        sp_text(mut v,1.0,x+21.0,b+18.0,0.0)
+    }
+    v.push(5.0)
+}
+
+priv fn sp_porch(mut v:Vec<f64>,c:f64,d:f64,porch:f64) {
+    let x=c-144.0
+    sp_hit(mut v,9.0,ge_rect(x,d,288.0,porch))
+    sp_rect(mut v,x,d,288.0,porch,0.0,SP_NONE,SP_INK,1.55)
+    sp_rect(mut v,x+3.0,d,282.0,porch-3.0,0.0,SP_NONE,SP_LINE,0.9)
+    let i:f64=9.0
+    while i<porch-4.0 {
+        sp_path(mut v,1.0,[x+4.0,d+i,280.0],SP_PLANK,0.57,0.0)
+        i+=6.0
+    }
+    for offset in [-137.0f64,-51.0,51.0,137.0] {
+        sp_rect(mut v,c+offset-6.0,d+porch-14.0,12.0,12.0,0.0,SP_PAPER,SP_INK,1.25)
+        sp_wall(mut v,c+offset-4.0,d+porch-12.0,8.0,8.0)
+    }
+    let center=d+porch/2.0
+    sp_lounge(mut v,c-108.0,center,15.0,1)
+    sp_lounge(mut v,c+108.0,center,-15.0,1)
+    sp_planter(mut v,c-74.0,center,9.0)
+    sp_planter(mut v,c+74.0,center,9.0)
+    sp_label(mut v,9.0,c,center,288.0)
+    v.push(5.0)
+}
+
+// Template room indices follow geom_template. Furniture and clearances
+// are schematic symbols, separate from the verification model.
+priv fn sp_ground_room(mut v:Vec<f64>,g:[f64],p:[f64],i:u64) {
+    let w=p[0]
+    let d=p[1]
+    let s=p[2]
+    let t=p[3]
+    let a=g[0]
+    let b=g[1]
+    let m=g[2]
+    let k=g[3]
+    let q=g[4]
+    let r=ge_read(g,36+i*4)
+    let id=i.to_f64()
+    let x=r.x+r.w/2.0
+    let y=r.y+r.d/2.0
+    sp_hit(mut v,id,r)
+    if i==0 {
+        let u=s-90.0
+        let z=a/2.0-13.0
+        sp_rect(mut v,u-18.0,z-58.0,106.0,116.0,0.0,SP_NONE,SP_PALE,0.8)
+        sp_box(mut v,u,z-40.0,87.0,80.0,3.0,SP_WASH)
+        for j in [-36.0f64,2.0] {sp_box(mut v,u+62.0,z+j,21.0,34.0,4.0,SP_PAPER)}
+        sp_box(mut v,u,z-40.0,58.0,80.0,3.0,SP_PAPER)
+        sp_path(mut v,0.0,[u+48.0,z-40.0,80.0],SP_LINE,1.0,0.0)
+        for j in [-60.0f64,42.0] {
+            sp_box(mut v,s-20.0,z+j,18.0,18.0,1.0,SP_NONE)
+            sp_circle(mut v,s-11.0,z+j+9.0,5.0,SP_NONE,SP_LINE)
+        }
+        sp_planter(mut v,25.0,25.0,14.0)
+        sp_lounge(mut v,33.0,a-39.0,-133.0,1)
+        sp_label(mut v,id,(u+5.0)/2.0,z,r.w)
+    } else if i==1 {
+        sp_box(mut v,6.0,b-24.0,m-54.0,22.0,1.0,SP_WASH)
+        sp_sink(mut v,24.0,b-13.0,17.0)
+        sp_sink(mut v,m-67.0,b-13.0,17.0)
+        sp_rect(mut v,m-46.0,b-46.0,44.0,44.0,0.0,SP_NONE,SP_LINE,1.2)
+        sp_path(mut v,7.0,[m-46.0,b-46.0],SP_PALE,0.7,0.0)
+        sp_circle(mut v,m-24.0,b-24.0,2.0,SP_PAPER,SP_LINE)
+        sp_box(mut v,9.0,a+9.0,8.0,20.0,2.0,SP_WASH)
+        sp_box(mut v,17.0,a+11.0,19.0,16.0,8.0,SP_PAPER)
+        sp_box(mut v,18.0,a+14.0,14.0,10.0,5.0,SP_NONE)
+        sp_label(mut v,id,x,y-7.0,r.w)
+    } else if i==2 {
+        for u in [m+2.0,s-20.0] {
+            sp_rect(mut v,u,a+2.0,18.0,b-a-4.0,0.0,SP_WASH,SP_PALE,1.0)
+            let j=a+8.0
+            while j<b-9.0 {
+                sp_path(mut v,4.0,[u+2.0,j,14.0,4.0],SP_PALE,0.9,0.0)
+                j+=6.0
+            }
+        }
+        sp_rect(mut v,m+3.0,y-15.0,s-m-6.0,33.0,0.0,SP_PAPER,SP_NONE,1.0)
+        sp_label(mut v,id,x,y,r.w)
+    } else if i==3 {
+        let z=b+24.0
+        sp_box(mut v,24.0,z-13.0,77.0,26.0,2.0,SP_WASH)
+        sp_box(mut v,52.0,z,23.0,8.0,1.0,SP_PAPER)
+        sp_path(mut v,1.0,[46.0,z-6.0,33.0],SP_LINE,2.2,0.0)
+        sp_chair(mut v,63.0,z+25.0,180.0)
+        sp_planter(mut v,31.0,d-29.0,12.0)
+        sp_lounge(mut v,s-38.0,d-39.0,142.0,1)
+        sp_box(mut v,s-17.0,b+5.0,15.0,35.0,0.0,SP_WASH)
+        sp_label(mut v,id,x+14.0,y+6.0,r.w)
+    } else if i==4 {
+        sp_box(mut v,s+2.0,t,r.w-5.0,25.0,0.0,SP_WASH)
+        sp_box(mut v,s+2.0,t+25.0,25.0,101.0,0.0,SP_WASH)
+        let j=s+27.0
+        while j<k-24.0 {
+            sp_path(mut v,0.0,[j,t,25.0],SP_PALE,1.0,0.0)
+            j+=30.0
+        }
+        sp_sink(mut v,s+110.0,18.0,32.0)
+        sp_box(mut v,s+4.0,58.0,20.0,33.0,1.0,SP_PAPER)
+        for dx in [9.0f64,19.0] {
+            for dy in [66.0f64,82.0] {sp_circle(mut v,s+dx,dy,4.0,SP_NONE,SP_LINE)}
+        }
+        sp_box(mut v,s+2.0,101.0,27.0,35.0,1.0,SP_PAPER)
+        sp_path(mut v,0.0,[s+24.0,101.0,35.0],SP_LINE,1.0,0.0)
+        let u=s+66.0
+        let right=k-37.0
+        sp_rect(mut v,u,72.0,right-u,42.0,2.0,SP_WASH,SP_LINE,1.4)
+        sp_path(mut v,3.0,[u,100.0,right],SP_PALE,1.0,0.0)
+        let count=std.f64.floor((right-u)/28.0)
+        if count>0.0 {
+            for n in 0..count.to_u64() {
+                let center=u+(n.to_f64()+0.5)*(right-u)/count
+                sp_circle(mut v,center,119.0,9.0,SP_PAPER,SP_LINE)
+                sp_circle(mut v,center,119.0,6.0,SP_NONE,SP_PALE)
+            }
+        }
+        sp_planter(mut v,right-18.0,86.0,9.0)
+        sp_label(mut v,id,x+8.0,(128.0+q)/2.0,r.w)
+    } else if i==5 {
+        for sign in [-1.0f64,1.0] {
+            for dx in [-30.0f64,0.0,30.0] {
+                sp_chair(mut v,x+dx,82.0+sign*32.0,if sign==1.0 {180.0} else {0.0})
+            }
+            sp_chair(mut v,x+sign*61.0,82.0,sign*90.0)
+        }
+        sp_rect(mut v,x-49.0,61.0,98.0,42.0,6.0,SP_PAPER,SP_LINE,1.25)
+        sp_planter(mut v,x,82.0,10.0)
+        sp_label(mut v,id,x,(128.0+q)/2.0,r.w)
+    } else if i==6 {
+        sp_box(mut v,s+2.0,b-40.0,15.0,72.0,1.0,SP_WASH)
+        sp_planter(mut v,s+9.0,b-28.0,7.0)
+        sp_rect(mut v,w/2.0-21.0,d-56.0,42.0,14.0,1.0,SP_NONE,SP_PALE,1.0)
+        sp_label(mut v,id,x+5.0,(b+d-66.0)/2.0,r.w)
+    } else {
+        let z=q+87.0
+        sp_rect(mut v,x-77.0,z-68.0,154.0,140.0,0.0,SP_NONE,SP_PALE,1.0)
+        sp_rect(mut v,x-72.0,z-63.0,144.0,130.0,0.0,SP_NONE,SP_PALE,0.7)
+        sp_lounge(mut v,x-54.0,z,-90.0,3)
+        sp_lounge(mut v,x+9.0,z-52.0,0.0,2)
+        sp_lounge(mut v,x+9.0,z+52.0,180.0,2)
+        sp_box(mut v,x-13.0,z-27.0,34.0,54.0,6.0,SP_WASH)
+        sp_box(mut v,x-7.0,z-18.0,15.0,11.0,1.0,SP_PAPER)
+        sp_circle(mut v,x+8.0,z+9.0,6.0,SP_PAPER,SP_LINE)
+        sp_planter(mut v,w-29.0,d-29.0,15.0)
+        sp_label(mut v,id,x,z+99.0+(d-q-191.0)*0.24,r.w)
+    }
+    v.push(5.0)
+}
+
+priv fn sp_ground(mut v:Vec<f64>,g:[f64],p:[f64]) {
+    let w=p[0]
+    let d=p[1]
+    let s=p[2]
+    let t=p[3]
+    let a=g[0]
+    let b=g[1]
+    let m=g[2]
+    let c=w/2.0
+    let porch=p[9]
+    for i in 0..8u64 {sp_ground_room(mut v,g,p,i)}
+    v.push(2.0)
+    sp_facade(mut v,0.0,0.0,0.0,w,g[16..22],false,t)
+    sp_facade(mut v,0.0,d-t,0.0,w,g[22..26],true,t)
+    sp_facade(mut v,t,0.0,90.0,d,g[26..32],false,t)
+    sp_facade(mut v,w,0.0,90.0,d,g[32..36],false,t)
+    let opening=b+43.0
+    sp_wall(mut v,s-2.0,t,4.0,a-46.0-t)
+    sp_wall(mut v,s-2.0,a-10.0,4.0,opening-a+10.0)
+    sp_wall(mut v,s-2.0,opening+36.0,4.0,d-t-opening-36.0)
+    sp_door(mut v,s+2.0,a-46.0,36.0,90.0,-1.0)
+    sp_door(mut v,s-2.0,opening+36.0,36.0,-90.0,-1.0)
+    sp_wall(mut v,t,a-2.0,m-t-46.0,4.0)
+    sp_wall(mut v,m-14.0,a-2.0,28.0,4.0)
+    sp_wall(mut v,m+46.0,a-2.0,s-m-46.0,4.0)
+    sp_door(mut v,m-46.0,a+2.0,32.0,0.0,1.0)
+    sp_door(mut v,m+14.0,a-2.0,32.0,0.0,-1.0)
+    sp_wall(mut v,m-2.0,a+2.0,4.0,b-a-4.0)
+    sp_wall(mut v,t,b-2.0,s-t,4.0)
+    v.push(4.0)
+    sp_stairs(mut v,g,p[5].to_u64(),p[6],false)
+    sp_porch(mut v,c,d,porch)
+    v.push(2.0)
+    sp_dimension(mut v,0.0,0.0,0.0,[0.0,s,g[3],w],-17.0)
+    sp_dimension(mut v,0.0,0.0,0.0,[0.0,w],-41.0)
+    sp_dimension(mut v,0.0,d,-90.0,[0.0,d-b,d-a,d],-17.0)
+    sp_dimension(mut v,0.0,d,-90.0,[0.0,d],-41.0)
+    sp_dimension(mut v,c-144.0,d+porch,0.0,[0.0,288.0],29.0)
+    sp_dimension(mut v,c+144.0,d+porch,-90.0,[0.0,porch],27.0)
+    v.push(4.0)
+}
+
+priv fn sp_upper_room(mut v:Vec<f64>,g:[f64],p:[f64],i:u64) {
+    let w=p[0]
+    let d=p[1]
+    let s=p[2]
+    let a=g[8]
+    let b=g[9]
+    let e=g[10]
+    let r=ge_read(g,68+i*4)
+    let id=i.to_f64()
+    let x=r.x+r.w/2.0
+    let y=r.y+r.d/2.0
+    sp_hit(mut v,id,r)
+    if i<2 {
+        let west=i==0
+        let u=if west {s-2.0} else {e+2.0}
+        let z=a+geom_round((d-a)*0.48)
+        let desk=if west {g[11]} else {g[13]}
+        sp_group(mut v,u,z,0.0,if west {1.0} else {-1.0},1.0)
+        sp_rect(mut v,-100.0,-47.0,99.0,94.0,0.0,SP_NONE,SP_PALE,0.75)
+        sp_box(mut v,-84.0,-31.0,83.0,62.0,3.0,SP_WASH)
+        for j in [-28.0f64,2.0] {sp_box(mut v,-25.0,j,20.0,26.0,3.0,SP_PAPER)}
+        sp_box(mut v,-84.0,-31.0,56.0,62.0,3.0,SP_PAPER)
+        sp_path(mut v,0.0,[-38.0,-31.0,62.0],SP_LINE,1.0,0.0)
+        for j in [-53.0f64,35.0] {
+            sp_box(mut v,-19.0,j,18.0,18.0,2.0,SP_NONE)
+            sp_circle(mut v,-10.0,j+9.0,5.0,SP_WASH,SP_LINE)
+        }
+        v.push(4.0)
+        sp_box(mut v,desk-27.0,d-26.0,54.0,20.0,1.0,SP_WASH)
+        sp_box(mut v,desk-13.0,d-23.0,26.0,5.0,1.0,SP_PAPER)
+        sp_chair(mut v,desk,d-38.0,0.0)
+        sp_label(mut v,id,if west {(s-94.0)/2.0} else {w-80.0},if west {z} else {a+46.0},r.w)
+    } else if i==2 {
+        sp_box(mut v,9.0,b-76.0,36.0,72.0,1.0,SP_WASH)
+        sp_box(mut v,12.0,b-72.0,30.0,64.0,13.0,SP_PAPER)
+        sp_circle(mut v,27.0,b-62.0,1.8,SP_NONE,SP_LINE)
+        sp_box(mut v,49.0,b-24.0,82.0,22.0,1.0,SP_WASH)
+        sp_sink(mut v,69.0,b-13.0,23.0)
+        sp_sink(mut v,111.0,b-13.0,23.0)
+        sp_rect(mut v,s-82.0,67.0,36.0,3.0,0.0,SP_PALE,SP_LINE,0.8)
+        sp_box(mut v,s-74.0,70.0,20.0,8.0,2.0,SP_WASH)
+        sp_box(mut v,s-72.0,78.0,16.0,20.0,8.0,SP_PAPER)
+        sp_box(mut v,s-69.0,79.0,10.0,15.0,5.0,SP_NONE)
+        sp_label(mut v,id,94.0,(64.0+b-24.0)/2.0,r.w)
+    } else if i==3 {
+        let cx=w-113.0
+        let cy=(64.0+b-2.0)/2.0
+        sp_rect(mut v,cx-94.0,cy-36.0,188.0,72.0,0.0,SP_NONE,SP_PALE,0.83)
+        sp_lounge(mut v,cx,cy-17.0,0.0,3)
+        sp_lounge(mut v,cx-73.0,cy+10.0,-75.0,1)
+        sp_lounge(mut v,cx+73.0,cy+10.0,75.0,1)
+        sp_box(mut v,cx-28.0,cy+10.0,56.0,21.0,4.0,SP_PAPER)
+        sp_circle(mut v,cx+12.0,cy+20.0,6.0,SP_WASH,SP_LINE)
+        sp_box(mut v,cx-17.0,cy+15.0,12.0,9.0,1.0,SP_WASH)
+        sp_planter(mut v,s+25.0,78.0,11.0)
+        sp_label(mut v,id,(s+w-195.0)/2.0,cy,r.w)
+    } else if i==4 || i==5 {
+        let span=r.w/2.0-10.0
+        for origin in [r.x+7.0,x+3.0] {
+            sp_rect(mut v,origin,a-1.8,span/2.0+1.0,1.5,0.0,SP_PAPER,SP_INK,0.95)
+            sp_rect(mut v,origin+span/2.0-1.0,a+0.25,span/2.0+1.0,1.5,0.0,SP_PAPER,SP_INK,0.95)
+        }
+        for u in [r.x+2.0,r.x+r.w-36.0] {
+            sp_rect(mut v,u,b+3.0,34.0,19.0,0.0,SP_WASH,SP_PALE,0.7)
+            for j in 0..6u64 {sp_path(mut v,4.0,[u+(4.0+5.0*j.to_f64()),b+4.0,3.0,16.0],SP_PALE,0.9,0.0)}
+        }
+        sp_text(mut v,2.0,x,y+3.6,id)
+    } else if i==6 {
+        sp_label(mut v,id,x,(a+d-58.0)/2.0,r.w)
+        let c=w/2.0
+        sp_box(mut v,c-31.0,d-23.0,62.0,17.0,2.0,SP_WASH)
+        sp_box(mut v,c-29.0,d-21.0,27.0,13.0,2.0,SP_PAPER)
+        sp_box(mut v,c+2.0,d-21.0,27.0,13.0,2.0,SP_PAPER)
+    } else {
+        sp_text(mut v,3.0,g[5]+21.0,g[7]-16.0,0.0)
+    }
+    v.push(5.0)
+}
+
+// In the upper plan a 52-inch knee and the specified pitch define the
+// 5- and 7-foot height guides. Dormers interrupt the south guide.
+priv fn sp_guides(mut v:Vec<f64>,w:f64,d:f64,t:f64,pitch:f64,dormers:[f64]) {
+    v.push(2.0)
+    let cuts=[96.0/pitch,384.0/pitch]
+    for i in 0..2u64 {
+        let offset=cuts[i]
+        sp_path(mut v,3.0,[t,offset,w-t],SP_GUIDE,0.96,1.0)
+        let start=t
+        for x in dormers {
+            sp_path(mut v,3.0,[start,d-offset,x-44.0],SP_GUIDE,0.96,1.0)
+            start=x+44.0
+        }
+        sp_path(mut v,3.0,[start,d-offset,w-t],SP_GUIDE,0.96,1.0)
+        for y in [offset,d-offset] {
+            sp_path(mut v,3.0,[w+1.0,y,w+10.0],SP_GUIDE,0.96,1.0)
+            sp_text(mut v,4.0,w+21.0,y+3.6,i.to_f64())
+        }
+    }
+    for x in dormers {
+        for dir in [-1.0f64,1.0] {
+            sp_path(mut v,2.0,[x+dir*44.0,d-t,d-std.num.max(44.0,cuts[1])],SP_LINE,0.87,2.0)
+        }
+    }
+    v.push(4.0)
+}
+
+priv fn sp_upper(mut v:Vec<f64>,g:[f64],p:[f64]) {
+    let w=p[0]
+    let d=p[1]
+    let s=p[2]
+    let t=p[3]
+    let a=g[8]
+    let b=g[9]
+    let e=g[10]
+    sp_guides(mut v,w,d,t,p[10],g[11..14])
+    for i in 0..8u64 {sp_upper_room(mut v,g,p,i)}
+    v.push(2.0)
+    sp_facade(mut v,0.0,0.0,0.0,w,[],false,t)
+    sp_facade(mut v,0.0,d-t,0.0,w,[g[11],54.0,g[12],54.0,g[13],54.0],false,t)
+    sp_facade(mut v,t,0.0,90.0,d,g[26..30],false,t)
+    sp_facade(mut v,w,0.0,90.0,d,g[32..36],false,t)
+    for j in [28u64,34u64] {
+        let west=j==28
+        sp_group(mut v,if west {t} else {w-t},g[j],0.0,if west {1.0} else {-1.0},1.0)
+        sp_path(mut v,11.0,[std.num.min(36.0,g[j+1])/2.0],SP_LINE,0.9,3.0)
+        v.push(4.0)
+    }
+    sp_wall(mut v,s-2.0,t,4.0,b-48.0-t)
+    sp_wall(mut v,s-2.0,b-14.0,4.0,a+14.0-b+14.0)
+    sp_door(mut v,s-2.0,b-14.0,34.0,-90.0,-1.0)
+    sp_wall(mut v,e-2.0,b-2.0,4.0,a+16.0-b)
+    for j in [s,e] {
+        sp_wall(mut v,j-2.0,a+50.0,4.0,d-t-a-50.0)
+        sp_door(mut v,if j==s {j-2.0} else {j+2.0},a+14.0,36.0,90.0,if j==s {1.0} else {-1.0})
+    }
+    for j in 0..2u64 {
+        let u=if j==0 {t} else {e+2.0}
+        let right=if j==0 {s-2.0} else {w-t}
+        sp_wall(mut v,u,b-2.0,right-u,4.0)
+        sp_wall(mut v,u,a-2.0,7.0,4.0)
+        sp_wall(mut v,(u+right)/2.0-3.0,a-2.0,6.0,4.0)
+        sp_wall(mut v,right-7.0,a-2.0,7.0,4.0)
+    }
+    v.push(4.0)
+    sp_stairs(mut v,g,p[5].to_u64(),p[6],true)
+    v.push(2.0)
+    sp_dimension(mut v,0.0,0.0,0.0,[0.0,s,e,w],-17.0)
+    sp_dimension(mut v,0.0,0.0,0.0,[0.0,w],-41.0)
+    sp_dimension(mut v,0.0,d,-90.0,[0.0,d-a,d],-17.0)
+    sp_dimension(mut v,0.0,d,-90.0,[0.0,d],-41.0)
+    sp_dimension(mut v,0.0,d,0.0,[0.0,g[11],g[12],g[13],w],24.0)
+    let cy=d+53.0
+    sp_path(mut v,1.0,[0.0,cy,31.0],SP_GUIDE,1.1,1.0)
+    sp_text(mut v,5.0,145.0,cy+3.0,0.0)
+    sp_text(mut v,6.0,w-125.0,cy+3.0,p[10])
+    v.push(4.0)
+}
+
+@export("draw_plan")
+pub fn draw_plan(p:[f64],upper:bool,mut out:[f64]) -> i32 {
+    if p.len()!=11 || !draw_inputs(p) {return -1}
+    let grid:[f64;390]=[0.0;390]
+    if !geom_template(p[..9],mut grid) {return -1}
+    let data=Vec.new<f64>()
+    if upper {sp_upper(mut data,grid,p)} else {sp_ground(mut data,grid,p)}
+    if out.len()<data.len() {return -1}
+    for i in 0..data.len() {out[i]=data[i]}
+    data.len().to_i32()
+}
+
+test "BF-DRAW plan clipping, entry jambs and bounded output" {
+    let panes=draw_panes([382.0,96.0,122.0,84.0],true,360.0,true)
+    assert panes[0].at==80.0 && panes[1].at==334.0 && panes[2].entry
+    let p:[f64;11]=[720.0,480.0,240.0,6.0,48.0,16.0,10.0,120.0,96.0,72.0,10.0]
+    let output:[f64;32]=[0.0;32]
+    assert draw_plan(p,true,mut output)== -1
+    p[5]=15.5
+    assert !draw_inputs(p)
+    p[5]=16.0
+    p[9]= -100000.0
+    assert !draw_inputs(p)
+}

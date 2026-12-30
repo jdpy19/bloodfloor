@@ -1,20 +1,28 @@
-import {blood,text,vector} from './blood.js';
+import {blood,text,vector,revisionDiff} from './blood.js';
 import {dateOK,fieldDay as projectDay,validateAttachment} from './field.js';
-import {designExtension,validateCoord,buildingKeys,codeVersion} from './contract.js';
+import {designExtension,validateCoord,codeVersion} from './contract.js';
 // Public interchange contract. Inputs contain decisions and observations, never verdicts.
 export const version='fieldwork/1';
 export {projectDay};
 export const policy=codeVersion;
-export const fields={
-  width:['Building width','in',648,864,12],depth:['Building depth','in',456,600,12],
-  split:['West wing','in',216,264,6],hall:['Hall offset span','in',84,108,6],
-  porch:['Porch depth','in',60,108,6],pitch:['Roof pitch','/ 12',6,12,1],
-  rise:['Floor to floor','in',116,136,1],risers:['Risers','count',13,18,1],tread:['Tread depth','in',9,11,.25],
-  lotW:['Lot width','ft',20,20000,1],lotD:['Lot depth','ft',20,20000,1],
-  x:['From west','ft',0,20000,1],y:['From north','ft',0,20000,1],
-  front:['Front minimum','ft',0,5000,1],rear:['Rear minimum','ft',0,5000,1],side:['Side minimum','ft',0,5000,1],
-  accuracy:['Uncertainty ±','ft',0,5000,.1],startZ:['Start elevation','ft',-1000,20000,1],endZ:['End elevation','ft',-1000,20000,1],run:['Horizontal run','ft',.01,30000,1]
+const labels={
+  width:['Building width','in'],depth:['Building depth','in'],
+  split:['West wing','in'],hall:['Hall offset span','in'],
+  porch:['Porch depth','in'],pitch:['Roof pitch','/ 12'],
+  rise:['Floor to floor','in'],risers:['Risers','count'],tread:['Tread depth','in'],
+  lotW:['Lot width','ft'],lotD:['Lot depth','ft'],
+  x:['From west','ft'],y:['From north','ft'],
+  front:['Front minimum','ft'],rear:['Rear minimum','ft'],side:['Side minimum','ft'],
+  accuracy:['Uncertainty ±','ft'],startZ:['Start elevation','ft'],endZ:['End elevation','ft'],run:['Horizontal run','ft']
 };
+// The MCP schema and the editor read the same limits used for validation.
+// Resolve lazily because the browser installs Wasm after ES module loading.
+export const fields=Object.fromEntries(Object.entries(labels).map(([key,[label,unit]])=>{
+  const limit=i=>text(key,(p,n)=>blood().measure_field(p,n,i));
+  return [key,Object.defineProperties([label,unit,null,null,null],{
+    2:{get:()=>limit(0)},3:{get:()=>limit(1)},4:{get:()=>limit(2)}
+  })];
+}));
 export const optional=['front','rear','side','accuracy','startZ','endZ','run'];
 export const defaults={width:720,depth:480,split:240,hall:96,rise:126,risers:15,tread:10,porch:72,wall:6,pitch:9,height:108,lotW:240,lotD:360,x:84,y:90,front:null,rear:null,side:null,accuracy:null,startZ:null,endZ:null,run:null,points:[]};
 export const designFields=Object.fromEntries(Object.entries(fields).filter(([k])=>!['lotW','lotD','accuracy','front','rear','side','startZ','endZ','run'].includes(k)));
@@ -35,10 +43,10 @@ function exact(v,keys) {
 const str=(v,max,min=0)=>typeof v==='string'&&v.length<=max&&v.trim().length>=min;
 export function checkInputs(p){
   exact(p,Object.keys(defaults));
-  for(const [key,[label,,lo,hi]] of Object.entries(fields)){
+  for(const [key,[label]] of Object.entries(fields)){
     const n=p[key]; if(n===null&&optional.includes(key))continue;
-    const status=text(key,(ptr,len)=>blood().measure_step(ptr,len,Number.isFinite(n)?n:NaN,lo,hi));
-    assert(status,label+' must be between '+lo+' and '+hi);
+    const status=text(key,(ptr,len)=>blood().measure_step(ptr,len,Number.isFinite(n)?n:NaN));
+    if(!status)throw Error(label+' must be between '+fields[key][2]+' and '+fields[key][3]);
     if(status===2)throw Error(key==='tread'?'Use quarter inches for tread depth':key==='risers'?'Use whole risers':'Use whole inches or whole pitch values for '+label);
   }
   assert(Number.isFinite(p.wall)&&Number.isFinite(p.height)&&blood().measure_template(p.wall,p.height),'This template uses 6-inch exterior walls and a 108-inch clear ceiling');
@@ -98,11 +106,17 @@ export function validate(d) {
 export function propose(d,patch){
   validate(d);
   assert(obj(patch)&&Object.keys(patch).length>0,'Supply at least one parameter');
-  for(const k of Object.keys(patch))assert(Object.hasOwn(designFields,k),'Cannot change '+k+' in an agent proposal');
-  if(d.work?.model&&buildingKeys.some(k=>Object.hasOwn(patch,k)&&patch[k]!==d.p[k]))throw Error('This project uses an edited building. Propose object changes in the building model.');
+  let locked=false;
+  for(const k of Object.keys(patch)){
+    const status=text(k,(p,n)=>blood().revision_parameter(p,n,!!d.work?.model,patch[k]!==d.p[k]));
+    assert(status,'Cannot change '+k+' in an agent proposal');
+    if(status===2)locked=true;
+  }
+  if(locked)throw Error('This project uses an edited building. Propose object changes in the building model.');
   return validate(structuredClone({...d,p:{...d.p,...patch}}));
 }
-export const delta=(a,b)=>Object.keys(fields).filter(k=>a.p[k]!==b.p[k]).map(k=>({key:k,before:a.p[k],after:b.p[k]}));
+const dimensions=d=>Object.fromEntries(Object.keys(fields).map(k=>[k,d.p[k]]));
+export const delta=(a,b)=>revisionDiff(0,dimensions(a),dimensions(b));
 export function designKey(d){
   // Exact canonical design data, retained in history. Compare its digest to each record.
   return JSON.stringify([policy,d.name,d.location,d.jurisdiction,d.notes,Object.keys(defaults).map(k=>d.p[k]),designExtension(d)]);

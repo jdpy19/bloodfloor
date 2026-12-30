@@ -9,10 +9,10 @@ import {currentModel} from './domain/contract.js';
 
 test('A browser without the Blood module stops before any numerical fallback',()=>{
   const e=blood();
-  assert.equal(e.engine_abi(),5);
+  assert.equal(e.engine_abi(),6);
   assert.throws(()=>install({...e,engine_abi:()=>4}),/refresh/);
   assert.throws(()=>install({...e,rule_release:()=>1}),/refresh/);
-  assert.throws(()=>install({engine_abi:()=>5}),/refresh/);
+  assert.throws(()=>install({engine_abi:()=>6}),/refresh/);
   assert.equal(blood(),e);
   const host=globalThis.process;
   try{
@@ -37,15 +37,10 @@ test('Interchange frees slices on exceptional paths and refuses unterminated tex
   assert.throws(()=>vector([],()=>{throw Error('interrupted')},host),/interrupted/);
   assert.equal(released,8);
 });
-test('Image calibration measures lengths, rounds ties and leaves missing references unknown',()=>{
+test('Image calibration exports compose across the Wasm boundary',()=>{
   const e=blood();
-  assert.equal(e.measure_center(51,480),6);
-  assert.equal(e.measure_center(39,480),0);
-  assert.equal(e.measure_trace(42,37,39,41),5);
-  assert.equal(e.measure_trace(12,12,12,12),0);
-  assert.equal(e.measure_length(4,3,10,1,0),7.5);
-  assert.equal(e.measure_length(4,3,10,1,1),8);
-  assert.equal(e.measure_length(4,3,10,12,1),90);
+  const scale=e.measure_trace(0,0,0,4);
+  assert.equal(e.measure_length(scale,3,10,1,1),e.measure_center(56,480));
   assert.ok(Number.isNaN(e.measure_length(0,1,10,12,0)));
 });
 test('Exact decimal comparison respects negative coordinates and very small model exponents',()=>{

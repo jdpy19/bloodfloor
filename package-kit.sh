@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 kit="$tmp/fieldwork-kit"
 mkdir -p "$kit/domain" "$kit/drawings" "$kit/engine" "$kit/public"
-cp domain/*.js "$kit/domain/"
+cp domain/*.js domain/*.json "$kit/domain/"
 cp drawings/*.js "$kit/drawings/"
 cp engine/*.blood "$kit/engine/"
 cp public/fieldwork.wasm "$kit/public/"

@@ -1,0 +1,81 @@
+namespace fieldwork
+
+// BF-DRAW. Sheet view boxes in model inches for the six template sheets.
+// Site diagrams have an independent local-foot view supplied by plot_plan.
+@export("paper_views")
+pub fn paper_views(width:f64, depth:f64, porch:f64, rotation:f64, mut out:[f64]) {
+    if out.len() != 13 { return }
+    out[0] = -60.0
+    out[1] = -60.0
+    out[2] = width+120.0
+    out[3] = depth+120.0
+    out[4] = -74.0
+    out[5] = -74.0
+    out[6] = width+148.0
+    out[7] = depth+porch+132.0
+    out[8] = out[4]
+    out[9] = out[5]
+    out[10] = out[6]
+    out[11] = depth+140.0
+    out[12] = if rotation.is_finite() && std.f64.trunc(rotation) == rotation {
+        rotation-4.0*std.f64.floor(rotation/4.0)
+    } else { 0.0 }
+}
+
+// The section SVG records a scale fixed to three decimal places. Recover
+// the same rounding of the binary64 value before compensating for it.
+// Multiplying a float by 1000 first can round across a halfway boundary.
+// For 0 < scale <= 1, significand * 1000 plus half a unit fits in u64.
+priv fn paper_section(scale:f64) -> f64 {
+    if !scale.is_finite() { return 0.0 }
+    if scale >= 1.0 { return 1.0 }
+    if scale < 0.0005 { return 0.0 }
+    let bits = scale.to_bits()
+    let significand = (bits & 0x000fffffffffffffu64) | 0x0010000000000000u64
+    let shift = 1075u64-(bits >> 52u64)
+    let rounded = (significand*1000u64+(1u64 << (shift-1))) >> shift
+    rounded.to_f64()/1000.0
+}
+
+// ISO 129-1 dimension presentation. The 36 x 24 in stock and 48 units per
+// printed inch are project choices. The site and cutaway always use a fit
+// label. A scaled section must compensate for its inner SVG transform.
+// Kind order is A101, C101, A201, A301, A901, A102.
+@export("paper_layout")
+pub fn paper_layout(kind:i32, w:f64, h:f64, width:f64, depth:f64, porch:f64, mut out:[f64]) {
+    if out.len() != 9 { return }
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 { return }
+    let fit = std.num.min(1620.0/w,910.0/h)
+    let compensation = if kind == 3 {
+        1.0/paper_section((width+100.0)/(depth+porch+76.0))
+    } else { 1.0 }
+    let scalable = kind == 0 || kind == 2 || kind == 3 || kind == 5
+    let scaled = scalable && compensation <= fit
+    let factor = if scaled { compensation } else { fit }
+    out[0] = (1728.0-w*factor)/2.0
+    out[1] = 560.0-h*factor/2.0
+    out[2] = w*factor
+    out[3] = h*factor
+    out[4] = if scaled { 1.0 } else { 0.0 }
+    for i in 0u64..4u64 { out[5+i] = out[i]/48.0 }
+}
+
+test "printed geometry agrees with the section transform and 48 unit scale" {
+    assert paper_section(0.5005) == 0.5
+    assert paper_section(0.4995) == 0.499
+    assert paper_section(0.3125) == 0.313
+    let v = [0.0f64;13]
+    paper_views(720.0,480.0,72.0,-1.0,mut v)
+    assert v[7] == 684.0 && v[11] == 620.0 && v[12] == 3.0
+    paper_views(720.0,480.0,72.0,1.2,mut v)
+    assert v[12] == 0.0
+    let out = [0.0f64;9]
+    paper_layout(0,1620.0,910.0,720.0,480.0,72.0,mut out)
+    assert out[4] == 1.0 && out[5] == 54.0/48.0 && out[7] == 1620.0/48.0
+    paper_layout(0,1620.01,910.0,720.0,480.0,72.0,mut out)
+    assert out[4] == 0.0
+    paper_layout(1,240.0,360.0,720.0,480.0,72.0,mut out)
+    assert out[4] == 0.0
+    paper_layout(3,400.0,420.0,300.0,652.0,72.0,mut out)
+    assert out[4] == 1.0 && out[3] == 840.0
+}

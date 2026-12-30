@@ -95,12 +95,16 @@ priv fn eng_compare(mut out: [f64], key: [u8], value: f64, limit: f64, minimum: 
 }
 
 priv fn eng_require(mut out: [f64], row: [f64], count: u64) -> bool {
-    for v in row[..count] {
-        if !v.is_finite() {
-            out[30] = count.to_f64()
-            eng_note(mut out,"INPUT",ENG_UNKNOWN)
-            return false
-        }
+    // Return exactly the missing field set. The UI supplies labels only.
+    let missing = 0u64
+    for i in 0..count {
+        if !row[i].is_finite() { missing += 1u64 << i }
+    }
+    if missing != 0 {
+        out[30] = count.to_f64()
+        out[37] = missing.to_f64()
+        eng_note(mut out,"INPUT",ENG_UNKNOWN)
+        return false
     }
     true
 }
@@ -314,6 +318,10 @@ priv fn eng_disturbed_total(rows: [f64], mut out: [f64]) {
 // before passing them to the geometry and calculation routines.
 @export("eng_worksheet")
 pub fn eng_worksheet(kind: i32, row: [f64], context: [f64], documented: bool, mut out: [f64]) -> i32 {
+    eng_solve(kind,row,context,documented,mut out)
+}
+
+priv fn eng_solve(kind:i32, row:[f64], context:[f64], documented:bool, mut out:[f64]) -> i32 {
     if out.len() < 256 { return -1 }
     eng_begin(mut out,documented)
     match kind {

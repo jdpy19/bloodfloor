@@ -77,7 +77,7 @@ export function validateCoord(w){
   }
 }
 export function proposeObjects(d,ops){
-  ck(Array.isArray(ops)&&ops.length&&ops.length<=50,'Provide 1 to 50 object edits');
+  ck(Array.isArray(ops)&&blood().revision_count(ops.length),'Provide 1 to 50 object edits');
   let m=currentModel(d);
   for(const op of ops)m=patchModel(m,op);
   ck(JSON.stringify(canonical(m))!==JSON.stringify(canonical(currentModel(d))),'No change to the model');

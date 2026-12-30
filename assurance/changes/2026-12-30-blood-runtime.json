@@ -1,0 +1,229 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Trace input, worksheet, drawing and history decisions to their compiled modules and regression cases.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": [
+      "app/api/projects/route.ts",
+      "domain/stages.js",
+      "engine/history.blood",
+      "engine/revision.blood"
+    ],
+    "reason": "Use canonical register prefixes to reject modified editions or events and keep separate stage, ticket and review states.",
+    "tests": [
+      "revision.test.mjs",
+      "test-api.mjs",
+      "test/access.test.mjs",
+      "test/server.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-TRACE",
+    "files": [
+      "domain/permit.js",
+      "domain/review.js",
+      "domain/stages.js",
+      "domain/stages.json",
+      "domain/standards.js",
+      "domain/standards.json",
+      "engine/history.blood",
+      "engine/standards.blood",
+      "engine/verification.blood"
+    ],
+    "reason": "Select references and valid plan pages in Blood, preserving unresolved evidence when office or category metadata conflict.",
+    "tests": [
+      "standards.test.mjs",
+      "test/standards-ui.test.mjs",
+      "coordination.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-MODEL",
+    "files": [
+      "domain/contract.js",
+      "domain/intake.js",
+      "domain/model.js",
+      "domain/project.js",
+      "drawings/plot.js",
+      "engine/measurement.blood",
+      "engine/model.blood",
+      "engine/plot.blood"
+    ],
+    "reason": "Validate model identity, typed references and bounded template fields in the same engine used for geometry and parcel layout.",
+    "tests": [
+      "plot.test.mjs",
+      "model.test.mjs",
+      "domain-quality.test.mjs",
+      "test/domain-ui.test.mjs",
+      "test/drawings-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": [
+      "domain/blood.js",
+      "domain/engineering.js",
+      "domain/engineering.json",
+      "domain/verify.js",
+      "engine/check.blood",
+      "engine/civil.blood",
+      "engine/engineering.blood",
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "engine/standards.blood",
+      "engine/verification.blood",
+      "engine/worksheet.blood",
+      "public/fieldwork.wasm"
+    ],
+    "reason": "Compute ordered worksheet transfers, group totals and engineering outcomes in one compiled batch with explicit missing inputs.",
+    "tests": [
+      "regression.mjs",
+      "engineering.test.mjs",
+      "coordination.test.mjs",
+      "test/domain-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-AGENT",
+    "files": [
+      "app/mcp/route.ts",
+      "domain/contract.js",
+      "domain/intake.js",
+      "domain/model.js",
+      "domain/project.js",
+      "domain/proposals.js",
+      "engine/revision.blood",
+      "work-cli.mjs"
+    ],
+    "reason": "Bind each preview to its project, base and design and prevent parcel, evidence and object identity edits.",
+    "tests": [
+      "revision.test.mjs",
+      "test-api.mjs",
+      "cli.test.mjs",
+      "test/ui.test.mjs",
+      "test/access.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FIELD",
+    "files": [
+      "domain/field.js",
+      "engine/history.blood",
+      "engine/measurement.blood",
+      "engine/standards.blood"
+    ],
+    "reason": "Validate log sequences, keep plan and pin associations and rank the latest state of each ticket in the shared module.",
+    "tests": [
+      "field.test.mjs",
+      "asbuilt.test.mjs",
+      "test/drawings-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-DRAW",
+    "files": [
+      "drawings/deliver.js",
+      "drawings/documents.js",
+      "drawings/geometry.js",
+      "drawings/projection.js",
+      "drawings/sheets.js",
+      "engine/drawing.blood",
+      "engine/drawing_axon.blood",
+      "engine/drawing_cad.blood",
+      "engine/drawing_profiles.blood",
+      "engine/drawing_sheets.blood",
+      "engine/plot.blood",
+      "engine/print.blood"
+    ],
+    "reason": "Compute dimension placement, clipping, plan and elevation vectors, axonometry, parcel scale and physical sheet layout in Blood.",
+    "tests": [
+      "plot.test.mjs",
+      "drawing-engine.test.mjs",
+      "drawings-quality.test.mjs",
+      "gallery.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  },
+  {
+    "decision": "BF-CAD",
+    "files": [
+      "drawings/cad.js",
+      "drawings/geometry.js",
+      "drawings/model-cad.js",
+      "engine/drawing.blood",
+      "engine/drawing_cad.blood"
+    ],
+    "reason": "Preserve inches and exact rigid transforms through R12 clipping, model placement and path evaluation.",
+    "tests": [
+      "drawing-engine.test.mjs",
+      "drawings-quality.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  },
+  {
+    "decision": "BF-BLOOD",
+    "files": [
+      ".github/workflows/verify.yml",
+      "app/api/projects/route.ts",
+      "domain/blood.js",
+      "domain/verify.js",
+      "engine/check.blood",
+      "engine/civil.blood",
+      "engine/drawing.blood",
+      "engine/drawing_axon.blood",
+      "engine/drawing_cad.blood",
+      "engine/drawing_profiles.blood",
+      "engine/drawing_sheets.blood",
+      "engine/engineering.blood",
+      "engine/fieldwork.wasm",
+      "engine/history.blood",
+      "engine/measurement.blood",
+      "engine/model.blood",
+      "engine/package.blood",
+      "engine/plot.blood",
+      "engine/print.blood",
+      "engine/revision.blood",
+      "engine/standards.blood",
+      "engine/verification.blood",
+      "engine/worksheet.blood",
+      "public/fieldwork.wasm",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Compile ABI 6 into matching import-free artifacts and compare numerical and drawing output against two pinned reference trees.",
+    "tests": [
+      "revision.test.mjs",
+      "blood.test.mjs",
+      "test/qa/blood_coverage.py",
+      "test/qa/equivalence.mjs",
+      "test/qa/browser.mjs",
+      "test-api.mjs",
+      "regression.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      ".github/workflows/verify.yml",
+      "package-kit.sh",
+      "package-lock.json",
+      "package.json",
+      "scripts/coverage.mjs",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Distribute the matching engine and offline catalogs, run both release comparisons and report measured runtime source composition.",
+    "tests": [
+      "test/assurance.test.mjs",
+      "regression.mjs",
+      "cli.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  }
+]

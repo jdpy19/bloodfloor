@@ -1,0 +1,415 @@
+namespace fieldwork
+
+// BF-CAD, DXF-R12 AC1009 and NIST-FOOT. Rigid affine transforms alone
+// preserve model inches and circular arcs. Input transforms in SVG order.
+// The initial Y reflection maps positive screen Y to negative northing.
+priv fn cad_angle(x:f64,y:f64) -> f64 {
+    (std.f64.atan2(y,x)*57.29577951308232 + 360.0) % 360.0
+}
+
+priv fn cad_point(m:[f64],x:f64,y:f64) -> (f64,f64) {
+    (m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5])
+}
+
+priv fn cad_orientation(m:[f64]) -> f64 {
+    let det=m[0]*m[3]-m[1]*m[2]
+    if det>0.0 {1.0} else if det<0.0 {-1.0} else {0.0}
+}
+
+// 0 translation, 1 rotation, 2 axis reflection. A missing second
+// argument means zero translation in Y or equal scale on both axes.
+@export("draw_transform")
+pub fn draw_transform(m:[f64],kind:i32,x:f64,y:f64,pair:bool,mut out:[f64]) -> i32 {
+    if m.len()!=6 || out.len()!=6 || !x.is_finite() || !y.is_finite() {return -1}
+    let u=1.0
+    let v=0.0
+    let w=0.0
+    let z=1.0
+    let dx=0.0
+    let dy=0.0
+    if kind==0 {
+        dx=x
+        if pair {dy=y}
+    } else if kind==1 && !pair {
+        let radians=x/57.29577951308232
+        // Reuse the same fdlibm quadrant reduction as site plotting.
+        // Preserve the sign of zero through reflections.
+        let (sine,cosine)=if std.f64.abs(radians)<=208.0 {
+            let (s,c)=plot_trig(std.f64.abs(radians))
+            (if radians.to_bits()>>63u64!=0 {-s} else {s},c)
+        } else if std.f64.abs(radians).to_bits() >> 32u64 <= 0x413921fbu64 {
+            cad_medium_angle(radians)
+        } else {
+            cad_large_angle(radians)
+        }
+        u=cosine
+        v=sine
+        w= -sine
+        z=cosine
+    } else if kind==2 && std.f64.abs(x)==1.0 && (!pair || std.f64.abs(y)==1.0) {
+        u=x
+        z=if pair {y} else {x}
+    } else {return -1}
+    let (tx,ty)=cad_point(m,dx,dy)
+    out[0]=m[0]*u+m[2]*v
+    out[1]=m[1]*u+m[3]*v
+    out[2]=m[0]*w+m[2]*z
+    out[3]=m[1]*w+m[3]*z
+    out[4]=tx
+    out[5]=ty
+    for i in 0..6u64 {if !out[i].is_finite() {return -1}}
+    1
+}
+
+@export("draw_anchor")
+pub fn draw_anchor(m:[f64],x:f64,y:f64,size:f64,mut out:[f64]) -> i32 {
+    if m.len()!=6 || out.len()!=4 {return -1}
+    let (a,b)=cad_point(m,x,y)
+    out[0]=a
+    out[1]=b
+    out[2]=size*0.72
+    out[3]=cad_angle(m[0],m[1])
+    1
+}
+
+// A rounded corner has a signed quarter-circle bulge of tan(pi/8).
+// Suppress coincident vertices on capsule ends before projection.
+@export("draw_rectangle")
+pub fn draw_rectangle(m:[f64],x:f64,y:f64,w:f64,h:f64,radius:f64,mut out:[f64]) -> i32 {
+    if m.len()!=6 || out.len()!=24 || !w.is_finite() || !h.is_finite() || w<0.0 || h<0.0 {return -1}
+    if w==0.0 || h==0.0 {return 0}
+    let q=std.num.min(std.num.min(w/2.0,h/2.0),radius)
+    let k=cad_orientation(m)*0.41421356237309503
+    let a=x+w
+    let b=y+h
+    let xs=[x+q,a-q,a,a,a-q,x+q,x,x]
+    let ys=[y,y,y+q,b-q,b,b,b-q,y+q]
+    let n:u64=0
+    for j in 0..8u64 {
+        let next=(j+1)%8
+        if !((j%2==1 && q==0.0) || (xs[j]==xs[next] && ys[j]==ys[next])) {
+            let (u,v)=cad_point(m,xs[j],ys[j])
+            out[n]=u
+            out[n+1]=v
+            out[n+2]=if j%2==1 {k} else {0.0}
+            n+=3
+        }
+    }
+    n.to_i32()
+}
+
+// Entity tape. A line uses four coordinates, a circular arc five
+// parameters, and a quadratic 17 fit vertices followed by three controls.
+// Each record begins with its DXF 0 type encoded as 1, 2 or 3.
+priv fn cad_spline(m:[f64],x:f64,y:f64,bx:f64,by:f64,cx:f64,cy:f64,n:u64,mut out:[f64]) -> u64 {
+    let (a,b)=cad_point(m,x,y)
+    let (c,d)=cad_point(m,bx,by)
+    let (e,f)=cad_point(m,cx,cy)
+    out[n]=3.0
+    for i in 0..17u64 {
+        let t=i.to_f64()/16.0
+        let u=1.0-t
+        out[n+1+2*i]=u*u*a+2.0*t*u*c+t*t*e
+        out[n+2+2*i]=u*u*b+2.0*t*u*d+t*t*f
+    }
+    out[n+35]=a
+    out[n+36]=b
+    out[n+37]=c
+    out[n+38]=d
+    out[n+39]=e
+    out[n+40]=f
+    n+41
+}
+
+priv fn cad_arc(m:[f64],x:f64,y:f64,X:f64,Y:f64,radius:f64,large:bool,sweep:bool,n:u64,mut out:[f64]) -> u64 {
+    let dx=X-x
+    let dy=Y-y
+    let chord=scaled_hypot(dx,dy)
+    if chord==0.0 {return n}
+    // SVG expands a radius too small to span its endpoints.
+    let r=std.num.max(radius,chord/2.0)
+    let ratio=r/chord
+    let s=(if large==sweep {-1.0} else {1.0})*std.f64.sqrt(std.num.max(0.0,ratio*ratio-0.25))
+    let (cx,cy)=cad_point(m,(x+X)/2.0-dy*s,(y+Y)/2.0+dx*s)
+    let (a,b)=cad_point(m,x,y)
+    let (c,d)=cad_point(m,X,Y)
+    let start=cad_angle(a-cx,b-cy)
+    let end=cad_angle(c-cx,d-cy)
+    let ccw=sweep==(cad_orientation(m)>0.0)
+    out[n]=2.0
+    out[n+1]=cx
+    out[n+2]=cy
+    out[n+3]=r
+    out[n+4]=if ccw {start} else {end}
+    out[n+5]=if ccw {end} else {start}
+    n+6
+}
+
+// Number tokens carry a zero tag. Command tokens carry their ASCII code.
+// 11 words/token bounds even repeated implicit quadratics (41 words / 4).
+@export("draw_path")
+pub fn draw_path(m:[f64],tokens:[f64],mut out:[f64]) -> i32 {
+    if m.len()!=6 || tokens.len()<2 || tokens.len()%2!=0 || out.len()<tokens.len()/2*11 {return -1}
+    if tokens[0]!=77.0 && tokens[0]!=109.0 {return -1}
+    let n:u64=0
+    let i:u64=0
+    let x=0.0
+    let y=0.0
+    let op=0.0
+    let relative=false
+    while i<tokens.len() {
+        if tokens[i]!=0.0 {
+            relative=tokens[i]>=97.0
+            op=tokens[i]-(if relative {32.0} else {0.0})
+            if op!=77.0 && op!=76.0 && op!=72.0 && op!=86.0 && op!=81.0 && op!=65.0 {
+                out[0]=(i/2).to_f64()
+                return -2
+            }
+            i+=2
+        }
+        let dx=if relative {x} else {0.0}
+        let dy=if relative {y} else {0.0}
+        let count:u64=if op==65.0 {7} else if op==81.0 {4} else if op==72.0 || op==86.0 {1} else {2}
+        if i+count*2>tokens.len() {return -3}
+        for j in 0..count {
+            if tokens[i+j*2]!=0.0 || !tokens[i+j*2+1].is_finite() {return -3}
+        }
+        let at=i
+        i+=count*2
+        let X=if op==86.0 {x} else if op==72.0 {tokens[i-1]+dx} else {tokens[i-3]+dx}
+        let Y=if op==72.0 {y} else {tokens[i-1]+dy}
+        if op==77.0 {
+            op=76.0
+        } else if op==81.0 {
+            n=cad_spline(m,x,y,tokens[at+1]+dx,tokens[at+3]+dy,X,Y,n,mut out)
+        } else if op==65.0 {
+            let r=tokens[at+1]
+            let large=tokens[at+7]
+            let sweep=tokens[at+9]
+            if r<=0.0 || r!=tokens[at+3] || (large!=0.0 && large!=1.0) || (sweep!=0.0 && sweep!=1.0) {return -4}
+            n=cad_arc(m,x,y,X,Y,r,large==1.0,sweep==1.0,n,mut out)
+        } else {
+            let (a,b)=cad_point(m,x,y)
+            let (c,d)=cad_point(m,X,Y)
+            if a!=c || b!=d {
+                out[n]=1.0
+                out[n+1]=a
+                out[n+2]=b
+                out[n+3]=c
+                out[n+4]=d
+                n+=5
+            }
+        }
+        x=X
+        y=Y
+    }
+    n.to_i32()
+}
+
+@export("draw_template")
+pub fn draw_template(v:[f64],mut out:[f64]) -> i32 {
+    if v.len()!=8 || out.len()!=11 {return -1}
+    for i in 0..8u64 {
+        if !v[i].is_finite() || v[i]<=0.0 || v[i]>4096.0 {return -(i.to_i32()+1)}
+    }
+    if v[7]>100.0 || std.f64.floor(v[7])!=v[7] {return -9}
+    let bottom= -v[1]-v[4]
+    out[0]= -76.0
+    out[1]=bottom-112.0
+    out[2]=v[0]+52.0
+    out[3]=78.0
+    out[4]=(out[0]+out[2])/2.0
+    out[5]=(out[1]+out[3])/2.0
+    out[6]=out[3]-out[1]
+    out[7]=(out[2]-out[0])/out[6]
+    out[8]=v[0]/2.0
+    out[9]=bottom-65.0
+    out[10]=bottom-84.0
+    1
+}
+
+// Direct R12 model views. Include the conservative text footprint, as
+// well as the actual vertices, when calculating the plot window.
+@export("draw_text_bounds")
+pub fn draw_text_bounds(x:f64,y:f64,height:f64,length:f64,rotated:bool,mut out:[f64]) -> bool {
+    if out.len()!=4 {return false}
+    let width=length*height*0.52
+    let hx=if rotated {height} else {width}
+    let hy=if rotated {width} else {height}
+    draw_segment(mut out,0,x-hx,y-hy,x+hx,y+hy)
+    true
+}
+
+@export("draw_plan_dims")
+pub fn draw_plan_dims(v:[f64],mut out:[f64]) -> bool {
+    if v.len()!=6 || out.len()!=30 {return false}
+    let x=v[0]
+    let y=v[1]
+    let X=v[2]
+    let Y=v[3]
+    draw_segment(mut out,0,x,y-26.0,X,y-26.0)
+    draw_segment(mut out,4,x-26.0,y,x-26.0,Y)
+    draw_segment(mut out,8,x,y-31.0,x,y-19.0)
+    draw_segment(mut out,12,X,y-31.0,X,y-19.0)
+    draw_segment(mut out,16,x-31.0,y,x-19.0,y)
+    draw_segment(mut out,20,x-31.0,Y,x-19.0,Y)
+    out[24]=(x+X)/2.0
+    out[25]=y-34.0
+    out[26]=x-34.0
+    out[27]=(y+Y)/2.0
+    out[28]=out[24]
+    out[29]=Y+24.0
+    true
+}
+
+// Keep the 120-inch calibration line centered under the entire plan.
+@export("draw_notices")
+pub fn draw_notices(left:f64,right:f64,bottom:f64,mut out:[f64]) -> bool {
+    if out.len()!=11 {return false}
+    let x=(left+right)/2.0
+    let y=bottom+26.0
+    out[0]=x
+    out[1]=y
+    out[2]=y+16.0
+    out[3]=y+30.0
+    out[4]=y+44.0
+    out[5]=y+58.0
+    draw_segment(mut out,6,x-60.0,y+74.0,x+60.0,y+74.0)
+    out[10]=y+84.0
+    true
+}
+
+@export("draw_model_view")
+pub fn draw_model_view(left:f64,top:f64,right:f64,bottom:f64,mut out:[f64]) -> bool {
+    if out.len()!=7 {return false}
+    let pad=std.num.max(20.0,std.num.max((right-left)*0.035,(bottom-top)*0.035))
+    draw_segment(mut out,0,left-pad,bottom+pad,right+pad,top-pad)
+    out[4]= -(top+bottom)/2.0
+    out[5]=bottom-top+2.0*pad
+    out[6]=(right-left+2.0*pad)/out[5]
+    true
+}
+
+test "BF-CAD preserve reflected arc direction and reject nonrigid inputs" {
+    let m:[f64;6]=[1.0,0.0,0.0,-1.0,0.0,0.0]
+    let v:[f64;121]=[0.0;121]
+    assert draw_transform(m,2,1.0,2.0,true,mut v[..6])== -1
+    let path:[f64;22]=[77.0,0.0,0.0,0.0,0.0,0.0,65.0,0.0,0.0,1.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,8.0,0.0,0.0]
+    assert draw_path(m,path,mut v)==6
+    assert v[0]==2.0 && v[1]==4.0 && v[2]==0.0 && v[3]==4.0
+    assert v[4]==0.0 && v[5]==180.0
+    assert draw_path(m,path,mut v[..120])== -1
+    assert draw_rectangle(m,0.0,0.0,6.0,6.0,3.0,mut v[..24])==12
+    assert v[2]<0.0
+}
+
+// BF-CAD / IEEE 754. Preserve binary64 rotation even when the turn count
+// exceeds the precision of a double. Base 2^24 digits of floor(2/pi * 2^1584)
+// in little-endian order. Constants computed with 560 decimal digits
+// from pi = 16 atan(1/5) - 4 atan(1/239). Each product fits in u64.
+// The reduced-angle kernels and their notice are in projection.blood.
+priv const CAD_RECIPROCAL:[u64;66]=[
+    0xc08c6b,0x60e27b,0x73a8c9,0x1556ca,0x310606,0x4d7327,
+    0xffd880,0x68408d,0x5f14a0,0x659985,0xe61b08,0x91615e,
+    0x1da9e3,0x9af436,0xcfbc20,0x6babf0,0x46fc7b,0x560330,
+    0x8d5d08,0x5fb11f,0xea6bfb,0x8a5292,0x0739f7,0xf17b3d,
+    0xc7ebe5,0x7527ba,0x5fea2d,0x3f669e,0xb74f46,0x27cb09,
+    0x367ecf,0x6d1f6d,0x8b5a0a,0xef2f11,0x05980f,0x97ffde,
+    0x3b1ff8,0xbdf928,0x845f8b,0x39f49c,0x398353,0x3991d6,
+    0x5f7e41,0x7026b4,0x84e99c,0x2ebb44,0x8235f5,0xa73ee8,
+    0x1cb129,0xfe1deb,0xd1921c,0x2eea09,0xe00649,0x424dd2,
+    0x246e3a,0xc561b7,0xabdebb,0xfe5163,0x439041,0x95993c,
+    0xc0db62,0xf534dd,0x2757d1,0x1529fc,0x6e4e44,0xa2f983
+]
+
+priv fn cad_bit(words:[u64],index:u64) -> u64 {
+    (words[index/24] >> (index%24)) & 1u64
+}
+
+priv fn cad_large_angle(angle:f64) -> (f64,f64) {
+    let bits=std.f64.abs(angle).to_bits()
+    let mantissa=(bits & 0xfffffffffffffu64) | 0x10000000000000u64
+    let product:[u64;69]=[0;69]
+    for j in 0..3u64 {
+        let limb=(mantissa >> (24*j)) & 0xffffffu64
+        let carry:u64=0
+        for i in 0..66u64 {
+            let value=limb*CAD_RECIPROCAL[i]+product[i+j]+carry
+            product[i+j]=value & 0xffffffu64
+            carry=value >> 24u64
+        }
+        product[j+66]=carry
+    }
+    // The binary point follows 1584+52-unbiasedExponent fractional bits.
+    // Round to the nearest quadrant and retain at least 217 fractional bits.
+    let point=2659u64-(bits >> 52u64)
+    let round=cad_bit(product,point-1)
+    let quadrant=(cad_bit(product,point)+2*cad_bit(product,point+1)+round)%4
+    let fraction:[f64;10]=[0.0;10]
+    let scale:f64=1.0
+    // Align 24-bit groups to the exponent of the input significand.
+    let first=24u64-(((bits>>52u64)+10)%24)
+    let cursor=point
+    for i in 0..10u64 {
+        let word:u64=0
+        let width=if i==0 {first} else {24u64}
+        for j in 0..width {
+            word=2*word+(cad_bit(product,cursor-1-j) ^ round)
+        }
+        cursor-=width
+        scale/=(1u64<<width).to_f64()
+        fraction[i]=word.to_f64()*scale
+    }
+    // Each product of a fractional limb and a 24-bit piece of pi/2
+    // is exact. Retain the low-order remainder for the trig kernels.
+    let half_pi:[f64;6]=[1.570796251296997,7.549789415861596e-08,5.390302529957765e-15,3.282003415807913e-22,1.270655753080676e-29,1.2293330898111133e-36]
+    let parts:[f64;10]=[0.0;10]
+    for i in 0..10u64 {
+        for j in 0..std.num.min(i+1,6u64) {
+            parts[i]+=half_pi[j]*fraction[i-j]
+        }
+    }
+    let hi:f64=0.0
+    for i in 0..10u64 {hi+=parts[9-i]}
+    let lo=parts[0]-hi
+    for i in 1..10u64 {lo+=parts[i]}
+    if round==1 {hi= -hi;lo= -lo}
+    cad_quadrant(hi,lo,quadrant,angle)
+}
+
+// Preserve V8 quadrant selection and cancellation near quarter turns
+// in the range where the quotient is exact in working precision.
+priv fn cad_medium_angle(angle:f64) -> (f64,f64) {
+    let x=std.f64.abs(angle)
+    let n=std.f64.floor(x*0.63661977236758134308+0.5)
+    let r=x-n*1.57079632673412561417
+    let w=n*6.07710050650619224932e-11
+    let hi=r-w
+    if std.f64.abs(hi)*65536.0<x {
+        let k=n*6.07710050630396597660e-11
+        let reduced=r-k
+        w=n*2.02226624879595063154e-21-((r-reduced)-k)
+        r=reduced
+        hi=r-w
+        if std.f64.abs(hi)*562949953421312.0<x {
+            let last=n*2.02226624871116645580e-21
+            let small=r-last
+            w=n*8.47842766036889956997e-32-((r-small)-last)
+            r=small
+            hi=r-w
+        }
+    }
+    cad_quadrant(hi,(r-hi)-w,n.to_u64()%4,angle)
+}
+
+priv fn cad_quadrant(hi:f64,lo:f64,quadrant:u64,angle:f64) -> (f64,f64) {
+    let sine=projection_sine(hi,lo,true)
+    let cosine=projection_cosine(hi,lo)
+    let (s,c)=match quadrant {
+        0 => (sine,cosine),
+        1 => (cosine,-sine),
+        2 => (-sine,-cosine),
+        _ => (-cosine,sine)
+    }
+    (if angle<0.0 {-s} else {s},c)
+}

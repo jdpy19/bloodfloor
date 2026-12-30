@@ -90,9 +90,10 @@ function checkRegister(data,appended){
   let seq=0;
   for(const e of events){
     exact(e,'id ticket kind title owner date due status note reference basis file plan page pin');
-    requireValue(e.id===++seq&&Number.isInteger(e.ticket)&&e.ticket>0&&e.ticket<=seq,'Check log entry sequence.');
     const prev=latest.get(e.ticket);
-    requireValue(e.ticket===e.id||(prev&&prev.kind===e.kind&&prev.title===e.title&&prev.date<=e.date),'Check ticket reference, type and date.');
+    const code=blood().history_sequence(++seq,Number.isFinite(e.id)?e.id:NaN,Number.isFinite(e.ticket)?e.ticket:NaN,
+      !!prev,prev?.kind===e.kind,prev?.title===e.title,prev?.date<=e.date);
+    requireValue(code===0,[null,'Check log entry sequence.','Check ticket reference, type and date.'][code]);
     requireValue(typeof e.kind==='string'&&Object.hasOwn(fieldKinds,e.kind)&&typeof e.status==='string'&&Object.hasOwn(fieldStates,e.status),'Choose a valid record type and status.');
     requireValue(string(e.owner,120)&&string(e.title,130)&&string(e.note,2000,3)&&string(e.reference,180,0)&&stamp(e.basis),'Enter a title, responsible person, design reference and details.');
     requireValue(dateOK(e.date)&&e.date<=today&&(e.due===''||dateOK(e.due)),'Choose valid dates. The log date cannot be in the future.');
@@ -121,21 +122,26 @@ export function appendField(data,hash,patch){
   const prev=data.events.findLast(e=>e.ticket===ticket);
   requireValue(patch.ticket==null||prev,'Ticket to update does not exist.');
   const plan=Object.hasOwn(patch,'plan')?patch.plan:prev?.plan??null;
-  const page=Object.hasOwn(patch,'page')?patch.page:(plan===prev?.plan?prev?.page??null:null);
-  const pin=Object.hasOwn(patch,'pin')?patch.pin:(plan===prev?.plan&&page===prev?.page?prev?.pin??null:null);
+  const inherit=blood().history_inherit(plan===prev?.plan,!Object.hasOwn(patch,'page')||patch.page===prev?.page);
+  const page=Object.hasOwn(patch,'page')?patch.page:(inherit?prev.page:null);
+  const pin=Object.hasOwn(patch,'pin')?patch.pin:(inherit===2?prev.pin:null);
   const event={id,kind:prev?.kind,title:prev?.title,status:'open',date:fieldDay(),due:prev?.due||'',reference:'',file:null,plan,page,pin,...patch,ticket,basis:hash};
   return checkRegister({...data,events:[...data.events,event]},event);
 }
 export function fieldRows(data,hash){
-  const map=new Map(),old=new Set(data.plans.map(p=>p.replaces).filter(Boolean));
-  for(const e of data.events)map.set(e.ticket,e);
-  const today=dayCode(fieldDay());
-  return [...map.values()].map(e=>{
-    const set=data.plans.find(p=>p.file.id===e.plan);
+  const plans=new Map(data.plans.map(p=>[p.file.id,p]));
+  const old=new Set(data.plans.map(p=>p.replaces).filter(Boolean));
+  const rows=data.events.flatMap(e=>{
+    const set=plans.get(e.plan);
+    return [e.ticket,e.basis===hash,old.has(e.plan),!!set&&set.basis!==hash,e.status==='closed',dayCode(e.due),e.status==='hold'];
+  });
+  const table=vector(rows,(p,n)=>outVector(1+2*data.events.length,(o,m)=>
+    requireValue(blood().history_rows(p,n,dayCode(fieldDay()),o,m),'Invalid field register.')));
+  return Array.from({length:table[0]},(_,i)=>{
+    const e=data.events[table[1+i*2]],flags=table[2+i*2],set=plans.get(e.plan);
     const sheet=set?.pages.find(s=>s.page===e.page);
-    const flags=blood().record_ticket(e.basis===hash,old.has(e.plan),!!set&&set.basis!==hash,e.status==='closed',dayCode(e.due),today);
     return {...e,stale:!!(flags&1),active:!!(flags&2),overdue:!!(flags&4),set,sheet};
-  }).sort((a,b)=>Number(b.status==='hold')-Number(a.status==='hold')||Number(b.overdue)-Number(a.overdue)||Number(b.active)-Number(a.active)||b.id-a.id);
+  });
 }
 // Only aggregate observations leave the register. A logged decision is a
 // reference for verification by its issuer, never a release by this system.

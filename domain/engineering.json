@@ -1,0 +1,231 @@
+{
+  "refs": {
+    "beams": ["AWC DA6 · simple beam, uniform and center loads", "https://awc.org/wp-content/uploads/2021/12/AWC-DA6-BeamFormulas-0710.pdf"],
+    "thermal": ["DOE · HVAC sizing", "https://bsesc.energy.gov/energy-basics/hvac-proper-sizing-hvac-systems"],
+    "power": ["Michigan State University · voltage drop", "https://www.maec.msu.edu/application/files/1017/1923/9646/Tech_Note_227_Voltage_Drop.pdf"],
+    "water": ["Virginia DCR · water pressure and head", "https://www.dcr.virginia.gov/soil-and-water/document/des-design-w-pressure-syst-wksht.pdf"],
+    "boundary": ["Indiana survey practice · professional review", "https://www.law.cornell.edu/regulations/indiana/865-IAC-1-12-7"],
+    "disturbance": ["IDEM · CSGP applicability and lot assumptions", "https://www.in.gov/idem/stormwater/construction-land-disturbance-permitting/applicability-of-the-csgp/"],
+    "drainage": ["FHWA HDS-2 §6.2 · Rational Method", "https://www.fhwa.dot.gov/engineering/hydraulics/pubs/hif24007.pdf#page=181"]
+  },
+  "schema": {
+    "beams": {
+      "prefix": "B",
+      "tab": "engineering",
+      "name": "Load paths",
+      "explain": "One simply supported solid rectangle per service case. Use actual section dimensions, downward loads, adjusted allowable stresses and effective stiffness on a consistent basis. Include self-weight in permanent line load. The optional upstream end reaction lands at midspan. Enter zero only for confirmed absent loads. Each end assumes the same centered support and footing. For transfers, treat the upstream footing comparison as a separate direct-support scenario. Review all actual bearing connections.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "member": {"label": "Framing ID · optional", "unit": "", "text": true},
+        "span": {"label": "Support span", "unit": "ft"},
+        "trib": {"label": "Tributary width", "unit": "ft"},
+        "b": {"label": "Actual width", "unit": "in"},
+        "h": {"label": "Actual depth", "unit": "in"},
+        "dead": {"label": "Permanent area load", "unit": "psf"},
+        "variable": {"label": "Variable area load", "unit": "psf"},
+        "line": {"label": "Other permanent line load", "unit": "lb/ft"},
+        "point": {"label": "Permanent center load", "unit": "lb"},
+        "livePoint": {"label": "Variable center load", "unit": "lb"},
+        "from": {"label": "Upstream beam ID · optional", "unit": "", "text": true},
+        "E": {"label": "Effective elasticity", "unit": "psi"},
+        "Fb": {"label": "Bending limit", "unit": "psi"},
+        "Fv": {"label": "Shear limit", "unit": "psi"},
+        "Fc": {"label": "End bearing limit", "unit": "psi"},
+        "seat": {"label": "Bearing length", "unit": "in"},
+        "totalRatio": {"label": "Total deflection divisor", "unit": "L/n"},
+        "variableRatio": {"label": "Variable deflection divisor", "unit": "L/n"},
+        "post": {"label": "Support capacity", "unit": "lb"},
+        "extra": {"label": "Other force at footing", "unit": "lb"},
+        "baseArea": {"label": "Each footing area", "unit": "ft²"},
+        "soil": {"label": "Gross soil limit", "unit": "psf"}
+      }
+    },
+    "thermal": {
+      "prefix": "H",
+      "tab": "engineering",
+      "name": "Heat loss",
+      "explain": "One winter zone. Use non-overlapping areas and effective U values in Btu/h·ft²·°F. Supply the losses from ventilation, floors and other paths separately. Compare to delivered heat at design conditions. Cooling, moisture, ducts and equipment selection need independent analysis.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "wall": {"label": "Opaque exterior walls", "unit": "ft²"},
+        "uw": {"label": "Wall U", "unit": "U"},
+        "glass": {"label": "Windows and doors", "unit": "ft²"},
+        "ug": {"label": "Opening U", "unit": "U"},
+        "roof": {"label": "Upper enclosure", "unit": "ft²"},
+        "ur": {"label": "Roof U", "unit": "U"},
+        "inside": {"label": "Indoor design", "unit": "°F"},
+        "outside": {"label": "Outdoor design", "unit": "°F"},
+        "other": {"label": "Other heating losses", "unit": "Btu/h"},
+        "capacity": {"label": "Delivered heating", "unit": "Btu/h"}
+      }
+    },
+    "power": {
+      "prefix": "E",
+      "tab": "engineering",
+      "name": "Electrical",
+      "explain": "One two-wire, single-phase resistive circuit. Use the design apparent load, including applicable adjustments, and the permissible design current. Resistance is for one conductor at operating temperature. This screen excludes reactance, motors, feeder diversity, protection and fault current.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "va": {"label": "Design demand", "unit": "VA"},
+        "volts": {"label": "Supply", "unit": "V"},
+        "amps": {"label": "Design current limit", "unit": "A"},
+        "distance": {"label": "One-way distance", "unit": "ft"},
+        "resistance": {"label": "Resistance per 1,000 ft", "unit": "Ω"},
+        "drop": {"label": "Drop budget", "unit": "%"}
+      }
+    },
+    "water": {
+      "prefix": "W",
+      "tab": "engineering",
+      "name": "Water supply",
+      "explain": "One supply path at the stated simultaneous flow. Use measured or calculated flowing inlet pressure. Supply total pipe, fitting, equipment and velocity-head losses at that flow. Elevation rise is positive. This does not size distribution, venting or backflow protection.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "inlet": {"label": "Flowing inlet", "unit": "psi"},
+        "rise": {"label": "Rise to fixture", "unit": "ft"},
+        "loss": {"label": "Path losses", "unit": "psi"},
+        "required": {"label": "Required fixture pressure", "unit": "psi"},
+        "flow": {"label": "Design flow", "unit": "US gpm"},
+        "diameter": {"label": "Clear inside diameter", "unit": "in"},
+        "velocity": {"label": "Velocity limit", "unit": "ft/s"}
+      }
+    },
+    "boundary": {
+      "prefix": "P",
+      "tab": "civil",
+      "name": "Survey control",
+      "explain": "One horizontal grid in international feet. X increases east and Y south from the lot bounding corner. Enter its surveyed easting and northing only for aligned axes with verified scale. The uniform offset tests all edges from modeled walls and porch, excluding eaves. Confirm legal frontage, variances and all edge-specific requirements separately.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "grid": {"label": "Projected grid and units", "unit": "", "text": true},
+        "datum": {"label": "Vertical datum and benchmark", "unit": "", "text": true},
+        "east": {"label": "Origin easting", "unit": "ft"},
+        "north": {"label": "Origin northing", "unit": "ft"},
+        "limit": {"label": "Uniform clearance goal", "unit": "ft"},
+        "margin": {"label": "Distance uncertainty ±", "unit": "ft"}
+      }
+    },
+    "easements": {
+      "prefix": "X",
+      "tab": "civil",
+      "name": "Easements",
+      "explain": "Each corridor is a straight centerline segment with a round buffer at both ends. Enter its half-width plus any required offset. Use adjacent segments to approximate a surveyed alignment. This tests the building footprint only. Review curved or nonuniform boundaries separately.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "ax": {"label": "Start east", "unit": "ft"},
+        "ay": {"label": "Start south", "unit": "ft"},
+        "bx": {"label": "End east", "unit": "ft"},
+        "by": {"label": "End south", "unit": "ft"},
+        "radius": {"label": "Exclusion radius", "unit": "ft"},
+        "margin": {"label": "Distance uncertainty ±", "unit": "ft"}
+      }
+    },
+    "grades": {
+      "prefix": "G",
+      "tab": "civil",
+      "name": "Earthwork",
+      "explain": "Use non-overlapping survey triangles in local feet, with all elevations on the same datum. Existing and finished planes vary linearly. Cut and fill volumes split at the zero-change line. Volumes are in place and exclude stripping, shrinkage, compaction, rock and unsuitable soil.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "xA": {"label": "A · east", "unit": "ft"},
+        "yA": {"label": "A · south", "unit": "ft"},
+        "zA": {"label": "A · existing elevation", "unit": "ft"},
+        "fA": {"label": "A · finished elevation", "unit": "ft"},
+        "xB": {"label": "B · east", "unit": "ft"},
+        "yB": {"label": "B · south", "unit": "ft"},
+        "zB": {"label": "B · existing elevation", "unit": "ft"},
+        "fB": {"label": "B · finished elevation", "unit": "ft"},
+        "xC": {"label": "C · east", "unit": "ft"},
+        "yC": {"label": "C · south", "unit": "ft"},
+        "zC": {"label": "C · existing elevation", "unit": "ft"},
+        "fC": {"label": "C · finished elevation", "unit": "ft"}
+      }
+    },
+    "utilities": {
+      "prefix": "U",
+      "tab": "civil",
+      "name": "Gravity utilities",
+      "explain": "One straight run with a constant outside diameter and wall thickness. Check downstream fall and cover above the outside crown, assuming linear grades between surveyed endpoints. Review intermediate grade breaks, crossings, rights, capacity and connections separately.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "ax": {"label": "Upstream east", "unit": "ft"},
+        "ay": {"label": "Upstream south", "unit": "ft"},
+        "bx": {"label": "Downstream east", "unit": "ft"},
+        "by": {"label": "Downstream south", "unit": "ft"},
+        "start": {"label": "Upstream invert", "unit": "ft"},
+        "end": {"label": "Downstream invert", "unit": "ft"},
+        "groundStart": {"label": "Upstream surface", "unit": "ft"},
+        "groundEnd": {"label": "Downstream surface", "unit": "ft"},
+        "diameter": {"label": "Inside diameter", "unit": "in"},
+        "wall": {"label": "Top wall thickness", "unit": "in"},
+        "slope": {"label": "Minimum downward slope", "unit": "%"},
+        "cover": {"label": "Minimum crown cover", "unit": "ft"}
+      }
+    },
+    "drainage": {
+      "prefix": "Q",
+      "tab": "civil",
+      "name": "Stormwater",
+      "explain": "One small catchment per storm. Enter the adopted storm duration, intensity for the governing concentration time, and composite runoff coefficients. FHWA customary units use the approximate peak Q = C × i × A. This does not route storage or size a pond. Use a different analysis where the method is unsuitable.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "acres": {"label": "Contributing area", "unit": "ac"},
+        "duration": {"label": "Storm duration", "unit": "min"},
+        "tc": {"label": "Concentration time", "unit": "min"},
+        "intensity": {"label": "Rain intensity", "unit": "in/h"},
+        "before": {"label": "Existing C", "unit": "0–1"},
+        "after": {"label": "Proposed C", "unit": "0–1"},
+        "capacity": {"label": "Peak flow target", "unit": "ft³/s"}
+      }
+    },
+    "disturbance": {
+      "prefix": "D",
+      "tab": "civil",
+      "name": "Development",
+      "explain": "Aggregate the full common plan across all phases. Add one row per group of same-sized single-family lots, roads, shared utilities, drainage and other disturbed land. Do not double-count overlapping areas. IDEM assumes the smaller of 0.5 acre or actual lot area per single-family lot in a multi-lot project. Confirm larger common plan coverage even for small lots.",
+      "fields": {
+        "name": {"label": "Label", "unit": "", "text": true},
+        "source": {"label": "Source, edition or calculation ID", "unit": "", "text": true},
+        "kind": {
+          "label": "Basis",
+          "unit": "",
+          "text": true,
+          "options": ["Single-family lots in development", "Other disturbed area"]
+        },
+        "count": {"label": "Count", "unit": "whole"},
+        "area": {"label": "Area per item", "unit": "ac"}
+      }
+    }
+  },
+  "comparisons": {
+    "BEND": ["Bending stress", "psi"],
+    "SHEAR": ["Shear stress", "psi"],
+    "BEARING": ["Bearing at both ends", "psi"],
+    "TOTAL": ["Total deflection", "in"],
+    "VARIABLE": ["Variable deflection", "in"],
+    "POST": ["Vertical support reaction", "lb"],
+    "SOIL": ["Individual concentric footing", "psf"],
+    "HEAT": ["Zone heating load", "Btu/h"],
+    "CURRENT": ["Circuit demand", "A"],
+    "DROP": ["Resistive drop", "%"],
+    "HEAD": ["Flowing fixture pressure", "psi", true],
+    "SPEED": ["Water speed", "ft/s"],
+    "SLOPE": ["Downstream grade", "%", true],
+    "COVER": ["Crown cover", "ft", true],
+    "PEAK": ["Unrouted peak", "ft³/s"]
+  },
+  "reviews": {
+    "beams": ["Structural review", "Confirm load cases, wind, snow, lateral resistance, uplift, bracing, connections, eccentricity, soil, settlement, footing design and transfer geometry. Service comparisons omit creep, shear deformation and combinations not supplied."],
+    "thermal": ["Systems coordination", "Coordinate complete heating and cooling calculations, equipment, ducts, electrical service, protection, distribution and drainage with the responsible trades."],
+    "boundary": ["Civil and survey review", "Obtain signed survey and civil plans. Verify legal control, easements, grade, runoff routing, infrastructure capacities and stormwater approvals."]
+  }
+}

@@ -1,0 +1,312 @@
+namespace fieldwork
+
+// BF-DRAW. Parallel projection uses the same local inch model and template
+// opening centers as the plan. Rotate the view, never the room coordinates.
+@derive(Copy)
+priv struct DrawingCamera {
+    cx:f64, cy:f64, height:f64, sx:f64, sy:f64, scale:f64
+}
+@derive(Copy)
+priv struct DrawingSolid {
+    x:f64, y:f64, z:f64, right:f64, bottom:f64, top:f64,
+    part:f64, material:f64
+}
+
+priv fn axon_add(mut items:Vec<DrawingSolid>,part:f64,material:f64,
+                 x:f64,y:f64,z:f64,dx:f64,dy:f64,dz:f64) {
+    items.push(DrawingSolid{x,y,z,right:x+dx,bottom:y+dy,top:z+dz,part,material})
+}
+
+priv fn axon_project(c:DrawingCamera,x:f64,y:f64,z:f64,mut out:[f64],at:u64) {
+    out[at]=c.cx+c.scale*0.866*(c.sy*(x-c.cx)-c.sx*(y-c.cy))
+    out[at+1]=c.cy+c.scale*(0.46*(c.sx*(x-c.cx)+c.sy*(y-c.cy))-z+c.height*0.46)
+}
+
+priv fn axon_face(c:DrawingCamera,x:f64,y:f64,X:f64,Y:f64,z:f64,mut out:[f64],at:u64) {
+    axon_project(c,x,y,z,mut out,at)
+    axon_project(c,X,y,z,mut out,at+2)
+    axon_project(c,X,Y,z,mut out,at+4)
+    axon_project(c,x,Y,z,mut out,at+6)
+}
+
+priv fn axon_side(c:DrawingCamera,x:f64,y:f64,X:f64,Y:f64,z:f64,Z:f64,mut out:[f64],at:u64) {
+    axon_project(c,x,y,z,mut out,at)
+    axon_project(c,X,Y,z,mut out,at+2)
+    axon_project(c,X,Y,Z,mut out,at+4)
+    axon_project(c,x,y,Z,mut out,at+6)
+}
+
+priv fn axon_emit(c:DrawingCamera,s:DrawingSolid,mut out:[f64],at:u64) {
+    let u=if c.sx>0.0 {s.right} else {s.x}
+    let v=if c.sy>0.0 {s.bottom} else {s.y}
+    out[at]=s.part
+    out[at+1]=s.material
+    axon_side(c,u,s.y,u,s.bottom,s.z,s.top,mut out,at+2)
+    axon_side(c,s.x,v,s.right,v,s.z,s.top,mut out,at+10)
+    axon_face(c,s.x,s.y,s.right,s.bottom,s.top,mut out,at+18)
+}
+
+priv fn axon_extents(c:DrawingCamera,s:DrawingSolid) -> DrawingSolid {
+    let a=s.x*c.sx
+    let b=s.right*c.sx
+    let k=s.y*c.sy
+    let l=s.bottom*c.sy
+    DrawingSolid{x:std.num.min(a,b),right:std.num.max(a,b),y:std.num.min(k,l),bottom:std.num.max(k,l),
+        z:s.z,top:s.top,part:s.part,material:s.material}
+}
+
+// Only overlapping silhouettes constrain painter order. The projected
+// box has three edge directions, hence three separating axes.
+priv fn axon_separate(u:DrawingSolid,v:DrawingSolid) -> bool {
+    u.right-u.y<=v.x-v.bottom+0.000001 ||
+    0.92*u.right-u.z<=0.92*v.x-v.top+0.000001 ||
+    0.92*u.bottom-u.z<=0.92*v.y-v.top+0.000001
+}
+
+priv fn axon_paint(c:DrawingCamera,items:[DrawingSolid],mut out:[f64],at:u64) {
+    let bounds=Vec.new<DrawingSolid>()
+    let seen=Vec.new<bool>()
+    let stack=Vec.new<u64>()
+    let cursor=Vec.new<u64>()
+    for s in items {
+        bounds.push(axon_extents(c,s))
+        seen.push(false)
+        stack.push(0)
+        cursor.push(0)
+    }
+    let n=at
+    for root in 0..items.len() {
+        if seen[root] {continue}
+        let depth:u64=1
+        stack[0]=root
+        seen[root]=true
+        while depth>0 {
+            let i=stack[depth-1]
+            let u=bounds[i]
+            let j=cursor[i]
+            if j==items.len() {
+                axon_emit(c,items[i],mut out,n)
+                n+=26
+                depth-=1
+            } else {
+                cursor[i]=j+1
+                if seen[j] {continue}
+                let v=bounds[j]
+                if (v.right<=u.x || v.bottom<=u.y || v.top<=u.z) && !axon_separate(u,v) && !axon_separate(v,u) {
+                    stack[depth]=j
+                    depth+=1
+                    seen[j]=true
+                }
+            }
+        }
+    }
+}
+
+// 0 paper, 1 timber, 2 concrete, 3 sill, 4 glass, 5 ink, 6 partition.
+// Parts 0..7 follow template rooms, 8 porch, 9 stair, -1 no hit region.
+priv fn axon_furnish(mut items:Vec<DrawingSolid>,g:[f64],s:f64,t:f64) {
+    let a=g[41]-2.0
+    let b=g[49]-2.0
+    let m=g[44]-2.0
+    axon_add(mut items,0.0,0.0,s-90.0,a/2.0-53.0,0.0,87.0,80.0,22.0)
+    for k in [-49.0f64,-11.0] {
+        axon_add(mut items,0.0,0.0,s-27.0,a/2.0+k,22.0,21.0,34.0,4.0)
+    }
+    axon_add(mut items,1.0,1.0,6.0,b-24.0,0.0,m-54.0,22.0,34.0)
+    for u in [m+2.0,s-20.0] {
+        axon_add(mut items,2.0,1.0,u,a+2.0,0.0,18.0,b-a-4.0,42.0)
+    }
+    axon_add(mut items,3.0,1.0,24.0,b+11.0,0.0,77.0,26.0,30.0)
+    axon_add(mut items,4.0,1.0,s+2.0,t,0.0,g[54]-5.0,25.0,35.0)
+    axon_add(mut items,4.0,1.0,s+2.0,t+25.0,0.0,25.0,101.0,35.0)
+    axon_add(mut items,4.0,1.0,s+66.0,72.0,0.0,g[54]-101.0,42.0,36.0)
+    let dining=g[56]+g[58]/2.0
+    axon_add(mut items,5.0,1.0,dining-49.0,61.0,28.0,98.0,42.0,3.0)
+    for i in [-1.0f64,1.0] {
+        for offset in [-30.0f64,0.0,30.0] {
+            axon_add(mut items,5.0,0.0,dining+offset-9.0,73.0+i*32.0,0.0,18.0,18.0,18.0)
+        }
+        for j in [-1.0f64,1.0] {
+            axon_add(mut items,5.0,1.0,dining+i*43.0-2.0,80.0+j*17.0,0.0,4.0,4.0,28.0)
+        }
+    }
+    let great=g[64]+g[66]/2.0
+    let y=g[65]
+    axon_add(mut items,7.0,0.0,great-71.0,y+40.0,0.0,34.0,94.0,24.0)
+    for j in [18.0f64,122.0] {
+        axon_add(mut items,7.0,0.0,great-24.0,y+j,0.0,66.0,34.0,24.0)
+    }
+    axon_add(mut items,7.0,1.0,great-13.0,y+60.0,0.0,34.0,54.0,17.0)
+}
+
+priv fn axon_partition(mut items:Vec<DrawingSolid>,x:f64,y:f64,w:f64,d:f64) {
+    axon_add(mut items,-1.0,6.0,x,y,0.0,w,d,43.0)
+}
+
+priv fn axon_inside(mut items:Vec<DrawingSolid>,g:[f64],s:f64,d:f64,t:f64,hall:f64,c:f64,risers:u64,rise:f64,tread:f64) {
+    let a=g[41]-2.0
+    let b=g[49]-2.0
+    let m=g[44]-2.0
+    axon_partition(mut items,s-2.0,t,4.0,a-46.0-t)
+    axon_partition(mut items,s-2.0,a-10.0,4.0,b+53.0-a)
+    axon_partition(mut items,s-2.0,b+79.0,4.0,d-t-b-79.0)
+    axon_partition(mut items,t,a-2.0,m-t-46.0,4.0)
+    axon_partition(mut items,m-14.0,a-2.0,28.0,4.0)
+    axon_partition(mut items,m+46.0,a-2.0,s-m-46.0,4.0)
+    axon_partition(mut items,m-2.0,a+2.0,4.0,b-a-4.0)
+    axon_partition(mut items,t,b-2.0,s-t,4.0)
+    let left=c+hall/2.0
+    for j in 1..risers {
+        let y=d-60.0-j.to_f64()*tread
+        let z=rise*j.to_f64()/risers.to_f64()
+        axon_add(mut items,9.0,1.0,left,y,0.0,42.0,tread,z)
+        for x in [left-4.0,left+42.0] {
+            axon_add(mut items,9.0,0.0,x,y,0.0,4.0,tread,z+6.0)
+        }
+    }
+}
+
+// Sort by center for the cutaway and by near jamb for the floor plan.
+// The entry shares this ordering with south-facing windows.
+@derive(Copy)
+priv struct DrawingPane { at:f64, size:f64, entry:bool }
+priv fn draw_panes(pairs:[f64],entry:bool,center:f64,plan:bool) -> Vec<DrawingPane> {
+    let list=Vec.new<DrawingPane>()
+    for i in 0..(pairs.len()/2+(if entry {1u64} else {0u64})) {
+        let door=i*2==pairs.len()
+        let mid=if door {center} else {pairs[i*2]}
+        let size=if door {42.0} else {pairs[i*2+1]}
+        let at=if plan {mid-size/2.0} else {mid}
+        let pane=DrawingPane{at,size,entry:door}
+        list.push(pane)
+        let j=i
+        while j>0 && list[j-1].at>at {
+            list[j]=list[j-1]
+            j-=1
+        }
+        list[j]=pane
+    }
+    list
+}
+
+@derive(Copy)
+priv struct DrawingFacade { axis:f64, cross:bool, t:f64 }
+
+priv fn axon_piece(mut items:Vec<DrawingSolid>,f:DrawingFacade,u:f64,v:f64,z:f64,h:f64,material:f64) {
+    if f.cross {axon_add(mut items,-1.0,material,u,f.axis,z,v-u,f.t,h)}
+    else {axon_add(mut items,-1.0,material,f.axis,u,z,f.t,v-u,h)}
+}
+
+priv fn axon_wall(mut items:Vec<DrawingSolid>,pairs:[f64],axis:f64,cross:bool,length:f64,back:bool,t:f64,height:f64,south:bool) {
+    let f=DrawingFacade{axis,cross,t}
+    let panes=draw_panes(pairs,south,length/2.0,false)
+    let start=if cross {0.0} else {t}
+    let end=if cross {length} else {length-t}
+    let h=if back {height} else {20.0}
+    for pane in panes {
+        let size=pane.size
+        let lo=pane.at-size/2.0
+        let hi=pane.at+size/2.0
+        axon_piece(mut items,f,start,lo,0.0,h,0.0)
+        if !pane.entry {axon_piece(mut items,f,lo,hi,0.0,if back {21.0} else {17.0},3.0)}
+        if back {
+            if pane.entry {
+                axon_piece(mut items,f,lo,hi,0.0,84.0,5.0)
+            } else {
+                let n=std.f64.ceil(size/36.0)
+                for j in 0..n.to_u64() {
+                    let k=lo+j.to_f64()*size/n
+                    axon_piece(mut items,f,k,k+size/n,21.0,68.0,4.0)
+                    for z in [21.0f64,55.0,87.0] {
+                        axon_piece(mut items,f,k,k+size/n,z,2.0,5.0)
+                    }
+                }
+            }
+            let top=if pane.entry {84.0} else {89.0}
+            axon_piece(mut items,f,lo,hi,top,height-top,0.0)
+        }
+        start=hi
+    }
+    axon_piece(mut items,f,start,end,0.0,h,0.0)
+}
+
+// The first two solids (slab and deck) underlay the projected floor.
+// Then come deck strokes, eight floor faces with plank strokes, and
+// the remaining solids in painter order. Each solid occupies 26 words.
+@export("draw_axon")
+pub fn draw_axon(p:[f64],rotation:i32,mut out:[f64]) -> i32 {
+    if p.len()!=10 || rotation<0 || rotation>3 || out.len()<53 {return -1}
+    if !draw_inputs(p) {return -1}
+    let porch=p[9]
+    let g:[f64;390]=[0.0;390]
+    if !geom_template(p[..9],mut g) {return -1}
+    let w=p[0]
+    let d=p[1]
+    let s=p[2]
+    let t=p[3]
+    let h=p[8]
+    let sx=if rotation==0 || rotation==3 {1.0} else {-1.0}
+    let sy=if rotation<2 {1.0} else {-1.0}
+    let scale=std.num.min((w+28.0)/(0.866*(w+d)),(d+56.0)/(0.46*(w+d)+h+15.0))
+    let c=w/2.0
+    let camera=DrawingCamera{cx:c,cy:d/2.0,height:h,sx,sy,scale}
+    let base=Vec.new<DrawingSolid>()
+    axon_add(mut base,-1.0,2.0,0.0,0.0,-12.0,w,d,12.0)
+    axon_add(mut base,8.0,1.0,c-144.0,d,-10.0,288.0,porch,10.0)
+    axon_emit(camera,base[0],mut out,0)
+    axon_emit(camera,base[1],mut out,26)
+    let at:u64=53
+    let offset=7.0
+    while offset<porch {
+        if at+4>out.len() {return -1}
+        axon_project(camera,c-144.0,d+offset,0.0,mut out,at)
+        axon_project(camera,c+144.0,d+offset,0.0,mut out,at+2)
+        offset+=7.0
+        at+=4
+    }
+    out[52]=at.to_f64()
+    for i in 0..8u64 {
+        let r=ge_read(g,36+4*i)
+        if at+9>out.len() {return -1}
+        let next=at
+        axon_face(camera,r.x,r.y,r.x+r.w,r.y+r.d,0.0,mut out,at+1)
+        at+=9
+        let j=12.0
+        while j<r.d {
+            if at+4>out.len() {return -1}
+            axon_project(camera,r.x,r.y+j,0.0,mut out,at)
+            axon_project(camera,r.x+r.w,r.y+j,0.0,mut out,at+2)
+            at+=4
+            j+=12.0
+        }
+        out[next]=at.to_f64()
+    }
+    let items=Vec.new<DrawingSolid>()
+    for x in [-137.0f64,-51.0,51.0,137.0] {
+        axon_add(mut items,8.0,1.0,c+x-4.0,d+porch-12.0,0.0,8.0,8.0,92.0)
+    }
+    axon_add(mut items,8.0,1.0,c-144.0,d+porch-12.0,92.0,288.0,8.0,7.0)
+    axon_furnish(mut items,g,s,t)
+    axon_wall(mut items,g[16..22],0.0,true,w,sy>0.0,t,h,false)
+    axon_wall(mut items,g[22..26],d-t,true,w,sy<0.0,t,h,true)
+    axon_wall(mut items,g[26..32],0.0,false,d,sx>0.0,t,h,false)
+    axon_wall(mut items,g[32..36],w-t,false,d,sx<0.0,t,h,false)
+    axon_inside(mut items,g,s,d,t,p[4],c,p[5].to_u64(),p[7],p[6])
+    let n=at+items.len()*26
+    if n>out.len() {return -1}
+    axon_paint(camera,items,mut out,at)
+    n.to_i32()
+}
+
+test "BF-DRAW projection keeps a reflected solid and depth order bounded" {
+    let c=DrawingCamera{cx:10.0,cy:5.0,height:100.0,sx:1.0,sy:1.0,scale:1.0}
+    let xy:[f64;2]=[0.0;2]
+    axon_project(c,10.0,5.0,46.0,mut xy,0)
+    assert xy[0]==10.0 && xy[1]==5.0
+    let plan:[f64;10]=[720.0,480.0,240.0,6.0,48.0,16.0,10.0,120.0,96.0,72.0]
+    let output:[f64;54]=[0.0;54]
+    assert draw_axon(plan,0,mut output)== -1
+    assert draw_axon(plan,4,mut output)== -1
+    let panes=draw_panes([400.0,48.0,100.0,48.0],true,200.0,false)
+    assert panes[0].at==100.0 && panes[1].entry && panes[2].at==400.0
+}

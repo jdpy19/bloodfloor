@@ -2,6 +2,7 @@ import {env} from 'cloudflare:workers';
 import {append,history,json,latest,list,owner,readJson,unavailable,validId,writeOK} from '../../db';
 import {validate} from '../../../domain/project.js';
 import {coord,canonical} from '../../../domain/contract.js';
+import {blood,text} from '../../../domain/blood.js';
 import {fieldFiles} from '../../../domain/field.js';
 import {load} from '../../../domain/verify.js';
 import wasm from '../../../engine/fieldwork.wasm?module';
@@ -60,10 +61,8 @@ export async function POST(req:Request) {
       const previous=await latest(user,id);
       if(!previous||previous.rev!==base)return json({error:'Save conflict. Open the latest revision.'},409);
       const old=coord(previous.data).field;
-      for(const key of ['events','plans'] as const){
-        if(JSON.stringify(canonical(old[key]))!==JSON.stringify(canonical(next[key].slice(0,old[key].length))))
-          return json({error:'Preserve previously saved records. Append a new entry or superseding edition.'},422);
-      }
+      if(!text(JSON.stringify(canonical([old,next])),blood().revision_history))
+        return json({error:'Preserve previously saved records. Append a new entry or superseding edition.'},422);
     }
     const review=engine(data);
     if(!review.lot.valid)return json({error:'Resolve crossing or repeated parcel edges before saving.'},422);

@@ -11,11 +11,12 @@ Bloodfloor separates the **software baseline** from the **project basis**. The s
 | Review the [Blood migration](docs/BLOOD.md) | `npm run standards -- BF-BLOOD` |
 | Find decisions informed by a source | `npm run standards -- ISO-19650-4` |
 | Read the entire software map as JSON | `npm run --silent standards -- --json` |
+| Trace finding, document and review rules to Blood | `npm run standards -- engine/standards.blood` |
 | Inspect a specific design | `node cli.mjs standards review house.json` |
 | Find the origin of a drawing or review issue | Open **Standards** or **Review standards & evidence** in the studio, then search a source, check ID or phase. |
 | Send an agent the governing inputs | Export **Agent input**. Review its contents before sharing. Compare the proposed changes and the updated findings before saving. |
 
-The [software register](assurance/decisions.mjs) records the concern, choice, unresolved risk, standards and control identifiers, implementation files and verification paths. The [product register](domain/standards.js) records the publisher, edition, scope, evidence and limitations. See [the practitioner guide](docs/PRODUCT-STANDARDS.md).
+The [software register](assurance/decisions.mjs) records the concern, choice, unresolved risk, standards and control identifiers, implementation files and verification paths. The [product register](domain/standards.json) records the publisher, edition, scope, evidence, limitations, implementation paths and tests for each reference. The [Blood rules](engine/standards.blood) select references, check links to current documents and group unresolved findings by milestone. The [host adapter](domain/standards.js) joins the returned IDs to the register for browsers, offline kits and agents. See [the practitioner guide](docs/PRODUCT-STANDARDS.md).
 
 ## Baseline and interpretation
 

@@ -1,0 +1,356 @@
+namespace fieldwork
+
+// BF-ENGINE / worksheet v1. Interchange limits protect the solver and
+// editor. They are neither design recommendations nor regulatory limits.
+@export("eng_count_limit")
+pub fn eng_count_limit(kind:i32) -> i32 {
+    let limits:[i32;10] = [30,40,60,40,60,120,60,30,100,1]
+    if kind < 0 || kind >= 10 { return 0 }
+    limits[kind.to_u64()]
+}
+
+// Field order follows the numeric wire layout in domain/engineering.js.
+// -1 and unknown indices fail closed. Missing cells travel as NaN.
+@export("eng_limit")
+pub fn eng_limit(kind:i32, field:i32, upper:bool) -> f64 {
+    let positive = 0.00001f64
+    let local = (-50000.0f64,50000.0f64)
+    let section = (positive,500.0f64)
+    let invalid = (std.f64.NAN,std.f64.NAN)
+    let bounds:(f64,f64) = match kind {
+        0 => match field {
+            0 | 1 => (positive,200.0),
+            2 | 3 | 13 => section,
+            4 | 5 | 6 | 7 | 8 => (0.0,1000000.0),
+            9 | 16 => (positive,100000000.0),
+            10 | 11 | 12 | 19 => (positive,1000000.0),
+            14 | 15 | 18 => (positive,10000.0),
+            17 => (0.0,100000000.0),
+            _ => invalid
+        },
+        1 => match field {
+            0 | 2 | 4 => (0.0,1000000.0),
+            1 | 3 | 5 => (0.0,10.0),
+            6 => (0.0,150.0),
+            7 => (-150.0,150.0),
+            8 => (0.0,100000000.0),
+            9 => (positive,100000000.0),
+            _ => invalid
+        },
+        2 => match field {
+            0 => (positive,10000000.0),
+            1 => (positive,1000.0),
+            2 => (positive,30000.0),
+            3 => section,
+            4 => (positive,5000.0),
+            5 => (0.0,100.0),
+            _ => invalid
+        },
+        3 => match field {
+            0 | 5 => (positive,2000.0),
+            1 => local,
+            2 => (0.0,2000.0),
+            3 => (positive,100000.0),
+            4 => section,
+            6 => (positive,200.0),
+            _ => invalid
+        },
+        4 => match field {
+            0 | 1 | 2 | 3 => local,
+            4 => (0.0,5000.0),
+            5 => (0.0,1000.0),
+            _ => invalid
+        },
+        5 if field >= 0 && field < 12 => local,
+        6 => match field {
+            0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => local,
+            8 | 9 | 11 => section,
+            10 => (0.0,100.0),
+            _ => invalid
+        },
+        7 => match field {
+            0 | 1 => (positive,200.0),
+            2 | 3 => (positive,100000.0),
+            4 | 5 => (0.0,1.0),
+            6 => (positive,1000000.0),
+            _ => invalid
+        },
+        8 => match field {
+            0 => (0.0,1.0),
+            1 => (1.0,10000.0),
+            2 => (positive,100000.0),
+            _ => invalid
+        },
+        9 => match field {
+            0 | 1 => (-100000000.0,100000000.0),
+            2 => (0.0,5000.0),
+            3 => (0.0,1000.0),
+            _ => invalid
+        },
+        _ => invalid
+    }
+    if upper { bounds.1 } else { bounds.0 }
+}
+
+// Development basis (an enum) and item count require integer inputs.
+// All editor and report validation reads the same field limits.
+@export("eng_accept")
+pub fn eng_accept(kind:i32, field:i32, value:f64) -> bool {
+    let whole = kind == 8 && (field == 0 || field == 1)
+    eng_number(value,eng_limit(kind,field,false),eng_limit(kind,field,true),whole)
+}
+
+// A caller must reserve the precise result length, including the survey
+// coordinates. Check dimensions before any multiplication or slice access.
+@export("eng_capacity")
+pub fn eng_capacity(cells:[f64], site:[f64], points:[f64], parts:[f64]) -> i32 {
+    if cells.len() < 9 || site.len() != 16 { return -100 }
+    if points.len() > 1000 || points.len()%2 != 0 { return -100 }
+    if parts.len() > 2000 || parts.len()%4 != 0 { return -101 }
+    let rows = 15u64
+    for i in 0u64..9u64 {
+        if !eng_numeric(cells[i],0.0,eng_count_limit(i.to_i32()).to_f64(),true) { return -100 }
+        rows += cells[i].to_u64()
+    }
+    let ring = if points.len() == 0 { 8u64 } else { points.len() }
+    let corners = if site[7] == 1.0 { 16u64 } else { 2*parts.len() }
+    (rows*256+ring*2+corners).to_i32()
+}
+
+// Each result carries its worksheet kind, original row index (-1 for a
+// group), and calculation kind. This keeps IDs stable through reordering.
+priv fn eng_stamp(kind:i32, index:i32, calc:i32, mut out:[f64]) {
+    out[34] = kind.to_f64()
+    out[35] = index.to_f64()
+    out[36] = calc.to_f64()
+    out[38] = 256.0
+}
+
+priv fn eng_group(kind:i32, calc:i32, values:[f64], mut out:[f64]) {
+    let status = eng_solve(calc,values,[],true,mut out)
+    assert status == 0
+    eng_stamp(kind,-1,calc,mut out)
+}
+
+// Beam input is 20 service cells, three framing presence flags, and the
+// five model fields (section, length, type, count). Keep transferred total
+// and variable loads separate. Missing upstream reactions stay missing.
+priv fn eng_transfer(cells:[f64], link:f64, total:[f64], variable:[f64], documented:bool, mut out:[f64]) {
+    let beam = [0.0f64;29]
+    for i in 0u64..20u64 { beam[i] = cells[i] }
+    if link >= 0.0 {
+        beam[20] = 1.0
+        beam[21] = total[link.to_u64()]
+        beam[22] = variable[link.to_u64()]
+    }
+    beam[23] = if cells[20] != 1.0 { 0.0 } else if cells[21] != 1.0 { 1.0 }
+        else if cells[22] != 1.0 { 2.0 } else { 3.0 }
+    for i in 0u64..5u64 { beam[24+i] = cells[23+i] }
+    let status = eng_solve(0,beam,[],documented,mut out)
+    assert status == 0
+}
+
+// Geometry candidates exclude incomplete and degenerate triangles.
+// Quantities retain every row so an incomplete mesh suppresses totals.
+// Translate compressed overlap indices back into worksheet row numbers.
+priv fn eng_collect_grade(index:u64, prior:u64, mut vertices:[f64], mut sources:[f64], mut volumes:[f64], mut result:[f64]) -> u64 {
+    volumes[4*index] = result[1]
+    volumes[4*index+1] = result[14]
+    volumes[4*index+2] = result[15]
+    volumes[4*index+3] = result[13]
+    if result[31] != 1.0 { return prior }
+    if result[32].is_finite() { result[32] = sources[result[32].to_u64()] }
+    sources[prior] = index.to_f64()
+    for i in 0u64..3u64 {
+        vertices[prior*6+i*2] = result[4+i*3]
+        vertices[prior*6+i*2+1] = result[5+i*3]
+    }
+    prior+1
+}
+
+// BF-ENGINE. Single bounded traversal, retaining v1 report order. The
+// first nine cells are row counts in worksheet order. Rows start with name
+// and source flags followed by their raw IEEE 754 cells. The survey
+// arrives as the 14 eng_survey inputs followed by its name and source flags.
+// Results contain 9 scope findings, all rows (including the survey), two
+// totals and three reviews. Survey geometry follows its 256-cell result.
+// Return eng_order errors intact. -100 denotes a malformed batch or
+// survey, -101 a faulty footprint, -102 an out-of-range worksheet cell.
+@export("eng_batch")
+pub fn eng_batch(cells:[f64], refs:[f64], site:[f64], points:[f64], parts:[f64], mut out:[f64]) -> i32 {
+    let capacity = eng_capacity(cells,site,points,parts)
+    if capacity < 0 { return capacity }
+    if out.len() != capacity.to_u64() || refs.len() != cells[0].to_u64() { return -100 }
+    let strides:[u64;9] = [30,12,8,9,8,14,14,9,5]
+    let size = 9u64
+    for i in 0u64..9u64 { size += cells[i].to_u64()*strides[i] }
+    if cells.len() != size { return -100 }
+    let order = [0.0f64;30]
+    let sorted = eng_order(refs,mut order[..refs.len()])
+    if sorted != 0 { return sorted }
+    let control:[u64;4] = [8,9,12,13]
+    for i in 0..control.len() {
+        let value = site[control[i]]
+        if !value.is_nan() && !eng_accept(9,i.to_i32(),value) { return -102 }
+    }
+    let total = [std.f64.NAN;30]
+    let variable = [std.f64.NAN;30]
+    let rects = [0.0f64;4000]
+    let corners = 0u64
+    let vertices = [0.0f64;720]
+    let sources = [0.0f64;120]
+    let volumes = [0.0f64;480]
+    let triangles = 0u64
+    let contributions = [0.0f64;100]
+    let pos = 0u64
+    for i in 0u64..9u64 {
+        eng_group(i.to_i32(),11,cells[i..i+1],mut out[pos..pos+256])
+        pos += 256
+    }
+    let start = 9u64
+    for group in 0u64..9u64 {
+        if group == 4 {
+            let survey = eng_survey(site[..14],points,parts,site[14] == 1.0 && site[15] == 1.0,mut out[pos..])
+            if survey == -2 { return -101 }
+            if survey != 0 { return -100 }
+            let first = out[pos+27].to_u64()
+            corners = out[pos+28].to_u64()-first
+            let extra = (first-256)*2+corners
+            for i in 0..corners { rects[i] = out[pos+first+i] }
+            eng_stamp(9,0,13,mut out[pos..pos+256])
+            out[pos+38] = (256+extra).to_f64()
+            pos += 256+extra
+        }
+        let kind = group.to_i32()
+        let stride = strides[group]
+        let count = cells[group].to_u64()
+        for j in 0..count {
+            let index = if group == 0 { order[j].to_u64() } else { j }
+            let at = start+index*stride
+            let documented = cells[at] == 1.0 && cells[at+1] == 1.0
+            let row = cells[at+2..at+stride]
+            let fields = if group == 0 { 20u64 } else { row.len() }
+            for column in 0..fields {
+                let value = row[column]
+                if !value.is_nan() && !eng_accept(kind,column.to_i32(),value) { return -102 }
+            }
+            if group == 0 {
+                eng_transfer(row,refs[index],total,variable,documented,mut out[pos..pos+256])
+                total[index] = out[pos+8]
+                variable[index] = out[pos+13]
+            } else {
+                let context = if group == 4 { rects[..corners] }
+                    else if group == 5 { vertices[..triangles*6] } else { rects[..0] }
+                let status = eng_worksheet(kind,row,context,documented,mut out[pos..pos+256])
+                assert status == 0
+                if group == 5 {
+                    triangles = eng_collect_grade(index,triangles,mut vertices,mut sources,mut volumes,mut out[pos..pos+256])
+                }
+                if group == 8 { contributions[index] = out[pos+4] }
+            }
+            eng_stamp(kind,index.to_i32(),kind,mut out[pos..pos+256])
+            pos += 256
+        }
+        start += count*stride
+    }
+    eng_group(5,9,volumes[..cells[5].to_u64()*4],mut out[pos..pos+256])
+    eng_group(8,10,contributions[..cells[8].to_u64()],mut out[pos+256..pos+512])
+    eng_group(0,12,[],mut out[pos+512..pos+768])
+    eng_group(1,12,[],mut out[pos+768..pos+1024])
+    eng_group(9,12,[],mut out[pos+1024..])
+    0
+}
+
+test "worksheet input bounds and integer development counts" {
+    assert eng_count_limit(-1) == 0 && eng_count_limit(10) == 0
+    assert eng_count_limit(5) == 120 && eng_count_limit(9) == 1
+    assert eng_accept(0,0,0.00001) && !eng_accept(0,0,0.0)
+    assert eng_accept(9,0,-100000000.0) && !eng_accept(9,0,-100000001.0)
+    assert eng_accept(8,1,10000.0) && !eng_accept(8,1,5.5)
+    assert eng_accept(8,2,5.5) && !eng_accept(8,2,std.f64.NAN)
+    assert !eng_accept(8,3,1.0) && !eng_accept(10,0,1.0)
+    assert !eng_accept(4,-1,5.0) && !eng_accept(2,3,std.f64.INFINITY)
+}
+
+test "batch rejects truncated buffers, impossible dimensions and invalid links" {
+    let site:[f64;16] = [84.0,90.0,720.0,480.0,72.0,240.0,360.0,1.0,0.0,0.0,1.0,1.0,0.0,0.0,1.0,1.0]
+    let cells = [0.0f64;39]
+    let out = [0.0f64;4128]
+    assert eng_capacity(cells,site,[],[]) == 3872
+    assert eng_capacity(cells[..8],site,[],[]) == -100
+    assert eng_capacity(cells,site[..15],[],[]) == -100
+    assert eng_capacity(cells,site,[0.0],[]) == -100
+    assert eng_capacity(cells,site,[],[0.0]) == -101
+    assert eng_batch(cells[..9],[],site,[],[],mut out[..3871]) == -100
+    assert eng_batch(cells[..9],[],site,[],[],mut out[..3872]) == 0
+    assert out[34] == 0.0 && out[35] == -1.0 && out[36] == 11.0
+    assert out[2304+34] == 9.0 && out[2304+38] == 288.0
+    cells[0] = 31.0
+    assert eng_batch(cells,[],site,[],[],mut out) == -100
+    cells[0] = std.f64.NAN
+    assert eng_batch(cells,[],site,[],[],mut out) == -100
+    cells[0] = 0.5
+    assert eng_batch(cells,[],site,[],[],mut out) == -100
+    cells[0] = 1.0
+    assert eng_batch(cells[..38],[-1.0],site,[],[],mut out) == -100
+    assert eng_batch(cells,[],site,[],[],mut out) == -100
+    assert eng_batch(cells,[0.0],site,[],[],mut out) == -1
+    assert eng_batch(cells,[-2.0],site,[],[],mut out) == 1
+    assert eng_batch(cells,[-1.0],site,[],[],mut out) == -102
+    site[12] = -1.0
+    assert eng_batch(cells[..9],[],site,[],[],mut out) == -100
+    assert eng_batch(cells,[-1.0],site,[],[],mut out) == -102
+}
+
+test "batch propagates distinct variable and total reactions in dependency order" {
+    let site:[f64;16] = [84.0,90.0,720.0,480.0,72.0,240.0,360.0,1.0,0.0,0.0,1.0,1.0,0.0,0.0,1.0,1.0]
+    let cells = [0.0f64;99]
+    let service:[f64;20] = [10.0,10.0,4.0,12.0,20.0,40.0,0.0,0.0,0.0,1600000.0,1000.0,100.0,400.0,2.0,240.0,360.0,5000.0,1500.0,3.0,1500.0]
+    cells[0] = 3.0
+    for i in 0u64..3u64 {
+        let start = 9+i*30
+        cells[start] = 1.0
+        cells[start+1] = 1.0
+        for j in 0..service.len() { cells[start+2+j] = service[j] }
+    }
+    let out = [0.0f64;4640]
+    let links:[f64;3] = [1.0,2.0,-1.0]
+    assert eng_batch(cells,links,site,[],[],mut out) == 0
+    let first = 9u64*256
+    let last = first+512
+    assert out[first+35] == 2.0 && out[last+35] == 0.0
+    assert out[first+8] == 3000.0 && out[last+8] == 5250.0
+    assert std.f64.abs(out[last+13]-3500.0) < 0.00000000001
+    cells[9+60+2+1] = std.f64.NAN
+    assert eng_batch(cells,links,site,[],[],mut out) == 0
+    assert out[first+37] == 2.0
+    assert out[last+1] == ENG_UNKNOWN && !out[last+8].is_finite()
+}
+
+// Independent midpoint quadrature of the half-span virtual-work integral.
+// The closed form and the quadrature use separate load calculations.
+test "elastic beam response agrees with quadrature for twenty service cases" {
+    let row:[f64;29] = [10.0,8.0,4.0,12.0,30.0,0.0,20.0,0.0,0.0,1600000.0,1000.0,100.0,400.0,2.0,240.0,360.0,5000.0,1500.0,3.0,1500.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+    let out = [0.0f64;256]
+    for k in 1u64..21u64 {
+        let i = k.to_f64()
+        row[0] = 8.0+i/3.0
+        row[5] = i
+        row[7] = 200.0*i
+        row[8] = 30.0*i
+        assert eng_worksheet(0,row,[],true,mut out) == 0
+        let length = 12.0*row[0]
+        let q = (8.0*(30.0+i)+20.0)/12.0
+        let point = 230.0*i
+        let dx = length/1000.0
+        let integral = 0.0f64
+        for j in 0u64..500u64 {
+            let x = dx*(j.to_f64()+0.5)
+            let moment = q*x*(length-x)/2.0+point*x/2.0
+            integral += x*moment*dx
+        }
+        let expected = integral/(1600000.0*576.0)
+        assert std.f64.abs(out[10]-expected) <= 0.000002*std.num.max(1.0,std.f64.abs(expected))
+        assert std.f64.abs(out[8]*2.0-(q*length+point)) <= 0.00000001*(q*length+point)
+    }
+}

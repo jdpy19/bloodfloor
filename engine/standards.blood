@@ -1,0 +1,640 @@
+namespace fieldwork
+
+// BF-TRACE. IEEE 29148 traceability links from one finding to the ordered
+// references in domain/standards.json. The absence of a match is evidence
+// of a gap. No catch-all authority is implied by a positive comparison.
+priv fn trace_method(key: [u8]) -> [u8] {
+    if std.bytes.eq(key,b"beams") { return b"AWC-DA6 ASCE-7 ASTM-D1586 IEEE-754" }
+    if std.bytes.eq(key,b"thermal") { return b"ACCA-J IN-TRADES IEEE-754" }
+    if std.bytes.eq(key,b"power") || std.bytes.eq(key,b"water") { return b"IN-TRADES IEEE-754" }
+    if std.bytes.eq(key,b"boundary") { return b"IN-SURVEY NIST-FOOT RFC-7946" }
+    if std.bytes.eq(key,b"easements") { return b"IN-SURVEY NIST-FOOT" }
+    if std.bytes.eq(key,b"grades") { return b"IN-SURVEY NIST-FOOT IEEE-754" }
+    if std.bytes.eq(key,b"utilities") { return b"IN-TRADES NIST-FOOT" }
+    if std.bytes.eq(key,b"drainage") { return b"FHWA-HDS2 IEEE-754" }
+    if std.bytes.eq(key,b"disturbance") { return b"IN-CSGP" }
+    b""
+}
+
+// Model IDs use uppercase ASCII, digits, '-' and '_'. Template room IDs
+// use lowercase ASCII. Always require at least one character in the ID.
+priv fn trace_object(id: [u8]) -> bool {
+    if id.len() == 0 { return false }
+    for c in id {
+        if !((c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 || c == 95) { return false }
+    }
+    true
+}
+
+priv fn trace_template_room(id: [u8]) -> bool {
+    if id.len() <= 5 || !(std.bytes.starts_with(id,b"R304-") || std.bytes.starts_with(id,b"R305-")) { return false }
+    for c in id[5..] {
+        if c < 97 || c > 122 { return false }
+    }
+    true
+}
+
+priv fn trace_edge(id: [u8], edge: [u8], suffix: bool) -> bool {
+    if id.len() <= edge.len() { return false }
+    if suffix {
+        let n = id.len()-edge.len()
+        return std.bytes.eq(id[n..],edge) && trace_object(id[..n])
+    }
+    std.bytes.starts_with(id,edge) && trace_object(id[edge.len()..])
+}
+
+priv fn trace_code(key: [u8], packet: i32) -> [u8] {
+    if std.bytes.starts_with(key,b"DOC-") {
+        // A recognized URL can cite only the categories in that office's packet.
+        if !packet_contains(rule_checklist(packet,false),key[4..]) { return b"" }
+        if packet == 1 { return b"NOB-PERMIT" }
+        if packet == 2 { return b"HAM-PERMIT" }
+        return b""
+    }
+    if trace_edge(key,b"-rise",true) || trace_edge(key,b"-tread",true) || trace_edge(key,b"-uniformity",true) {
+        return b"IN-STAIRS IRC-2018 IEEE-754"
+    }
+    if std.bytes.eq(key,b"SCOPE") || std.bytes.eq(key,b"STORIES") || std.bytes.eq(key,b"PACKET") {
+        return b"IN-IRC IEEE-29148"
+    }
+    if std.bytes.eq(key,b"USES") || std.bytes.eq(key,b"EXIT") || std.bytes.eq(key,b"VERTICAL") ||
+        std.bytes.eq(key,b"exitWidth") || std.bytes.eq(key,b"exitHeight") || std.bytes.eq(key,b"hall") ||
+        trace_edge(key,b"-total",true) || trace_edge(key,b"-width",true) || trace_edge(key,b"-rail",true) ||
+        trace_edge(key,b"ROOM-",false) || trace_edge(key,b"ESC-",false) ||
+        trace_edge(key,b"head.",false) || trace_edge(key,b"rail.",false) || trace_edge(key,b"nosing.",false) ||
+        trace_edge(key,b"stairClear.",false) || trace_edge(key,b"railOne.",false) || trace_edge(key,b"railTwo.",false) {
+        return b"IRC-2018 IEEE-754"
+    }
+    b""
+}
+
+priv fn trace_model(id: [u8]) -> bool {
+    if std.bytes.eq(id,b"GEO-01") || std.bytes.eq(id,b"CUSTOM") || trace_edge(id,b"OVERLAP-",false) { return true }
+    if id.len() != 6 || !std.bytes.starts_with(id,b"BLD-") { return false }
+    (id[4] == 48 && id[5] >= 49 && id[5] <= 57) || (id[4] == 49 && id[5] >= 48 && id[5] <= 50)
+}
+
+priv fn trace_sources(id: [u8], key: [u8], packet: i32) -> [u8] {
+    if std.bytes.starts_with(id,b"ENG-") { return trace_method(key) }
+    if std.bytes.starts_with(id,b"CODE-") { return trace_code(id[5..],packet) }
+    if std.bytes.eq(id,b"IN-16") || std.bytes.eq(id,b"IN-17") || std.bytes.eq(id,b"FIELD-R") ||
+        std.bytes.eq(id,b"FIELD-T") || std.bytes.eq(id,b"FIELD-D") { return b"IN-STAIRS IRC-2018 IEEE-754" }
+    if std.bytes.eq(id,b"IN-311") || std.bytes.eq(id,b"ROOF-Z") || std.bytes.eq(id,b"R310-B2") ||
+        std.bytes.eq(id,b"R310-B3") || std.bytes.eq(id,b"R311-REVIEW") || trace_template_room(id) {
+        return b"IRC-2018 IEEE-754"
+    }
+    if std.bytes.eq(id,b"SCOPE") { return b"IN-IRC IEEE-29148" }
+    if trace_model(id) { return b"ISO-19650-2 ISO-129-1" }
+    if std.bytes.eq(id,b"SUR-07") || std.bytes.eq(id,b"SITE-left") || std.bytes.eq(id,b"SITE-right") ||
+        std.bytes.eq(id,b"SITE-front") || std.bytes.eq(id,b"SITE-rear") || std.bytes.eq(id,b"SITE-EVIDENCE") ||
+        std.bytes.eq(id,b"SITE-OFFSET") || std.bytes.eq(id,b"GEO-02") || std.bytes.eq(id,b"GEO-03") {
+        return b"IN-SURVEY NIST-FOOT RFC-7946"
+    }
+    if std.bytes.eq(id,b"CIV-39") { return b"IN-GRADE IRC-2018" }
+    if std.bytes.eq(id,b"CIV") { return b"FHWA-HDS2 IN-TRADES IN-CSGP" }
+    if std.bytes.eq(id,b"STR") { return b"ASCE-7 AWC-DA6 ASTM-D1586" }
+    if std.bytes.eq(id,b"MEP") { return b"ACCA-J IN-TRADES" }
+    if std.bytes.eq(id,b"DOCS") { return b"ISO-129-1 ISO-19650-4 DXF-R12 ISO-16739-1" }
+    if std.bytes.eq(id,b"LOG-SETS") || std.bytes.eq(id,b"LOG-HOLDS") || std.bytes.eq(id,b"LOG-CURRENT") ||
+        std.bytes.eq(id,b"LOG-OUTSTANDING") || std.bytes.eq(id,b"LOG-REVIEW") ||
+        std.bytes.eq(id,b"LOG-PERMIT") || std.bytes.eq(id,b"LOG-INSPECTION") { return b"ISO-19650-2 ISO-19650-4" }
+    if std.bytes.eq(id,b"OCC") || std.bytes.eq(id,b"LOG-ASBUILT") || std.bytes.eq(id,b"LOG-OCCUPANCY") ||
+        std.bytes.eq(id,b"LOG-HANDOVER") { return b"ISO-19650-3 ISO-19650-4" }
+    b""
+}
+
+// Packet is the source attached to this document. Office is the recognized
+// authority of the report. They have different scopes and cannot substitute
+// for one another. 1 = City of Noblesville, 2 = Hamilton County, 0 = unknown.
+priv fn trace_local(id: [u8], office: i32) -> [u8] {
+    if std.bytes.eq(id,b"LOG-INSPECTION") || std.bytes.eq(id,b"LOG-OCCUPANCY") || std.bytes.eq(id,b"OCC") {
+        if office == 1 { return b" NOB-INSPECT" }
+        if office == 2 { return b" HAM-PERMIT" }
+    }
+    b""
+}
+
+@export("standard_refs")
+pub fn standard_refs(id: [u8], key: [u8], packet: i32, office: i32, mut output: [u8]) -> i32 {
+    // -1 selects a standalone source lookup. In a project report, a
+    // document must also agree with the independently resolved office.
+    let selected = if office == -1 || packet == office { packet } else { 0 }
+    let base = trace_sources(id,key,selected)
+    let local = trace_local(id,office)
+    let n = base.len()+local.len()
+    if n >= output.len() { return -1 }
+    for i in 0..base.len() { output[i] = base[i] }
+    for i in 0..local.len() { output[base.len()+i] = local[i] }
+    output[n] = 0
+    n.to_i32()
+}
+
+test "source IDs retain type, case and boundary" {
+    assert std.bytes.eq(trace_sources(b"CODE-ST1-rise",b"",0),b"IN-STAIRS IRC-2018 IEEE-754")
+    assert std.bytes.eq(trace_sources(b"CODE-ST1-width",b"",0),b"IRC-2018 IEEE-754")
+    assert std.bytes.eq(trace_sources(b"CODE-railTwo.ST-1_A",b"",0),b"IRC-2018 IEEE-754")
+    assert std.bytes.eq(trace_sources(b"CODE-ROOM-Z18",b"",0),b"IRC-2018 IEEE-754")
+    assert std.bytes.eq(trace_sources(b"CODE-ESC-BED_A",b"",0),b"IRC-2018 IEEE-754")
+    assert std.bytes.eq(trace_sources(b"SITE-OFFSET",b"",0),b"IN-SURVEY NIST-FOOT RFC-7946")
+    assert std.bytes.eq(trace_sources(b"R304-kitchen",b"",0),b"IRC-2018 IEEE-754")
+    assert trace_sources(b"R304-Kitchen",b"",0).len() == 0
+    assert trace_sources(b"CODE--rise",b"",0).len() == 0
+    assert trace_sources(b"CODE-ROOM-",b"",0).len() == 0
+    assert trace_sources(b"CODE-ROOM-BED.1",b"",0).len() == 0
+    assert trace_sources(b"BLD-00",b"",0).len() == 0
+    assert trace_sources(b"BLD-01",b"",0).len() > 0
+    assert trace_sources(b"BLD-12",b"",0).len() > 0
+    assert trace_sources(b"BLD-13",b"",0).len() == 0
+    assert trace_sources(b"ENG-B-new",b"toString",0).len() == 0
+    assert trace_sources(b"NEW-01",b"beams",0).len() == 0
+}
+
+test "document links and local inspection routes use separate evidence" {
+    assert std.bytes.eq(trace_sources(b"CODE-DOC-site",b"",1),b"NOB-PERMIT")
+    assert std.bytes.eq(trace_sources(b"CODE-DOC-site",b"",2),b"HAM-PERMIT")
+    assert trace_sources(b"CODE-DOC-site",b"",0).len() == 0
+    assert std.bytes.eq(trace_sources(b"CODE-DOC-engineered",b"",1),b"NOB-PERMIT")
+    assert std.bytes.eq(trace_sources(b"CODE-DOC-truss",b"",2),b"HAM-PERMIT")
+    assert trace_sources(b"CODE-DOC-engineered",b"",2).len() == 0
+    assert trace_sources(b"CODE-DOC-truss",b"",1).len() == 0
+    assert trace_sources(b"CODE-DOC-invented",b"",1).len() == 0
+    assert trace_sources(b"CODE-DOC-",b"",2).len() == 0
+    assert trace_sources(b"CODE-DOC-sit",b"",2).len() == 0
+    assert trace_sources(b"CODE-DOC-site construction",b"",1).len() == 0
+    assert std.bytes.eq(trace_local(b"LOG-INSPECTION",1),b" NOB-INSPECT")
+    assert std.bytes.eq(trace_local(b"OCC",2),b" HAM-PERMIT")
+    assert trace_local(b"LOG-PERMIT",2).len() == 0
+    assert trace_local(b"LOG-OCCUPANCY",0).len() == 0
+    let result: [u8;64] = [0;64]
+    assert standard_refs(b"CODE-DOC-site",b"",1,-1,mut result) == 10
+    assert standard_refs(b"CODE-DOC-site",b"",2,2,mut result) == 10
+    assert standard_refs(b"CODE-DOC-site",b"",1,2,mut result) == 0
+    assert standard_refs(b"CODE-DOC-site",b"",2,0,mut result) == 0
+    assert standard_refs(b"OCC",b"",1,2,mut result) == 34
+    assert std.bytes.eq(result[..34],b"ISO-19650-3 ISO-19650-4 HAM-PERMIT")
+    let short: [u8;4] = [0;4]
+    assert standard_refs(b"OCC",b"",0,1,mut short) == -1
+}
+
+// A mismatched office and packet cannot establish local applicability.
+@export("standard_office")
+pub fn standard_office(name: [u8], packet: i32) -> i32 {
+    let office = rule_office(name)
+    if office == packet { office } else { 0 }
+}
+
+test "a URL cannot establish authority for a different jurisdiction" {
+    assert standard_office(b"City of Noblesville",1) == 1
+    assert standard_office(b"Hamilton County",2) == 2
+    assert standard_office(b"Hamilton County",1) == 0
+    assert standard_office(b"Other",2) == 0
+    assert standard_office(b"City of Noblesville",0) == 0
+}
+
+// BF-ENGINE. Evidence can only weaken a result. Resolve a stale or
+// blocked record before applying the jurisdiction comparison. Report
+// the intermediate verdict so its original meaning is retained in text.
+// Four triples in order final, access, boundary, civil. No record contents
+// are needed, just presence, design currency and open issue flags.
+@export("standard_evidence")
+pub fn standard_evidence(id: [u8], state: i32, other: bool, records: [f64], mut out: [f64]) -> i32 {
+    if records.len() != 12 || out.len() < 4 || state < RULE_FAIL || state > RULE_UNSUPPORTED { return -1 }
+    for flag in records {
+        if flag != 0.0 && flag != 1.0 { return -1 }
+    }
+    let task = rule_evidence(id)
+    let linked = state
+    let note: f64 = 0.0
+    if task > 0 {
+        let i = (task-1).to_u64()*3
+        if records[i] == 1.0 {
+            let current = records[i+1] == 1.0
+            linked = rule_link(state,current,records[i+2] == 1.0)
+            if !current { note = 1.0 } else if state != linked { note = 2.0 }
+        }
+    }
+    out[0] = task.to_f64()
+    out[1] = note
+    out[2] = linked.to_f64()
+    out[3] = rule_jurisdiction(id,linked,other).to_f64()
+    0
+}
+
+test "record precedence preserves a failed comparison and its stale warning" {
+    let record: [f64;12] = [1.0,1.0,1.0, 1.0,0.0,1.0, 1.0,1.0,0.0, 0.0,0.0,0.0]
+    let out: [f64;4] = [0.0;4]
+    assert standard_evidence(b"FIELD-T",RULE_PASS,false,record,mut out) == 0
+    assert out[0] == 1.0 && out[1] == 2.0 && out[2] == 2.0 && out[3] == 2.0
+    assert standard_evidence(b"R310-B2",RULE_FAIL,true,record,mut out) == 0
+    assert out[0] == 2.0 && out[1] == 1.0 && out[2] == 0.0 && out[3] == 2.0
+    assert standard_evidence(b"SUR-07",RULE_PASS,true,record,mut out) == 0
+    assert out[0] == 3.0 && out[1] == 0.0 && out[2] == 1.0 && out[3] == 2.0
+    assert standard_evidence(b"CIV-39",RULE_UNKNOWN,false,record,mut out) == 0
+    assert out[0] == 4.0 && out[1] == 0.0 && out[2] == 3.0 && out[3] == 3.0
+    assert standard_evidence(b"SCOPE",RULE_PASS,false,record,mut out) == 0
+    assert out[0] == 0.0 && out[1] == 0.0 && out[2] == 1.0 && out[3] == 1.0
+    assert standard_evidence(b"SCOPE",RULE_PASS,false,record[..11],mut out) == -1
+    record[0] = 2.0
+    assert standard_evidence(b"FIELD-R",RULE_PASS,false,record,mut out) == -1
+}
+
+// BF-FIELD and BF-ENGINE. Review producer codes identify an independent
+// input stream. Area codes select the display section in domain/review.js.
+priv const REVIEW_CONCEPT: i32 = 0
+priv const REVIEW_MODEL: i32 = 1
+priv const REVIEW_CODE: i32 = 2
+priv const REVIEW_ENGINEERING: i32 = 3
+priv const REVIEW_LOG: i32 = 4
+priv const REVIEW_EDIT: i32 = 5
+priv const REVIEW_FLOORS: i32 = 6
+
+priv fn review_area(producer: i32, id: [u8], document: bool, civil: bool) -> i32 {
+    if producer == REVIEW_CONCEPT { return 7 }
+    if producer == REVIEW_CODE { return if document { 4 } else { 1 } }
+    if producer == REVIEW_ENGINEERING { return if civil { 3 } else { 2 } }
+    if producer == REVIEW_LOG {
+        if std.bytes.eq(id,b"LOG-SETS") { return 4 }
+        if rule_has(id,b"REVIEW") || rule_has(id,b"PERMIT") { return 5 }
+        return 6
+    }
+    0
+}
+
+priv fn review_index(value: f64, limit: f64) -> bool {
+    value >= 0.0 && value <= limit && std.f64.floor(value) == value
+}
+
+// Input is a concatenation of ASCII finding IDs, rows of (producer, ID
+// length, verdict, document, civil) and task pairs (stage, recorded).
+// Output is the retained count, five gate readiness flags, one gate per
+// task and then rows of (source index, area, verdict, blocking gate).
+// A negative gate is omitted. Preserve producer order within a discipline.
+@export("standard_assemble")
+pub fn standard_assemble(ids: [u8], rows: [f64], tasks: [f64], custom: bool, scope: bool,
+    mut out: [f64]) -> i32 {
+    let count = rows.len()/5
+    let entries = tasks.len()/2
+    if rows.len()%5 != 0 || tasks.len()%2 != 0 || out.len() < 6+entries+4*count { return -1 }
+    let missing: [i32;5] = [0;5]
+    let blockers: [i32;5] = [0;5]
+    for i in 0..entries {
+        if !review_index(tasks[i*2],7.0) || !review_index(tasks[i*2+1],1.0) { return -1 }
+        let gate = rule_missing(tasks[i*2].to_i32(),tasks[i*2+1] == 1.0)
+        if gate >= 0 { missing[gate.to_u64()] += 1 }
+        out[6+i] = gate.to_f64()
+    }
+    let length: u64 = 0
+    for i in 0..count {
+        let row = i*5
+        if !review_index(rows[row],6.0) || !review_index(rows[row+1],ids.len().to_f64()) ||
+            rows[row+1] == 0.0 || !review_index(rows[row+2],4.0) ||
+            !review_index(rows[row+3],1.0) || !review_index(rows[row+4],1.0) { return -1 }
+        length += rows[row+1].to_u64()
+    }
+    if length != ids.len() { return -1 }
+
+    // Report the linked discipline results first, then any still applicable
+    // template comparisons and finally the edited-model and overlap notes.
+    let order: [i32;7] = [REVIEW_MODEL,REVIEW_CODE,REVIEW_ENGINEERING,REVIEW_LOG,
+        REVIEW_CONCEPT,REVIEW_EDIT,REVIEW_FLOORS]
+    let written: u64 = 0
+    for producer in order {
+        let start: u64 = 0
+        for i in 0..count {
+            let row = i*5
+            let end = start + rows[row+1].to_u64()
+            if rows[row].to_i32() == producer {
+                let id = ids[start..end]
+                let state = rows[row+2].to_i32()
+                if producer == REVIEW_EDIT {
+                    state = if custom { rule_reserved(b"CUSTOM") } else { RULE_OMIT }
+                } else if producer == REVIEW_CONCEPT || producer == REVIEW_CODE {
+                    state = rule_report(id,state,producer == REVIEW_CONCEPT,custom,scope)
+                }
+                if state != RULE_OMIT {
+                    let document = rows[row+3] == 1.0
+                    let area = review_area(producer,id,document,rows[row+4] == 1.0)
+                    let gate = rule_blocker(id,state,document)
+                    if gate >= 0 { blockers[gate.to_u64()] += 1 }
+                    let cursor = 6+entries+written*4
+                    out[cursor] = i.to_f64()
+                    out[cursor+1] = area.to_f64()
+                    out[cursor+2] = state.to_f64()
+                    out[cursor+3] = gate.to_f64()
+                    written += 1
+                }
+            }
+            start = end
+        }
+    }
+    out[0] = written.to_f64()
+    for i in 0..5 { out[i+1] = if rule_ready(missing[i],blockers[i]) { 1.0 } else { 0.0 } }
+    0
+}
+
+test "review routing distinguishes documents, engineering, field and review work" {
+    assert review_area(REVIEW_CODE,b"CODE-ROOM-X",false,false) == 1
+    assert review_area(REVIEW_CODE,b"CODE-DOC-site",true,false) == 4
+    assert review_area(REVIEW_ENGINEERING,b"ENG-A",false,false) == 2
+    assert review_area(REVIEW_ENGINEERING,b"ENG-B",false,true) == 3
+    assert review_area(REVIEW_LOG,b"LOG-SETS",false,false) == 4
+    assert review_area(REVIEW_LOG,b"LOG-PERMIT",false,false) == 5
+    assert review_area(REVIEW_LOG,b"LOG-REVIEW",false,false) == 5
+    assert review_area(REVIEW_LOG,b"LOG-HOLDS",false,false) == 6
+    assert review_area(REVIEW_FLOORS,b"OVERLAP-L1",false,false) == 0
+}
+
+test "assemble a stable ordered report, count a linked flight once and gate all unresolved items" {
+    let rows: [f64;25] = [
+        0.0,5.0,1.0,0.0,0.0,
+        4.0,9.0,2.0,0.0,0.0,
+        2.0,13.0,1.0,0.0,0.0,
+        1.0,6.0,0.0,0.0,0.0,
+        5.0,6.0,1.0,0.0,0.0]
+    let tasks: [f64;4] = [6.0,0.0,7.0,1.0]
+    let ids = b"IN-16LOG-HOLDSCODE-ST1-riseBLD-01CUSTOM"
+    let out: [f64;28] = [0.0;28]
+    assert standard_assemble(ids,rows,tasks,false,true,mut out) == 0
+    assert out[0] == 3.0 && out[1] == 0.0 && out[2] == 1.0
+    assert out[3] == 0.0 && out[4] == 0.0 && out[5] == 1.0
+    assert out[6] == 3.0 && out[7] == -1.0
+    assert out[8] == 3.0 && out[9] == 0.0 && out[10] == 0.0 && out[11] == 0.0
+    assert out[12] == 2.0 && out[13] == 1.0 && out[14] == 1.0 && out[15] == -1.0
+    assert out[16] == 1.0 && out[17] == 6.0 && out[18] == 2.0 && out[19] == 2.0
+    assert standard_assemble(ids,rows,tasks,false,false,mut out) == 0
+    assert out[0] == 3.0 && out[16] == 0.0 && out[17] == 7.0 && out[18] == 2.0
+    assert standard_assemble(ids,rows,tasks,true,true,mut out) == 0
+    assert out[0] == 4.0 && out[20] == 4.0 && out[22] == 2.0
+    assert standard_assemble(ids[..12],rows,tasks,true,true,mut out) == -1
+    assert standard_assemble(ids,rows[..24],tasks,true,true,mut out) == -1
+    assert standard_assemble(ids,rows,tasks[..3],true,true,mut out) == -1
+    let short: [f64;27] = [0.0;27]
+    assert standard_assemble(ids,rows,tasks,true,true,mut short) == -1
+    tasks[2] = 8.0
+    assert standard_assemble(ids,rows,tasks,true,true,mut out) == -1
+    tasks[2] = 2.0
+    rows[0] = 0.5
+    assert standard_assemble(ids,rows,tasks,true,true,mut out) == -1
+}
+
+// BF-TRACE. Join plan editions to the exact PDF page requested by this
+// office. The review screen and private packet share one traversal. An
+// index link can prompt review but only a current, live page may be sent.
+priv fn packet_contains(list: [u8], key: [u8]) -> bool {
+    if key.len() == 0 { return false }
+    let start: u64 = 0
+    for i in 0..(list.len()+1) {
+        if i == list.len() || list[i] == 32 {
+            if std.bytes.eq(list[start..i],key) { return true }
+            start = i+1
+        }
+    }
+    false
+}
+
+// Same one-based PDF index contract as validSheet in domain/field.js.
+priv fn review_pdf_page(number: f64) -> bool {
+    number >= 1.0 && review_index(number,5000.0)
+}
+
+// Sets have one-based indices. Links use zero for absent and -1 for an
+// unknown file. Edition pairs are (current, replaces). Page pairs are
+// (set, PDF number). No filenames or file contents enter the engine.
+@export("standard_documents")
+pub fn standard_documents(name: [u8], links: [f64], sets: [f64], pages: [f64], mut out: [f64]) -> i32 {
+    let office = rule_office(name)
+    let checklist = rule_checklist(office,false)
+    let optional = rule_checklist(office,true)
+    let count = sets.len()/2
+    if office == 0 || links.len()%2 != 0 || sets.len()%2 != 0 ||
+        pages.len()%2 != 0 || out.len() < 7*(links.len()/2) { return -1 }
+    for i in 0..count {
+        if !review_index(sets[i*2],1.0) || !review_index(sets[i*2+1],count.to_f64()) { return -1 }
+    }
+    // Validate both sides before matching. Equal invalid numbers cannot
+    // turn a malformed link into an included sheet.
+    for i in 0..(pages.len()/2) {
+        let set = pages[2*i]
+        if set < 1.0 || !review_index(set,count.to_f64()) || !review_pdf_page(pages[2*i+1]) { return -1 }
+    }
+    for i in 0..(links.len()/2) {
+        let selected = links[2*i]
+        if selected != -1.0 && !review_index(selected,count.to_f64()) { return -1 }
+        if selected != 0.0 && !review_pdf_page(links[2*i+1]) { return -1 }
+    }
+    let start: u64 = 0
+    let row: u64 = 0
+    for end in 0..(checklist.len()+1) {
+        if end == checklist.len() || checklist[end] == 32 {
+            if 2*row >= links.len() { return -1 }
+            let key = checklist[start..end]
+            let conditional = packet_contains(optional,key)
+            let selected = links[2*row]
+            let known = selected > 0.0
+            let current = known && sets[2*(selected.to_u64()-1)] == 1.0
+            let superseded = false
+            let page: u64 = 0
+            if known {
+                for i in 0..count {
+                    if sets[2*i+1] == selected { superseded = true }
+                }
+                for i in 0..(pages.len()/2) {
+                    if pages[i*2] == selected && pages[i*2+1] == links[row*2+1] {
+                        page = i+1
+                        break
+                    }
+                }
+            }
+            let file = record_plan(if selected != 0.0 { 1 } else { 0 },if page != 0 { 1 } else { 0 },
+                if superseded { 1 } else { 0 },if current { 1 } else { 0 })
+            let code = rule_plan(known,current,superseded,conditional)
+            // Keep every sheet in the index, but copy a PDF only once,
+            // in first-included order. A missing page never claims a file.
+            let include = file == 4
+            for i in 0..row {
+                if links[2*i] == selected && out[7*i] == 4.0 { include = false }
+            }
+            let at = 7*row
+            out[at] = file.to_f64()
+            out[at+1] = if include { 1.0 } else { 0.0 }
+            out[at+2] = if file == 4 { page.to_f64() } else { 0.0 }
+            out[at+3] = code.to_f64()
+            out[at+4] = rule_plan_review(code).to_f64()
+            out[at+5] = if conditional { 1.0 } else { 0.0 }
+            out[at+6] = if office == 2 && std.bytes.eq(key,b"site") { 1.0 } else { 0.0 }
+            row += 1
+            start = end+1
+        }
+    }
+    if 2*row != links.len() { return -1 }
+    0
+}
+
+test "both active links and indexed PDF pages require whole numbers from 1 to 5000" {
+    let city = b"City of Noblesville"
+    let sets: [f64;2] = [1.0,0.0]
+    let links: [f64;16] = [0.0;16]
+    let pages: [f64;2] = [1.0,1.0]
+    let out: [f64;56] = [0.0;56]
+    links[0] = 1.0
+    links[1] = 1.0
+    assert standard_documents(city,links,sets,pages,mut out) == 0 && out[0] == 4.0
+    links[1] = 5000.0
+    pages[1] = 5000.0
+    assert standard_documents(city,links,sets,pages,mut out) == 0 && out[0] == 4.0
+    let invalid: [f64;6] = [-1.0,0.0,1.5,5001.0,std.f64.NAN,std.f64.INFINITY]
+    for value in invalid {
+        links[1] = value
+        pages[1] = 1.0
+        assert standard_documents(city,links,sets,pages,mut out) == -1
+        links[1] = 1.0
+        pages[1] = value
+        assert standard_documents(city,links,sets,pages,mut out) == -1
+        links[1] = value
+        assert standard_documents(city,links,sets,pages,mut out) == -1
+    }
+    links[0] = 0.0
+    links[1] = 0.0
+    pages[0] = 2.0
+    pages[1] = 1.0
+    assert standard_documents(city,links,sets,pages,mut out) == -1
+}
+
+test "only linked current pages enter the authority packet in first-included PDF order" {
+    let sets: [f64;6] = [1.0,0.0, 0.0,0.0, 1.0,1.0]
+    let pages: [f64;8] = [1.0,1.0, 2.0,2.0, 3.0,3.0, 3.0,4.0]
+    let links: [f64;16] = [3.0,5.0, 3.0,3.0, 3.0,4.0, 1.0,1.0, 2.0,2.0, -1.0,2.0, 0.0,0.0, 0.0,0.0]
+    let city = b"City of Noblesville"
+    let out: [f64;77] = [0.0;77]
+    assert standard_documents(city,links,sets,pages,mut out) == 0
+    assert out[0] == 1.0 && out[1] == 0.0 && out[2] == 0.0
+    assert out[7] == 4.0 && out[8] == 1.0 && out[9] == 3.0 && out[10] == 2.0 && out[11] == 2.0
+    assert out[14] == 4.0 && out[15] == 0.0 && out[16] == 4.0
+    assert out[21] == 2.0 && out[24] == 3.0
+    assert out[28] == 3.0 && out[31] == 3.0
+    assert out[35] == 1.0 && out[38] == 0.0
+    assert out[42] == 0.0 && out[46] == 3.0
+    assert out[49] == 0.0 && out[52] == 1.0 && out[54] == 1.0
+    let empty: [f64;22] = [0.0;22]
+    assert standard_documents(b"Hamilton County",empty,sets,pages,mut out) == 0
+    assert out[27] == 1.0 && out[75] == 1.0
+    assert standard_documents(b"Other",links,sets,pages,mut out) == -1
+    assert standard_documents(city,empty,sets,pages,mut out) == -1
+    assert standard_documents(city,links[..14],sets,pages,mut out) == -1
+    assert standard_documents(city,links,sets[..5],pages,mut out) == -1
+    links[0] = 4.0
+    assert standard_documents(city,links,sets,pages,mut out) == -1
+    sets[0] = 1.5
+    assert standard_documents(city,links,sets,pages,mut out) == -1
+}
+
+// R311. A reading can only conflict with the opposite rail arrangement
+// for this same stair. The host only looks up the returned record key.
+@export("standard_alternative")
+pub fn standard_alternative(key: [u8], mut out: [u8]) -> i32 {
+    if out.len() == 0 { return -1 }
+    let one = trace_edge(key,b"railOne.",false)
+    if !one && !trace_edge(key,b"railTwo.",false) {
+        out[0] = 0
+        return 0
+    }
+    if key.len() >= out.len() { return -1 }
+    let paired = if one { b"railTwo." } else { b"railOne." }
+    for i in 0..paired.len() { out[i] = paired[i] }
+    for i in paired.len()..key.len() { out[i] = key[i] }
+    out[key.len()] = 0
+    key.len().to_i32()
+}
+
+// R304–305 and R310. Each row is (use, current, width, depth, height,
+// clear window width and height, sill), in inches. Omit missing reviews,
+// and never evaluate remembered bedroom windows for an obsolete design.
+@export("standard_rooms")
+pub fn standard_rooms(rows: [f64], mut out: [f64]) -> i32 {
+    let count = rows.len()/8
+    if rows.len()%8 != 0 || out.len() < 2+3*count { return -1 }
+    let missing: i32 = 0
+    for i in 0..count {
+        let row = 8*i
+        if !review_index(rows[row],3.0) || !review_index(rows[row+1],1.0) { return -1 }
+        // Geometry is mandatory. Only window readings may be missing.
+        for dimension in rows[row+2..row+5] {
+            if !std.f64.is_finite(dimension) { return -1 }
+        }
+        let kind = rows[row].to_i32()
+        let at = 2+3*i
+        let state = RULE_OMIT
+        let window = RULE_OMIT
+        let area: f64 = 0.0
+        if kind == 0 {
+            missing += 1
+        } else {
+            let width = rows[row+2]
+            let depth = rows[row+3]
+            let height = rows[row+4]
+            state = rule_profile(width,depth,height,rows[row+1] == 1.0,kind == 1)
+            if state != RULE_REVIEW {
+                area = room(width,depth,height,0)
+                if kind == 3 {
+                    window = rule_window(rows[row+5],rows[row+6],rows[row+7])
+                }
+            }
+        }
+        out[at] = state.to_f64()
+        out[at+1] = area
+        out[at+2] = window.to_f64()
+    }
+    out[0] = rule_unclassified(count.to_i32(),missing).to_f64()
+    out[1] = missing.to_f64()
+    0
+}
+
+test "only the rail pair for the exact stair is an alternative" {
+    let out: [u8;24] = [0;24]
+    assert standard_alternative(b"railOne.ST-2",mut out) == 12
+    assert std.bytes.eq(out[..12],b"railTwo.ST-2")
+    assert standard_alternative(b"railTwo.S1",mut out) == 10
+    assert std.bytes.eq(out[..10],b"railOne.S1")
+    assert standard_alternative(b"railTwo.",mut out) == 0
+    assert standard_alternative(b"rail.ST-2",mut out) == 0
+    let short: [u8;9] = [0;9]
+    assert standard_alternative(b"railTwo.S1",mut short) == -1
+}
+
+test "nonfinite geometry fails before a room can pass and absent windows stay unknown" {
+    let row: [f64;8] = [2.0,1.0,120.0,120.0,96.0,std.f64.NAN,std.f64.NAN,std.f64.NAN]
+    let out: [f64;5] = [0.0;5]
+    for i in 2..5 {
+        let saved = row[i]
+        row[i] = std.f64.INFINITY
+        assert standard_rooms(row,mut out) == -1
+        row[i] = std.f64.NAN
+        assert standard_rooms(row,mut out) == -1
+        row[i] = saved
+    }
+    row[0] = 3.0
+    assert standard_rooms(row,mut out) == 0
+    assert out[2] == 1.0 && out[4] == 3.0
+}
+
+test "missing room tags, obsolete bedrooms, manual and flat profiles have distinct coverage" {
+    let rows: [f64;40] = [
+        0.0,0.0,120.0,120.0,96.0,24.0,36.0,40.0,
+        1.0,1.0,120.0,120.0,96.0,24.0,36.0,40.0,
+        2.0,1.0,120.0,120.0,96.0,24.0,36.0,40.0,
+        3.0,0.0,120.0,120.0,96.0,24.0,36.0,40.0,
+        3.0,1.0,120.0,120.0,96.0,24.0,36.0,45.0]
+    let out: [f64;17] = [0.0;17]
+    assert standard_rooms(rows,mut out) == 0
+    assert out[0] == 3.0 && out[1] == 1.0 && out[2] == -1.0 && out[4] == -1.0
+    assert out[5] == 2.0 && out[7] == -1.0
+    assert out[8] == 1.0 && out[9] == 100.0 && out[10] == -1.0
+    assert out[11] == 2.0 && out[13] == -1.0
+    assert out[14] == 1.0 && out[15] == 100.0 && out[16] == 0.0
+    rows[0] = 3.0
+    assert standard_rooms(rows,mut out) == 0
+    assert out[0] == -1.0 && out[1] == 0.0
+    rows[0] = 4.0
+    assert standard_rooms(rows,mut out) == -1
+    assert standard_rooms(rows[..39],mut out) == -1
+}

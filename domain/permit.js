@@ -1,6 +1,4 @@
-import {blood} from './blood.js';
-import {categories} from './contract.js';
-import {authorityTable} from './review.js';
+import {officeFor,documentReview} from './review.js';
 import {basis} from './project.js';
 import {fieldArchivePath,fieldDay,validateField} from './field.js';
 import {verifiedArchive} from './fieldArchive.js';
@@ -8,22 +6,17 @@ import {verifiedArchive} from './fieldArchive.js';
 // Build the list from authority categories, not every document in the model.
 // Never include a superseded plan, a broken page link or a stale fingerprint.
 export function permitPreview(d,hash){
-  const office=Object.hasOwn(authorityTable,d.jurisdiction)?authorityTable[d.jurisdiction]:null;
+  const office=officeFor(d.jurisdiction);
   if(!office)return {files:[],rows:[]};
-  const plans=d.work?.field?.plans||[],docs=d.work?.code?.documents||{};
-  validateField({plans,events:[]});
-  const selected=new Map();
-  const rows=office.types.map(key=>{
-    const ref=Object.hasOwn(docs,key)?docs[key]:null;
-    const plan=plans.find(p=>p.file.id===ref?.set);
-    const page=plan?.pages.find(s=>s.page===ref.page);
-    const item={category:key==='site'&&d.jurisdiction==='Hamilton County'?'Scaled site plan':categories[key],conditional:office.conditional.includes(key)};
-    const state=blood().record_plan(!!ref,!!page,plans.some(p=>p.replaces===ref?.set),plan?.basis===hash);
-    if(state!==4)return {...item,status:['Missing link','Missing sheet','Superseded','Stale design'][state]};
-    selected.set(plan.file.id,plan.file);
-    return {...item,status:'Included',path:fieldArchivePath(plan.file),page:page.page,code:page.code};
+  validateField({plans:d.work?.field?.plans||[],events:[]});
+  const files=[];
+  const rows=documentReview(d,office,hash).map(({category,conditional,file,include,sheet})=>{
+    const status=['Missing link','Missing sheet','Superseded','Stale design','Included'][file];
+    if(include)files.push(sheet.plan.file);
+    if(!sheet)return {category,conditional,status};
+    return {category,conditional,status,path:fieldArchivePath(sheet.plan.file),page:sheet.page.page,code:sheet.page.code};
   });
-  return {authority:d.jurisdiction,link:office.link,rows,files:[...selected.values()]};
+  return {authority:d.jurisdiction,link:office.link,rows,files};
 }
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 function transmittal({authority,link,rows,files},hash){

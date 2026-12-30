@@ -9,7 +9,7 @@ import {previewProposal} from '../../domain/proposals.js';
 import wasm from '../../engine/fieldwork.wasm?module';
 export const dynamic='force-dynamic';
 const project={type:'string',description:'Project UUID from project_list, or sample.'};
-const changes=Object.fromEntries(Object.entries(fields).map(([k,[label,unit,min,max]])=>[k,{description:label+' ('+unit+')',type:['tread','x','y'].includes(k)?'number':'integer',minimum:min,maximum:max}]));
+const changes=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,{description:f[0]+' ('+f[1]+')',type:['tread','x','y'].includes(k)?'number':'integer',get minimum(){return f[2]},get maximum(){return f[3]}}]));
 const spec=(name:string,description:string,properties:Record<string,unknown>)=>({name,description,inputSchema:{type:'object',properties,required:Object.keys(properties),additionalProperties:false},annotations:{readOnlyHint:true}});
 const tools=[
   spec('coordination_review','Read discipline findings, missing stage evidence and outstanding checks. No file links, private log entries or approval.',{project}),
@@ -29,7 +29,7 @@ export async function POST(req:Request){
   const err=(code:number,message:string)=>json({jsonrpc:'2.0',id,error:{code,message}});
   if(body.jsonrpc!=='2.0'||typeof method!=='string'||(id===null&&body.id!=null))return err(-32600,'Invalid request');
   if(method==='server/discover')return reply({supportedVersions:['2026-07-28'],capabilities:{tools:{}}});
-  if(method==='tools/list')return reply({tools});
+  if(method==='tools/list'){await load(wasm);return reply({tools})}
   if(method!=='tools/call')return err(-32601,'Method not found');
   const out=(v:unknown,isError=false)=>reply({content:[{type:'text',text:JSON.stringify(v)}],isError});
   try{

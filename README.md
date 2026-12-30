@@ -6,7 +6,7 @@ A residential design studio for moving from a parcel or reference drawing to a c
 
 [Six concept sheets](public/modern-farmhouse.pdf) · [20-sheet building study](public/modern-farmhouse-study.pdf) · [Operating guide](OPERATIONS.md) · [Standards](STANDARDS.md) · [Security](SECURITY.md) · [Readiness assessment](READINESS.md)
 
-[Blood engine and verification evidence](docs/BLOOD.md) covers module responsibilities, numerical equivalence and the remaining web interfaces.
+[Blood engine and verification evidence](docs/BLOOD.md) maps sheet and CAD geometry, engineering batches, standards selection, proposal checks and history to their source and tests. Run `npm run coverage` to see the current language mix.
 
 ## Run locally
 
@@ -56,7 +56,7 @@ Follow [the recovery guide](docs/RECOVERY.md) to configure the key, back up the 
 - `npm run check` checks those links, builds the UI and routes, enforces line, function and branch coverage, checks the engine and lockfile, and tests the generated offline kit. It also exercises concurrent managed requests and encrypted recovery against synthetic accounts.
 - `npm audit --audit-level=low` checks the complete npm lockfile against the registry.
 - `sh build-engine.sh` uses Blood 0.0.27 with Clang and LLD 19 and Python 3. Review numerical changes before updating the reference digest in `scripts/preflight.mjs`.
-- `npm run equivalence` compares the release with the pinned 0.4.0 Git snapshot on Node.js 24.24.0, Linux x86-64. It needs the full Git history.
+- `npm run equivalence` compares the release with pinned 0.4 and 0.5 Git snapshots on Node.js 24.24.0, Linux x86-64. It needs the full Git history.
 - `npm run coverage:blood` instruments a separate symbolized build and requires the kit tests to reach every source function. It requires the Blood toolchain.
 - `node build-print.mjs --samples` regenerates the sample PDFs with Inkscape, Python and pypdf. It checks the sheet count, bookmarks, page size and preliminary status.
 - `npm run dev` builds once and starts the local server. Restart after edits.

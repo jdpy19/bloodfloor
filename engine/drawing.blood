@@ -1,0 +1,411 @@
+namespace fieldwork
+
+// BF-DRAW / BF-CAD. Model and R12 coordinates remain in inches until
+// a dimension is formatted for display. ISO 129-1 presentation policy:
+// size labels are model values, independent of the plotted sheet scale.
+//
+// Rows describe boxes, or point pairs for the R12 writer. Preserve far
+// edges explicitly. Reconstructing them from widths can round twice.
+@export("draw_bounds")
+pub fn draw_bounds(rows:[f64],points:bool,mut out:[f64]) -> bool {
+    if rows.len()%4!=0 || out.len()!=6 {return false}
+    let left=std.f64.INFINITY
+    let top=std.f64.INFINITY
+    let right= -std.f64.INFINITY
+    let bottom= -std.f64.INFINITY
+    for i in 0..(rows.len()/4) {
+        let r=ge_read(rows,i*4)
+        let x=if points {r.w} else {r.x+r.w}
+        let y=if points {r.d} else {r.y+r.d}
+        left=std.num.min(left,std.num.min(r.x,x))
+        top=std.num.min(top,std.num.min(r.y,y))
+        right=std.num.max(right,std.num.max(r.x,x))
+        bottom=std.num.max(bottom,std.num.max(r.y,y))
+    }
+    out[0]=left
+    out[1]=top
+    out[2]=right
+    out[3]=bottom
+    out[4]=right-left
+    out[5]=bottom-top
+    true
+}
+
+// Lower rows carry level + base offset, upper rows level + eave + rise.
+@export("draw_heights")
+pub fn draw_heights(rows:[f64],first:f64,mut out:[f64]) -> bool {
+    if rows.len()%4!=0 || out.len()!=2 {return false}
+    let low=first
+    let high= -std.f64.INFINITY
+    for i in 0..(rows.len()/4) {
+        let offset=i*4
+        let h=rows[offset+1]+rows[offset+2]+rows[offset+3]
+        if rows[offset]==0.0 {low=std.num.min(low,h)} else {high=std.num.max(high,h)}
+    }
+    out[0]=low
+    out[1]=high
+    true
+}
+
+@export("draw_scale")
+pub fn draw_scale(w:f64,d:f64,mut out:[f64]) -> bool {
+    if out.len()!=2 || !w.is_finite() || !d.is_finite() {return false}
+    // 36 x 24 at 48 drawing units per printed inch. Large framing banks
+    // can exceed every standard scale. Retain all members on the sheet.
+    let needed=std.num.max(w*48.0/1370.0,d*48.0/704.0)
+    let series=[24.0f64,48.0,64.0,96.0,128.0,192.0]
+    let den=192.0
+    for i in 0..6u64 {
+        if series[i]>=needed {den=series[i];break}
+    }
+    while den<needed {den*=2.0}
+    out[0]=den
+    out[1]=48.0/den
+    true
+}
+
+@export("draw_axis")
+pub fn draw_axis(p:f64,origin:f64,span:f64,k:f64,vertical:bool) -> f64 {
+    draw_position(p,origin,span,k,vertical)
+}
+
+priv fn draw_position(p:f64,origin:f64,span:f64,k:f64,vertical:bool) -> f64 {
+    let center=if vertical {561.0} else {864.0}
+    center+(p-origin-span/2.0)*k
+}
+
+@export("draw_mid")
+pub fn draw_mid(a:f64,d:f64) -> f64 { a+d/2.0 }
+
+@export("draw_schedule")
+pub fn draw_schedule(width:f64,length:f64,heading:bool) -> f64 {
+    std.num.min(if heading {16.0} else {17.0},(width-26.0)/std.num.max(1.0,length*0.67))
+}
+
+@export("draw_room")
+pub fn draw_room(w:f64,h:f64,k:f64,length:f64) -> i32 {
+    let width=k*w
+    let depth=k*h
+    if width<length*8.0+75.0 || depth<40.0 {0} else if width>125.0 && depth>48.0 {2} else {1}
+}
+
+@export("draw_room_size")
+pub fn draw_room_size(w:f64,d:f64,length:f64) -> f64 {
+    std.num.max(0.125,std.num.min(7.0,std.num.min(w/(length+2.0),d/3.0)))
+}
+
+priv fn draw_segment(mut out:[f64],i:u64,x:f64,y:f64,X:f64,Y:f64) {
+    out[i]=x
+    out[i+1]=y
+    out[i+2]=X
+    out[i+3]=Y
+}
+
+// Label anchor and the five strokes of a dimension. Rotate the whole
+// group for the perpendicular direction so tick and text offsets agree.
+@export("draw_dimension")
+pub fn draw_dimension(x:f64,y:f64,length:f64,k:f64,mut out:[f64]) -> bool {
+    if out.len()!=22 {return false}
+    let width=length*k
+    let end=x+width
+    out[0]=x+width/2.0
+    out[1]=y-9.0
+    draw_segment(mut out,2,x-6.0,y,end+6.0,y)
+    draw_segment(mut out,6,x,y-10.0,x,y+10.0)
+    draw_segment(mut out,10,x-4.0,y+4.0,x+4.0,y-4.0)
+    draw_segment(mut out,14,end,y-10.0,end,y+10.0)
+    draw_segment(mut out,18,end-4.0,y+4.0,end+4.0,y-4.0)
+    true
+}
+
+// For each sorted opening emit the solid before it, and finish with
+// the tail. Overlapping apertures remove their union. Keep the raw
+// adjacent intervals for the existing drafting label convention.
+@export("draw_wall")
+pub fn draw_wall(holes:[f64],x:f64,y:f64,vertical:bool,length:f64,t:f64,k:f64,mut out:[f64]) -> bool {
+    if holes.len()%2!=0 || out.len()!=7+2*holes.len() {return false}
+    let from=0.0
+    let raw=0.0
+    let best=0.0
+    let mid= -1.0
+    for i in 0..(holes.len()/2+1) {
+        let at=2*i
+        let offset=if at<holes.len() {holes[at]} else {length}
+        if offset-raw>best {
+            best=offset-raw
+            mid=(raw+offset)/2.0
+        }
+        let end=std.num.min(length,offset)
+        let width=if end>from+0.00000001 {end-from} else {0.0}
+        let r=ge_line(x,y,vertical,t,from,width)
+        draw_segment(mut out,3+4*i,r.x,r.y,r.w,r.d)
+        if at<holes.len() {
+            raw=offset+holes[at+1]
+            from=std.num.max(from,raw)
+        }
+    }
+    out[0]=if best*k>42.0 {1.0} else {0.0}
+    out[1]=if vertical {x} else {x+mid}
+    out[2]=if vertical {y+mid} else {y}
+    true
+}
+
+// Glazing and jamb lines in local inches. SVG retains its original
+// centerline datum, with plot-space offsets independent of scale.
+@export("draw_opening")
+pub fn draw_opening(v:[f64],vertical:bool,west:bool,north:bool,mut out:[f64]) -> bool {
+    if v.len()!=7 || out.len()!=22 {return false}
+    let r=ge_read(v,0)
+    let x=draw_mid(r.x,r.w)
+    let y=draw_mid(r.y,r.d)
+    let X=r.x+r.w
+    let Y=r.y+r.d
+    let offset=(v[6]/2.0+6.0)*(if west || north {-1.0} else {1.0})
+    if vertical {
+        draw_segment(mut out,0,x,r.y,x,Y)
+        draw_segment(mut out,4,r.x,r.y,X,r.y)
+        draw_segment(mut out,8,r.x,Y,X,Y)
+        draw_segment(mut out,12,v[4],r.y,v[4],Y)
+        out[16]=x+offset
+        out[17]=y
+        out[18]=if west {-22.0} else {22.0}
+        out[19]=4.0
+    } else {
+        draw_segment(mut out,0,r.x,y,X,y)
+        draw_segment(mut out,4,r.x,r.y,r.x,Y)
+        draw_segment(mut out,8,X,r.y,X,Y)
+        draw_segment(mut out,12,r.x,v[5],X,v[5])
+        out[16]=x
+        out[17]=y+offset
+        out[18]=0.0
+        out[19]=if north {-13.0} else {18.0}
+    }
+    out[20]=x
+    out[21]=y
+    true
+}
+
+// Centerline and ridge axes in plan. The text offset is in model units
+// for R12. Flat roofs retain a label but no ridge.
+@export("draw_ridge")
+pub fn draw_ridge(v:[f64],vertical:bool,mut out:[f64]) -> bool {
+    if v.len()!=4 || out.len()!=6 {return false}
+    let r=ge_read(v,0)
+    let x=draw_mid(r.x,r.w)
+    let y=draw_mid(r.y,r.d)
+    if vertical {draw_segment(mut out,0,x,r.y,x,r.y+r.d)}
+    else {draw_segment(mut out,0,r.x,y,r.x+r.w,y)}
+    out[4]=x
+    out[5]=r.y-10.0
+    true
+}
+
+@export("draw_member")
+pub fn draw_member(v:[f64],vertical:bool,mut out:[f64]) -> bool {
+    if v.len()!=4 || out.len()!=6 {return false}
+    let r=ge_read(v,0)
+    draw_segment(mut out,0,r.x,r.y,r.x+r.w,r.y+r.d)
+    out[4]=draw_mid(r.x,r.w)+(if vertical {6.0} else {0.0})
+    out[5]=draw_mid(r.y,r.d)-(if vertical {0.0} else {6.0})
+    true
+}
+
+// Shared tread lines and label anchors. The lower floor and upper floor
+// use the same plan coordinates and differ only in the direction legend.
+@export("draw_stairs")
+pub fn draw_stairs(v:[f64],vertical:bool,tread:f64,mut out:[f64]) -> bool {
+    if v.len()!=4 || out.len()<4 || out.len()%4!=0 {return false}
+    let r=ge_read(v,0)
+    let x=draw_mid(r.x,r.w)
+    let y=draw_mid(r.y,r.d)
+    out[0]=x
+    out[1]=y
+    out[2]=if vertical {r.x+r.w+7.0} else {x}
+    out[3]=if vertical {y} else {r.y-7.0}
+    for i in 1..(out.len()/4) {
+        let step=i.to_f64()*tread
+        if vertical {draw_segment(mut out,i*4,r.x,r.y+step,r.x+r.w,r.y+step)}
+        else {draw_segment(mut out,i*4,r.x+step,r.y,r.x+step,r.y+r.d)}
+    }
+    true
+}
+
+// Local projection frame. A section always faces the positive axis.
+// The north and east elevations reflect plan coordinates before scaling.
+priv fn draw_origin(x:f64,w:f64,flip:bool) -> f64 {
+    if flip {-x-w} else {x}
+}
+
+@export("draw_projection")
+pub fn draw_projection(v:[f64],along:bool,flip:bool,low:f64,high:f64,mut out:[f64]) -> bool {
+    if v.len()!=4 || out.len()!=4 {return false}
+    let span=if along {v[2]} else {v[3]}
+    out[0]=draw_origin(if along {v[0]} else {v[1]},span,flip)
+    out[1]= -high
+    out[2]=span
+    out[3]=high-low
+    true
+}
+
+priv fn draw_x(view:[f64],x:f64) -> f64 { draw_position(x,view[0],view[2],view[4],false) }
+priv fn draw_y(view:[f64],y:f64) -> f64 { draw_position(y,view[1],view[3],view[4],true) }
+
+// Wall heights in elevations use the difference of two plotted datums.
+// Section cuts use the scaled model height. Preserve that rounding order.
+@export("draw_face")
+pub fn draw_face(view:[f64],origin:f64,length:f64,flip:bool,level:f64,above:f64,height:f64,section:bool,mut out:[f64]) -> bool {
+    if view.len()!=5 || out.len()!=4 {return false}
+    let top=if above.is_finite() {above} else {level+height}
+    let y=draw_y(view,-top)
+    let h=if section {(top-level)*view[4]} else {draw_y(view,-level)-y}
+    draw_segment(mut out,0,draw_x(view,draw_origin(origin,length,flip)),y,length*view[4],h)
+    true
+}
+
+@export("draw_window")
+pub fn draw_window(view:[f64],origin:f64,length:f64,flip:bool,z:f64,sill:f64,h:f64,offset:f64,width:f64,mut out:[f64]) -> bool {
+    if view.len()!=5 || out.len()!=15 {return false}
+    let k=view[4]
+    let u=if flip {length-offset-width} else {offset}
+    let x=draw_x(view,draw_origin(origin,length,flip))+u*k
+    let y=draw_y(view,-z-sill-h)
+    let d=width*k
+    let t=h*k
+    let cx=x+d/2.0
+    let cy=y+t/2.0
+    draw_segment(mut out,0,x,y,d,t)
+    draw_segment(mut out,4,x,cy,x+d,cy)
+    draw_segment(mut out,8,cx,y,cx,y+t)
+    out[12]=x-3.0
+    out[13]=y-10.0
+    out[14]=x+d+3.0
+    true
+}
+
+// Roof profiles retain a local eave datum. Subtract the pitch rise from
+// the datum before scaling in section, after scaling in elevation.
+@export("draw_roof")
+pub fn draw_roof(view:[f64],box:[f64],along:bool,flip:bool,section:bool,z:f64,knee:f64,pitch:f64,shape:i32,cut:f64,mut out:[f64]) -> bool {
+    if view.len()!=5 || box.len()!=4 || out.len()!=8 {return false}
+    let r=ge_read(box,0)
+    let origin=if along {r.x} else {r.y}
+    let span=if along {r.w} else {r.d}
+    let gable=if along {shape==1} else {shape==0}
+    let x=draw_x(view,draw_origin(origin,span,flip))
+    let width=span*view[4]
+    let end=if section {draw_x(view,origin+span)} else {x+width}
+    let y=draw_y(view,-z-knee)
+    let rise=if section && !gable {
+        ge_height(r,0.0,pitch,shape,if along {r.x} else {cut},if along {cut} else {r.y})
+    } else {ge_rise(r.w,r.d,pitch,shape)}
+    let top=if section {draw_y(view,-z-knee-rise)} else {y-rise*view[4]}
+    draw_segment(mut out,0,x,y,end,top)
+    draw_segment(mut out,4,(x+end)/2.0,width,y-top,if gable {1.0} else {0.0})
+    true
+}
+
+@export("draw_intersects")
+pub fn draw_intersects(a:f64,width:f64,cut:f64) -> bool { a<=cut && a+width>=cut }
+
+// Subtract stair voids from a cut through a plate. At most one new
+// interval can be created by each void. Keep intervals in ascending order
+// even when the stairs arrive unsorted, overlap or span the whole plate.
+@export("draw_plate")
+pub fn draw_plate(view:[f64],holes:[f64],x:f64,width:f64,z:f64,depth:f64,porch:bool,mut out:[f64]) -> i32 {
+    if view.len()!=5 || holes.len()%2!=0 || out.len()!=6+holes.len() {return -1}
+    let n:u64=6
+    out[4]=x
+    out[5]=x+width
+    for j in 0..(holes.len()/2) {
+        let lo=holes[2*j]
+        let hi=lo+holes[2*j+1]
+        if !lo.is_finite() || !hi.is_finite() || hi<lo {return -1}
+        let i:u64=4
+        while i<n {
+            let a=out[i]
+            let b=out[i+1]
+            if lo>=b || hi<=a {
+                i+=2
+            } else if lo<=a && hi>=b {
+                n-=2
+                for k in i..n {out[k]=out[k+2]}
+            } else if lo>a && hi<b {
+                let k=n
+                while k>i+2 {k-=1;out[k+2]=out[k]}
+                n+=2
+                out[i+1]=lo
+                out[i+2]=hi
+                out[i+3]=b
+                i+=4
+            } else {
+                out[i]=if lo>a {a} else {hi}
+                out[i+1]=if lo>a {lo} else {b}
+                i+=2
+            }
+        }
+    }
+    let y=draw_y(view,-z)
+    let h=view[4]*depth
+    out[0]=y
+    out[1]=h
+    out[2]=if porch {draw_x(view,x+width/2.0)} else {draw_x(view,x)-12.0}
+    out[3]=if porch {y+h+22.0} else {y+10.0}
+    for j in 2..(n/2) {
+        let a=out[2*j]
+        let b=out[2*j+1]
+        out[2*j]=draw_x(view,a)
+        out[2*j+1]=(b-a)*view[4]
+    }
+    n.to_i32()
+}
+
+// Path order is move (x,y), then alternating vertical and horizontal
+// strokes. End at the upper finished level without an extra tread.
+@export("draw_flight")
+pub fn draw_flight(view:[f64],x:f64,reverse:bool,run:f64,rise:f64,lower:f64,tread:f64,mut out:[f64]) -> bool {
+    if view.len()!=5 || out.len()<3 || out.len()%2!=1 {return false}
+    let n=out.len()/2
+    let start=if reverse {x+run} else {x}
+    let dir=if reverse {-1.0} else {1.0}
+    out[0]=draw_x(view,start)
+    out[1]=draw_y(view,-lower)
+    for i in 1..(n+1) {
+        let step=i.to_f64()
+        out[2*i]=draw_y(view,-lower-geom_step_height(rise,step,n.to_f64()))
+        if i<n {out[2*i+1]=draw_x(view,start+step*dir*tread)}
+    }
+    true
+}
+
+test "BF-DRAW sheet fit and opening union preserve local inch labels" {
+    let scale:[f64;2]=[0.0;2]
+    assert draw_scale(685.0,352.0,mut scale)
+    assert scale[0]==24.0 && scale[1]==2.0
+    assert draw_scale(685.001,352.0,mut scale)
+    assert scale[0]==48.0
+    assert !draw_scale(std.f64.NAN,50.0,mut scale)
+    let holes:[f64;4]=[20.0,35.0,45.0,15.0]
+    let v:[f64;15]=[0.0;15]
+    assert draw_wall(holes,4.0,8.0,false,110.0,6.0,1.0,mut v)
+    assert v[0]==1.0 && v[1]==89.0 && v[2]==8.0
+    assert v[5]==20.0 && v[9]==0.0 && v[11]==64.0 && v[13]==50.0
+}
+
+test "BF-DRAW section clips unordered and overlapping flight voids" {
+    let view:[f64;5]=[0.0,0.0,100.0,80.0,1.0]
+    let holes:[f64;8]=[60.0,20.0,10.0,20.0,20.0,20.0,90.0,25.0]
+    let v:[f64;14]=[0.0;14]
+    assert draw_plate(view,holes,0.0,100.0,0.0,8.0,false,mut v)==10
+    assert v[4]==814.0 && v[5]==10.0 && v[6]==854.0 && v[7]==20.0
+    assert v[8]==894.0 && v[9]==10.0
+    assert draw_plate(view,holes,0.0,100.0,0.0,8.0,false,mut v[..6])== -1
+    assert draw_intersects(3.0,10.0,13.0)
+    assert !draw_intersects(3.0,10.0,13.001)
+}
+
+// Bound each loop driver before constructing a template scene. Plan-only
+// calls supply positive placeholders for unused vertical dimensions.
+priv fn draw_inputs(p:[f64]) -> bool {
+    for n in p {if !n.is_finite() || n<=0.0 || n>4096.0 {return false}}
+    p[5]<=100.0 && p[5]==std.f64.floor(p[5])
+}

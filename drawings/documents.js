@@ -1,4 +1,5 @@
-import {blood} from '../domain/blood.js';
+import {tape,values,limits,boxData,mid,member,ridge,cuts,jambs,flight as stairPlan} from './geometry.js';
+import {blood,vector} from '../domain/blood.js';
 import {escapeMarkup as esc} from './markup.js';
 // All graphic coordinates are recomputed from the same object model. Keep
 // identity, confidence and size legible when printed at full sheet size.
@@ -13,8 +14,8 @@ const rect=(x,y,w,h,fill='none',stroke=ink,sw=1.5,dash='')=>'<rect x="'+n(x)+'" 
 const tx=(x,y,s,size=16,c=ink,align='start',bold=500)=>'<text x="'+n(x)+'" y="'+n(y)+'" font-size="'+size+'" font-weight="'+bold+'" text-anchor="'+align+'" fill="'+c+'">'+esc(s)+'</text>';
 const group=(o,v)=>'<g data-entity="'+o.id+'">'+v+'</g>';
 function bounds(rectangles){
-  const x=Math.min(...rectangles.map(r=>r.x)),y=Math.min(...rectangles.map(r=>r.y));
-  return {x,y,w:Math.max(...rectangles.map(r=>r.x+r.w))-x,d:Math.max(...rectangles.map(r=>r.y+r.d))-y};
+  const [x,y,,,w,d]=limits(rectangles);
+  return {x,y,w,d};
 }
 function sheet(code,title,subtitle,body,scale,warning){
   const ids={24:'½″',48:'¼″',64:'3/16″',96:'⅛″',128:'3/32″',192:'1/16″'};
@@ -30,21 +31,18 @@ function sheet(code,title,subtitle,body,scale,warning){
   return {code,title,svg};
 }
 function viewport(b){
-  // Large arrays of framing members can exceed the plot window even
-  // at the smallest standard scale. Keep all members inside the sheet.
-  const needed=Math.max(b.w*48/1370,b.d*48/704);
-  let den=[24,48,64,96,128,192].find(s=>s>=needed)??192;
-  while(den<needed)den*=2;
-  const k=48/den,X=x=>864+(x-b.x-b.w/2)*k,Y=y=>561+(y-b.y-b.d/2)*k;
+  const [den,k]=values('draw_scale',2,b.w,b.d),view=[...boxData(b),k];
+  const X=x=>blood().draw_axis(x,b.x,b.w,k,false),Y=y=>blood().draw_axis(y,b.y,b.d,k,true);
+  const stroke=([x,y,a,b],...style)=>line(X(x),Y(y),X(a),Y(b),...style);
   const box=(r,...options)=>rect(X(r.x),Y(r.y),r.w*k,r.d*k,...options);
   function dim(x,y,end,vertical=false){
     if(vertical)return '<g transform="translate('+n(x)+' '+n(y)+') rotate(-90)">'+dim(0,0,end)+'</g>';
-    const label=inch(end),L=end*k;
-    return line(x-6,y,x+L+6,y,pen,1.1)+[x,x+L].map(a=>line(a,y-10,a,y+10,pen,1)+line(a-4,y+4,a+4,y-4,ink,1.8)).join('')+
-      tx(x+L/2,y-9,label,17,ink,'middle',550);
+    const v=values('draw_dimension',22,x,y,end,k);
+    return line(...v.slice(2,6),pen,1.1)+[6,14].map(i=>line(...v.slice(i,i+4),pen,1)+line(...v.slice(i+4,i+8),ink,1.8)).join('')+
+      tx(v[0],v[1],inch(end),17,ink,'middle',550);
   }
   const measure=()=>dim(X(b.x),Y(b.y)-45,b.w)+dim(X(b.x)-47,Y(b.y+b.d),b.d,true);
-  return {k,X,Y,den,box,dim,measure};
+  return {k,X,Y,den,box,stroke,measure,view};
 }
 function modelBounds(m,index){
   const rows=[...m.floors,...m.roofs,...m.walls.map(index.wallDepth),...m.stairs.map(stairBox),...m.spaces,...m.footings.map(f=>lineBox(f,f.width??0))];
@@ -61,15 +59,15 @@ function plan(m,index,l,i,mode){
   if(roof)rows.push(...on('roofs',l.id));
   if(frame)for(const r of on('members',l.id))for(const j of [0,r.count-1])rows.push(lineBox(repeatMember(r,j),r.width??0));
   const b=rows.length?bounds(rows):modelBounds(m,index);
-  const {X,Y,k,den,box,measure}=viewport(b);
+  const {X,Y,k,den,box,stroke,measure}=viewport(b);
   let v=tx(1615,191,'N',19,ink,'middle',700)+path('M1615 201l-10 32 10 -7 10 7Z',ink,1.5,'',ink);
-  const center=(r,str,dy=5,color=ink,sz=15)=>tx(X(r.x+r.w/2),Y(r.y+r.d/2)+dy,str,sz,color,'middle',600);
+  const center=(r,str,dy=5,color=ink,sz=15)=>{const [x,y]=mid(r);return tx(X(x),Y(y)+dy,str,sz,color,'middle',600)};
   for(const f of all)v+=group(f,box(f,f.use==='Porch'?'#edf5f3':'#fcfdfd',pen,1.9)+(f.use==='Porch'?center(f,f.id+' · '+f.use):''));
   if(mode==='plan')for(const r of on('spaces',l.id)){
-    const ww=k*r.w,h=k*r.d,short=ww<r.name.length*8+75||h<40;
+    const size=blood().draw_room(r.w,r.d,k,r.name.length),short=!size;
     const label=short?r.id:r.id+' · '+r.name;
     v+=group(r,box(r,'#f1f6f8',pale,1,'5 4')+center(r,label,short?5:-2,ink,short?13:16)+
-      (!short&&ww>125&&h>48?center(r,inch(r.w)+' × '+inch(r.d),18,pen,14):''));
+      (size===2?center(r,inch(r.w)+' × '+inch(r.d),18,pen,14):''));
   }
   for(const w of on('walls',l.id)){
     const r=wallDepth(w);
@@ -77,57 +75,48 @@ function plan(m,index,l,i,mode){
     const t=thickness(w);
     let result=box(r,w.support==='Bearing'?aqua:ink,ink,1);
     const holes=hosted(w.id);
-    const solids=[0,...holes.flatMap(o=>[o.offset,o.offset+o.w]),w.length];
-    let mid=-1,len=0;
-    for(let s=0;s<solids.length;s+=2){
-      const a=solids[s],b=solids[s+1];
-      if(b-a>len){mid=(a+b)/2;len=b-a;}
-    }
-    if(len*k>42){
-      const x=X(w.x+(w.axis==='X'?mid:0)),y=Y(w.y+(w.axis==='Y'?mid:0));
+    const [show,u,z]=cuts(w,t,holes,k);
+    if(show){
+      const x=X(u),y=Y(z);
       result+=rect(x-18,y-9,36,18,'white',ink,1)+tx(x,y+4.5,w.id,12,ink,'middle',700);
     }
     v+=group(w,result);
     for(const o of holes){
       const r=lineBox(w,t,o.offset,o.w);
-      const horizontal=w.axis==='X',windo=['Window','Dormer'].includes(o.type);
+      const windo=['Window','Dormer'].includes(o.type),a=jambs(r,w,t);
       let body=box(r,'white',windo?aqua:pen,1.4);
-      if(windo)body+=horizontal?line(X(r.x),Y(w.y),X(r.x+r.w),Y(w.y),aqua):line(X(w.x),Y(r.y),X(w.x),Y(r.y+r.d),aqua);
-      const x=X(r.x+r.w/2)+(horizontal?0:w.side==='West'?-22:22),y=Y(r.y+r.d/2)+(horizontal?(w.side==='North'?-13:18):4);
+      if(windo)body+=stroke(a.slice(12,16),aqua);
+      const x=X(a[20])+a[18],y=Y(a[21])+a[19];
       body+=tx(x,y,o.id,12,windo?aqua:pen,'middle',700);
       v+=group(o,body);
     }
   }
   if(!foot&&!roof)for(const s of m.stairs.filter(s=>[s.level,s.to].includes(l.id))){
-    const r=stairBox(s),h=['East','West'].includes(s.dir);
+    const r=stairBox(s),{v:steps,label}=stairPlan(r,s,l.id);
     let body=box(r,'white',aqua,1.8);
-    for(let j=1;j<s.risers-1;j++)body+=h?line(X(s.x+s.tread*j),Y(s.y),X(s.x+s.tread*j),Y(s.y+r.d),pen,1.1):line(X(s.x),Y(s.y+s.tread*j),X(s.x+r.w),Y(s.y+s.tread*j),pen,1.1);
-    const up=l.id===s.level;
-    const dir=up?s.dir:({North:'South',South:'North',East:'West',West:'East'})[s.dir];
-    body+=rect(X(r.x+r.w/2)-19,Y(r.y+r.d/2)-10,38,20,'white',aqua,1)+center(r,(up?'UP ':'DN ')+dir[0],4,aqua,12);
+    for(let j=4;j<steps.length;j+=4)body+=stroke(steps.slice(j,j+4),pen,1.1);
+    body+=rect(X(steps[0])-19,Y(steps[1])-10,38,20,'white',aqua,1)+center(r,label.slice(0,4),4,aqua,12);
     v+=group(s,body);
   }
   if(foot)for(const f of on('footings',l.id)){
     const q=lineBox(f,f.width??0);
     const from=lineBox(f);
     v+=group(f,(f.width?box(q,'#e4efeb',aqua,1.75):'')+
-      line(X(from.x),Y(from.y),X(from.x+from.w),Y(from.y+from.d),f.width?aqua:gold,2.1,'11 4')+
+      stroke(member(from,f),f.width?aqua:gold,2.1,'11 4')+
       center(q,f.id+(f.width?'':' · TBD'),f.axis==='X'?-12:5,f.width?aqua:gold));
   }
   if(frame)for(const r of on('members',l.id)){
     let body='';
     for(let j=0;j<r.count;j++){
-      const member=repeatMember(r,j),a=lineBox(member);
-      if(r.width)body+=box(lineBox(member,r.width),'#deebe7',aqua,.9);
-      body+=line(X(a.x),Y(a.y),X(a.x+a.w),Y(a.y+a.d),r.width?aqua:gold,1,r.width?'':'6 3');
+      const item=repeatMember(r,j),a=lineBox(item);
+      if(r.width)body+=box(lineBox(item,r.width),'#deebe7',aqua,.9);
+      body+=stroke(member(a,item),r.width?aqua:gold,1,r.width?'':'6 3');
     }
     v+=group(r,body+center(lineBox(r),r.id+' × '+r.count,-9,aqua));
   }
   if(roof)for(const r of on('roofs',l.id)){
-    const midX=X(r.x+r.w/2),midY=Y(r.y+r.d/2);
     let body=box(r,'#edf5f3',aqua,2.5);
-    if(r.shape==='Gable X')body+=line(X(r.x),midY,X(r.x+r.w),midY,aqua,2,'9 3');
-    if(r.shape==='Gable Y')body+=line(midX,Y(r.y),midX,Y(r.y+r.d),aqua,2,'9 3');
+    if(r.shape.startsWith('Gable'))body+=stroke(ridge(r),aqua,2,'9 3');
     v+=group(r,body+center(r,r.id+' · '+r.shape+' · '+n(r.pitch)+'/12',-13,aqua,18));
   }
   if((frame&&!on('members',l.id).length)||(foot&&!on('footings',l.id).length))v+=center(b,'NO '+(foot?'FOOTINGS':'FRAMING')+' ENTERED · REFERENCE PLAN ONLY',0,gold,20);
@@ -137,45 +126,47 @@ function plan(m,index,l,i,mode){
   return sheet(code,title+' · '+l.id,l.name+'    /    Finished floor '+inch(l.z)+'    /    Overall extents shown. See component schedules for local coordinates.',v+measure(),den,caption);
 }
 
-function heightBounds(m,index){
+function projection(m,index,along,flip,b=modelBounds(m,index)){
   const {levels,byId}=index;
-  return {low:Math.min(levels[0].z,...m.footings.map(f=>byId[f.level].z+(f.base??0)),...m.floors.map(f=>byId[f.level].z-byId[f.assembly].thickness)),
-    high:Math.max(...m.roofs.map(r=>byId[r.level].z+r.knee+roofRise(r)),...levels.map(l=>l.z+l.height))};
+  const heights=[
+    ...m.footings.flatMap(f=>[0,byId[f.level].z,f.base??0,0]),
+    ...m.floors.flatMap(f=>[0,byId[f.level].z,-byId[f.assembly].thickness,0]),
+    ...m.roofs.flatMap(r=>[1,byId[r.level].z,r.knee,roofRise(r)]),
+    ...levels.flatMap(l=>[1,l.z,l.height,0])];
+  const [,[low,high]]=tape('draw_heights',2,heights,levels[0].z);
+  const [,[x,y,w,d]]=tape('draw_projection',4,boxData(b),along,flip,low,high);
+  const paper=viewport({x,y,w,d}),{view}=paper;
+  const face=(r,length,l,above,height,section)=>tape('draw_face',4,view,offset(r),length,flip,l.z,above?.z??NaN,height,section)[1];
+  const offset=r=>along?r.x:r.y,span=r=>along?r.w:r.d;
+  const roof=(r,section,cut)=>vector(boxData(r),(p,n)=>tape('draw_roof',8,view,p,n,along,flip,section,byId[r.level].z,r.knee,r.pitch,['Gable X','Gable Y','Flat'].indexOf(r.shape),cut)[1]);
+  return {...paper,offset,span,face,roof};
 }
 function elevation(m,index,side,i){
   const {levels,byId,hosted}=index;
   const alongX=['South','North'].includes(side),flip=['North','East'].includes(side);
-  const dir=flip?-1:1,project=p=>alongX?p.x:p.y;
-  const b=modelBounds(m,index),{low,high}=heightBounds(m,index);
-  const span=alongX?b.w:b.d;
-  const {X,Y,den,k,measure}=viewport({x:dir*project(b)-(flip?span:0),y:-high,w:span,d:high-low});
-  const left=(p,w)=>X(project(p)*dir-(flip?w:0));
+  const {Y,den,measure,offset,face,roof,view}=projection(m,index,alongX,flip);
   let v='';
   for(const l of levels){
     const above=levels[levels.indexOf(l)+1];
     for(const w of m.walls.filter(w=>w.level===l.id&&w.side===side)){
       const r=m.roofs.find(r=>r.level===l.id&&roofHeightAt(r,w)!==null);
-      const end=above?above.z:l.z+(r?r.knee:l.height);
-      const x=left(w,w.length),y=Y(-end),bottom=Y(-l.z);
-      v+=group(w,rect(x,y,w.length*k,bottom-y,'#f5f9fa',ink,2));
+      v+=group(w,rect(...face(w,w.length,l,above,r?r.knee:l.height,false),'#f5f9fa',ink,2));
     }
   }
   for(const r of m.roofs){
-    const width=alongX?r.w:r.d,x=left(r,width),y=Y(-byId[r.level].z-r.knee),top=y-roofRise(r)*k,end=x+width*k;
-    const gable=alongX?r.shape==='Gable Y':r.shape==='Gable X';
-    const body=gable?path('M'+x+' '+y+'L'+(x+end)/2+' '+top+'L'+end+' '+y+'Z',ink,2,'','#edf3f3'):rect(x,top,width*k,y-top,'#deebe9',ink,2);
-    v+=group(r,body+tx((x+end)/2,top-12,r.id+' · '+n(r.pitch)+'/12',15,aqua,'middle',600));
+    const [x,y,end,top,cx,w,h,gable]=roof(r,false,0);
+    const body=gable?path('M'+x+' '+y+'L'+cx+' '+top+'L'+end+' '+y+'Z',ink,2,'','#edf3f3'):rect(x,top,w,h,'#deebe9',ink,2);
+    v+=group(r,body+tx(cx,top-12,r.id+' · '+n(r.pitch)+'/12',15,aqua,'middle',600));
   }
   for(const w of m.walls.filter(w=>w.side===side)){
     const h=byId[w.level].z;
     for(const o of hosted(w.id)){
-      const x=left(w,w.length)+(flip?w.length-o.offset-o.w:o.offset)*k,y=Y(-h-o.sill-o.h),d=o.w*k,t=o.h*k;
-      let body=rect(x,y,d,t,'white',ink,1.8);
-      if(['Window','Dormer'].includes(o.type)){
-        body+=line(x,y+t/2,x+d,y+t/2,pen,1)+line(x+d/2,y,x+d/2,y+t,pen,1);
-      }
-      if(o.type==='Dormer')body+=path('M'+(x-3)+' '+y+'L'+(x+d/2)+' '+(y-10)+'L'+(x+d+3)+' '+y,pen,1.3,'4 2');
-      if(d>22)body+=tx(x+d/2,y-14,o.id,13,aqua,'middle',600);
+      const [,a]=tape('draw_window',15,view,offset(w),w.length,flip,h,o.sill,o.h,o.offset,o.w);
+      const [,y,d,,,,,,cx]=a;
+      let body=rect(...a.slice(0,4),'white',ink,1.8);
+      if(['Window','Dormer'].includes(o.type))body+=line(...a.slice(4,8),pen,1)+line(...a.slice(8,12),pen,1);
+      if(o.type==='Dormer')body+=path('M'+a[12]+' '+y+'L'+cx+' '+a[13]+'L'+a[14]+' '+y,pen,1.3,'4 2');
+      if(d>22)body+=tx(cx,y-14,o.id,13,aqua,'middle',600);
       v+=group(o,body);
     }
   }
@@ -183,36 +174,33 @@ function elevation(m,index,side,i){
   return sheet('A20'+i,side+' elevation','Exterior projections by wall face. Overall envelope includes modeled plates, foundations and roof extents.',v+measure(),den,'Orthographic study. Hidden surfaces may overlap. Dormer symbols do not resolve roof cuts. Verify all grades, porch supports and ties.');
 }
 function roofHeightAt(r,w){
-  const x=w.x+(w.axis==='X'?w.length/2:0),y=w.y+(w.axis==='Y'?w.length/2:0);
+  const [x,y]=mid(lineBox(w));
   return roofHeight(r,x,y);
 }
 
 function section(m,index,flight,i,dimensions){
-  const {byId,wallDepth}=index,b=modelBounds(m,index),{low,high}=heightBounds(m,index);
+  const {byId,wallDepth}=index,b=modelBounds(m,index);
   const alongX=!!flight&&['East','West'].includes(flight.dir);
-  const cut=flight?((alongX?flight.y:flight.x)+flight.width/2):b.x+b.w/2;
-  const intersects=r=>alongX?r.y<=cut&&r.y+r.d>=cut:r.x<=cut&&r.x+r.w>=cut;
-  const span=r=>alongX?r.w:r.d,offset=r=>alongX?r.x:r.y;
-  const {X,Y,k,den,measure}=viewport({x:offset(b),y:-high,w:span(b),d:high-low});
+  const cut=flight?blood().draw_mid(alongX?flight.y:flight.x,flight.width):mid(b)[0];
+  const intersects=r=>blood().draw_intersects(alongX?r.y:r.x,alongX?r.d:r.w,cut);
+  const {X,Y,k,den,measure,view,offset,span,face,roof:profileAt}=projection(m,index,alongX,false,b);
   let v='';
   for(const f of m.floors.filter(intersects)){
-    const x=offset(f),z=byId[f.level].z,y=Y(-z),h=k*byId[f.assembly].thickness;
-    let segments=[[x,x+span(f)]];
-    for(const s of m.stairs.filter(s=>s.to===f.level)){
-      const r=stairBox(s);
-      if(!intersects(r))continue;
-      segments=segments.flatMap(([a,b])=>[[a,Math.min(b,offset(r))],[Math.max(a,offset(r)+span(r)),b]]).filter(([a,b])=>b>a);
-    }
-    v+=group(f,segments.map(([a,b])=>rect(X(a),y,(b-a)*k,h,'#dce7ea',pen,1.5)).join('')+(f.use==='Porch'?tx(X(x+span(f)/2),y+h+22,f.id+' '+inch(z),15,pen,'middle'):tx(X(x)-12,y+10,f.id+' '+inch(z),15,pen,'end')));
+    const z=byId[f.level].z,porch=f.use==='Porch';
+    const holes=m.stairs.filter(s=>s.to===f.level).map(stairBox).filter(intersects).flatMap(r=>[offset(r),span(r)]);
+    const [used,a]=vector(holes,(p,n)=>tape('draw_plate',6+n,view,p,n,offset(f),span(f),z,byId[f.assembly].thickness,porch));
+    let body='';
+    for(let j=4;j<used;j+=2)body+=rect(a[j],a[0],a[j+1],a[1],'#dce7ea',pen,1.5);
+    v+=group(f,body+tx(a[2],a[3],f.id+' '+inch(z),15,pen,porch?'middle':'end'));
   }
   for(const w of m.walls){
     const r=wallDepth(w);
     if(!intersects(r))continue;
     const level=byId[w.level],above=index.levels.find(l=>l.z>level.z);
     const roof=m.roofs.find(r=>r.level===w.level&&intersects(r));
-    const z=level.z,top=above?above.z:z+(roof&&w.side!=='Interior'?roof.knee:level.height);
+    const wall=face(r,span(r),level,above,roof&&w.side!=='Interior'?roof.knee:level.height,true);
     const openings=index.hosted(w.id).filter(o=>intersects(lineBox(w,index.thickness(w),o.offset,o.w)));
-    v+=group(w,rect(X(offset(r)),Y(-top),span(r)*k,(top-z)*k,ink)+openings.map(o=>rect(X(offset(r)),Y(-z-o.sill-o.h),span(r)*k,o.h*k,'white',ink)).join(''));
+    v+=group(w,rect(...wall,ink)+openings.map(o=>rect(wall[0],Y(-level.z-o.sill-o.h),wall[2],o.h*k,'white',ink)).join(''));
   }
   for(const f of m.footings){
     const r=lineBox(f,f.width||0);
@@ -220,22 +208,15 @@ function section(m,index,flight,i,dimensions){
     v+=group(f,rect(X(offset(r)),Y(-byId[f.level].z-f.base-f.depth),span(r)*k,f.depth*k,'#dae9e2',ink,1.5));
   }
   for(const r of m.roofs.filter(intersects)){
-    const h=byId[r.level].z+r.knee;
-    const x=X(offset(r)),end=X(offset(r)+span(r)),y=Y(-h);
-    const gable=alongX?r.shape==='Gable Y':r.shape==='Gable X';
-    // Use the roof plane relative to the eave. Keep the datum separate so
-    // a large level elevation cannot round away a shallow rise.
-    const rise=gable?roofRise(r):roofHeight({...r,knee:0},alongX?r.x:cut,alongX?cut:r.y);
-    const z=Y(-h-rise);
-    const profile=gable?'M'+x+' '+y+'L'+(x+end)/2+' '+z+'L'+end+' '+y:'M'+x+' '+z+'H'+end;
-    v+=group(r,path(profile,aqua,3)+tx((x+end)/2,z-13,r.id+' · '+n(r.pitch)+'/12',15,aqua,'middle',600));
+    const [x,y,end,z,cx,,,gable]=profileAt(r,true,cut);
+    const profile=gable?'M'+x+' '+y+'L'+cx+' '+z+'L'+end+' '+y:'M'+x+' '+z+'H'+end;
+    v+=group(r,path(profile,aqua,3)+tx(cx,z-13,r.id+' · '+n(r.pitch)+'/12',15,aqua,'middle',600));
   }
   if(flight){
     const s=flight,{run,rise}=dimensions,lower=byId[s.level].z;
-    const dir=['North','West'].includes(s.dir)?-1:1;
-    const start=offset(s)+(dir===1?0:run);
-    let d='M'+X(start)+' '+Y(-lower);
-    for(let j=0;j<s.risers;j++)d+=' V'+Y(-lower-blood().geom_step_height(rise,j+1,s.risers))+(j<s.risers-1?' H'+X(start+(j+1)*dir*s.tread):'');
+    const [,a]=tape('draw_flight',2*s.risers+1,view,offset(s),['North','West'].includes(s.dir),run,rise,lower,s.tread);
+    let d='M'+a[0]+' '+a[1];
+    for(let j=2;j<a.length;j++)d+=(j%2?' H':' V')+a[j];
     v+=group(s,path(d,aqua,3));
   }
   const title=flight?'Stair profile · '+flight.id:'Building section';
@@ -253,8 +234,7 @@ function schedules(m,report,index){
         let x=68;
         for(const [i,[key,width]] of columns.entries()){
           const label=String(heading?key:items[i]);
-          const max=width-26;
-          const scale=Math.min(heading?16:17,max/Math.max(1,label.length*.67));
+          const scale=blood().draw_schedule(width,label.length,heading);
           body+=tx(x,y,label,scale,heading?aqua:ink,'start',heading?650:500);
           x+=width;
         }

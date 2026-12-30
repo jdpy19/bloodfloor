@@ -784,3 +784,77 @@ test "one floor, no roof, no fabrication assumptions" {
     assert out[ge_screen(11)]==2.0
     assert out[403]==200.0
 }
+
+// BF-MODEL. Object IDs are global. Resolve a reference against its required
+// collection so a wall cannot stand in for a level with the same ID.
+// Rows are [collection, ID, ...references] in the geometry wire order.
+// Failure encodes row * 4 plus ID, first reference, second reference, or
+// same-level stair. This keeps source text and UI labels in the caller.
+priv fn ge_identifier(id: [u8]) -> bool {
+    if id.len() == 0 || id.len() > 16 || id[0] < 65 || id[0] > 90 { return false }
+    for c in id {
+        if !(c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95) { return false }
+    }
+    true
+}
+
+priv fn ge_reference(kind: u64, column: u64) -> u64 {
+    // 10 terminates the reference columns. Assemblies use index 9.
+    if kind == 0 || kind == 9 { return 10 }
+    if column == 2 {
+        if kind == 3 { return 2 } // opening to wall
+        return 0 // level
+    }
+    if column == 3 {
+        if kind == 1 || kind == 2 || kind == 4 { return 9 }
+        if kind == 5 { return 0 } // second stair level
+    }
+    10
+}
+
+@export("geom_network")
+pub fn geom_network(bytes: [u8]) -> i32 {
+    let doc = try { std.json.Doc.parse_bytes(bytes)? } catch { std.json.Bad{..} => return 1 }
+    let rows = doc.root()
+    if !rows.is_array() || rows.len() > 706 { return 1 }
+    let index = Map.new<str,u64>()
+    let scan = rows.elems()
+    let code: i32 = 1
+    while scan.next(rows) is .Some(row) {
+        if !row.is_array() || row.len() < 2 || row.len() > 4 { return code }
+        let kind = row.at(0).unwrap_or(row).as_u64().unwrap_or(10)
+        let id = row.at(1).unwrap_or(row).as_str().unwrap_or("")
+        if kind >= 10 || !ge_identifier(std.bytes.of_str(id).view_of()) || index.lookup(id).is_some() { return code }
+        index.insert(id,kind)
+        code += 4
+    }
+    let links = rows.elems()
+    code = 1
+    while links.next(rows) is .Some(row) {
+        let kind = row.at(0).unwrap_or(row).as_u64().unwrap_or(10)
+        let col: u64 = 2
+        while ge_reference(kind,col) != 10 {
+            let target = row.at(col).unwrap_or(row).as_str().unwrap_or("")
+            if index.lookup(target).unwrap_or(10) != ge_reference(kind,col) { return code + col.to_i32() - 1 }
+            col += 1
+        }
+        if col != row.len() { return code }
+        if kind == 5 && rev_same(row.at(2).unwrap_or(row),row.at(3).unwrap_or(row)) { return code + 3 }
+        code += 4
+    }
+    0
+}
+
+test "reference resolution checks collection, uniqueness and the destination of stairs" {
+    assert geom_network(b"[[1,\"F1\",\"L1\",\"A1\"],[9,\"A1\"],[0,\"L1\"]]") == 0
+    assert geom_network(b"[[0,\"L1\"],[9,\"L1\"]]") == 5
+    assert geom_network(b"[[0,\"L1\"],[3,\"O1\",\"L1\"]]") == 6
+    assert geom_network(b"[[0,\"L1\"],[2,\"W1\",\"L1\",\"L1\"]]") == 7
+    assert geom_network(b"[[0,\"L1\"],[5,\"ST1\",\"L1\",\"L1\"]]") == 8
+    assert geom_network(b"[[0,\"X_Y-1\"],[0,\"L2\"],[5,\"ST1\",\"L2\",\"X_Y-1\"]]") == 0
+    assert geom_network(b"[[0,\"x\"]]") == 1
+    assert geom_network(b"[[0,\"A.B\"]]") == 1
+    assert geom_network(b"[[0,\"TOO_LONG_12345678\"]]") == 1
+    assert geom_network(b"{}") == 1
+    assert geom_network(b"?") == 1
+}

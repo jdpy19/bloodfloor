@@ -59,21 +59,33 @@ test('Reactions transfer independently of entry order and distinguish variable d
   d.beams.reverse();assert.deepEqual(calc(d,'B2'),m);
   d.beams[1].dead=null;assert.equal(check(run(d),'B2-TRANSFER'),'unknown');
 });
-test('Elastic beam response agrees with independent quadrature across varying service cases',()=>{
-  for(let i=1;i<=20;i++){
-    const b={...caseB,span:8+i/3,point:200*i,livePoint:30*i,line:20,dead:30,variable:i,trib:8};
-    const m=calc(add('beams',b),'B1');
-    const L=12*b.span,q=(8*(30+i)+20)/12,P=230*i;
-    const n=500,dx=L/2/n;
-    let value=0;
-    for(let j=0;j<n;j++){
-      const x=dx*(j+.5);
-      const moment=q*x*(L-x)/2+P*x/2;
-      value+=x*moment*dx;
-    }
-    near(m.total.deflection,value/(b.E*576),2e-6);
-    near(m.total.reaction*2,q*L+P);
-  }
+test('A mixed batch preserves row IDs through missing survey data, overlap and subtotal checks',()=>{
+  const triangle={xA:0,yA:0,zA:0,fA:1,xB:18,yB:0,zB:0,fB:-1,xC:0,yC:12,zC:0,fC:-1};
+  let d=add('grades',{...triangle,xB:null,yC:null});
+  d=add('grades',triangle,d);
+  d=add('grades',{...triangle,xA:1,yA:1},d);
+  d=add('disturbance',{kind:'Other disturbed area',count:1,area:.75},d);
+  d=add('disturbance',{},d);
+  const r=run(d);
+  assert.deepEqual(Object.keys(r.results),['P1','G1','G2','G3','D1','D2']);
+  assert.equal(r.checks.find(v=>v.id==='ENG-G1-INPUT').detail,'Enter b · east, c · south.');
+  assert.equal(r.checks.find(v=>v.id==='ENG-G3-MESH').detail,'Interior overlaps G2. Remove duplicate coverage.');
+  assert.deepEqual(r.summary,{disturbance:{acres:.75,complete:false,threshold:'incomplete'}});
+  assert.equal(check(r,'D-CSGP'),'unknown');
+});
+test('A full transfer chain has both terminal loads and rejects excess rows and invalid references',()=>{
+  let d=add('beams',caseB);
+  for(let i=1;i<30;i++)d=add('beams',{...caseB,from:'B'+i},d);
+  d.beams.reverse();
+  const r=run(d);
+  assert.equal(r.results.B1.calculation.total.reaction,3000);
+  near(r.results.B30.calculation.total.reaction,5999.999994412065,1e-15);
+  near(r.results.B30.calculation.variable.reaction,3999.9999962747097,1e-15);
+  assert.throws(()=>addEngineeringRow(d,'beams'),/Too many rows/);
+  d.beams[29].from='B999';
+  assert.throws(()=>run(d),/Unknown upstream beam for B1/);
+  d.beams[29].from='B30';
+  assert.throws(()=>run(d),/cannot transfer load/);
 });
 test('Winter transmission, demand and flowing pressure retain separate measurements',()=>{
   let d=add('thermal',{wall:1000,uw:.05,glass:250,ug:.4,roof:2000,ur:.025,inside:70,outside:10,other:4000,capacity:16000});

@@ -199,6 +199,7 @@ priv fn eng_gravity(r: [f64], mut out: [f64]) {
         eng_note(mut out,"RUN",ENG_FAIL)
         return
     }
+    out[31] = 1.0
     eng_compare(mut out,"SLOPE",slope,r[10],true)
     eng_compare(mut out,"COVER",cover,r[11],true)
     if slope <= 0.0 { eng_note(mut out,"FALL",ENG_FAIL) }

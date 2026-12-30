@@ -268,8 +268,8 @@ priv fn scaled_hypot(dx: f64, dy: f64) -> f64 {
 // BF-BLOOD. Increment on incompatible changes to the shared module contract.
 // The policy version of stored projects is independent of the transport ABI.
 @export("engine_abi")
-pub fn engine_abi() -> i32 { 5 }
+pub fn engine_abi() -> i32 { 6 }
 
 test "engine identifies the expected host contract" {
-    assert engine_abi() == 5
+    assert engine_abi() == 6
 }

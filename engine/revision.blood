@@ -1,0 +1,302 @@
+namespace fieldwork
+
+// BF-AGENT and BF-HISTORY. Compare validated records as JSON emitted by
+// one host. Preserve full precision and escaped text through a round trip.
+// The host canonicalizes key order for history, never the order of events.
+priv fn rev_same(a: std.json.DocNode, b: std.json.DocNode) -> bool {
+    std.bytes.eq(a.raw_bytes(), b.raw_bytes())
+}
+
+priv fn rev_prefix(before: std.json.DocNode, after: std.json.DocNode) -> bool {
+    if !before.is_array() || !after.is_array() || before.len() > after.len() { return false }
+    let old = before.elems()
+    let new_rows = after.elems()
+    while old.next(before) is .Some(row) {
+        if new_rows.next(after) is .Some(next) {
+            if !rev_same(row,next) { return false }
+        } else { return false }
+    }
+    true
+}
+
+@export("revision_history")
+pub fn revision_history(bytes: [u8]) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(bytes)? } catch { std.json.Bad{..} => return false }
+    let root = doc.root()
+    if root.len() != 2 || !root.is_array() { return false }
+    let before = root.at(0).unwrap_or(root)
+    let after = root.at(1).unwrap_or(root)
+    for key in ["events","plans"] {
+        if before.get(key) is .Some(old) {
+            if after.get(key) is .Some(rows) {
+                if !rev_prefix(old,rows) { return false }
+            } else { return false }
+        } else { return false }
+    }
+    true
+}
+
+// Compare only the identity fields. Draft proposals do not carry a
+// register or claims of approval. A locally generated draft may have no ID.
+@export("revision_envelope")
+pub fn revision_envelope(bytes: [u8]) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(bytes)? } catch { std.json.Bad{..} => return false }
+    let root = doc.root()
+    if !root.is_array() || root.len() != 2 { return false }
+    let expected = root.at(0).unwrap_or(root)
+    let packet = root.at(1).unwrap_or(root)
+    if !packet.is_object() || packet.len() != 4 { return false }
+    if packet.get("changes").is_some() == packet.get("objects").is_some() { return false }
+    for key in ["project","base","design"] {
+        if packet.get(key) is .Some(value) {
+            if expected.get(key) is .Some(want) {
+                if !rev_same(value,want) { return false }
+            } else { return false }
+        } else { return false }
+    }
+    true
+}
+
+@export("revision_count")
+pub fn revision_count(n: i32) -> bool { n >= 1 && n <= 50 }
+
+// The only site parameters that a proposal may change are the offsets.
+@export("revision_parameter")
+pub fn revision_parameter(key: [u8], custom: bool, changed: bool) -> i32 {
+    if std.bytes.eq(key,b"x") || std.bytes.eq(key,b"y") { return 1 }
+    for name in ["width","depth","split","hall","porch","pitch","rise","risers","tread"] {
+        if std.bytes.eq(key,std.bytes.of_str(name).view_of()) {
+            if custom && changed { return 2 }
+            return 1
+        }
+    }
+    0
+}
+
+@export("revision_patch")
+pub fn revision_patch(bytes: [u8]) -> i32 {
+    let doc = try { std.json.Doc.parse_bytes(bytes)? } catch { std.json.Bad{..} => return -1 }
+    let root = doc.root()
+    if !root.is_array() || root.len() != 3 { return -1 }
+    let rows = root.at(0).unwrap_or(root)
+    let id = root.at(1).unwrap_or(root)
+    let keys = root.at(2).unwrap_or(root)
+    if !id.is_str() || !keys.is_array() || keys.len() == 0 { return -1 }
+    let i: i32 = 0
+    let items = rows.elems()
+    while items.next(rows) is .Some(row) {
+        if row.get("id") is .Some(identity) {
+            if rev_same(id,identity) {
+                let fields = keys.elems()
+                let error: i32 = -2
+                while fields.next(keys) is .Some(field) {
+                    let key = field.as_str().unwrap_or("")
+                    if key == "id" || row.get(key).is_none() { return error }
+                    error -= 1
+                }
+                return i
+            }
+        }
+        i += 1
+    }
+    -1
+}
+
+// Wire modes: parameter values, edited objects, complete imports and
+// check states. Edits follow the original field order. New and changed
+// rows follow the incoming order, removals the previous one.
+priv fn rev_begin(mut out: std.bytes.Bytes) {
+    if out.view_of().len() > 1 { out.push_str(",") }
+    out.push_str("{")
+}
+
+// Model properties and parameters are scalar. The array tag on the
+// private wire preserves a negative zero while comparing equal to zero.
+priv fn rev_number(mut out: std.bytes.Bytes, value: std.json.DocNode) {
+    if value.is_array() { out.push_str("-0") }
+    else { out.push_bytes(value.raw_bytes()) }
+}
+
+priv fn rev_equal(a: std.json.DocNode, b: std.json.DocNode) -> bool {
+    if a.is_array() { return b.is_array() || std.bytes.eq(b.raw_bytes(),b"0") }
+    if b.is_array() { return std.bytes.eq(a.raw_bytes(),b"0") }
+    rev_same(a,b)
+}
+
+priv fn rev_value(mut out: std.bytes.Bytes, key: str, before: std.json.DocNode, after: std.json.DocNode, unit: bool) {
+    rev_begin(mut out)
+    out.push_str("\"key\":")
+    out.push_str(std.json.encode(key))
+    out.push_str(",\"before\":")
+    rev_number(mut out,before)
+    out.push_str(",\"after\":")
+    rev_number(mut out,after)
+    if unit { out.push_str(",\"unit\":\"\"") }
+    out.push_str("}")
+}
+
+priv fn rev_fields(mut out: std.bytes.Bytes, before: std.json.DocNode, after: std.json.DocNode, prefix: str) {
+    let fields = before.fields()
+    while fields.next(before) is .Some(prop) {
+        let key = prop.key_str()
+        if after.get(key) is .Some(value) {
+            if !rev_equal(prop.value, value) {
+                rev_value(mut out, "${prefix}${key}", prop.value, value, prefix != "")
+            }
+        }
+    }
+}
+
+priv fn rev_id(row: std.json.DocNode) -> str {
+    if row.get("id") is .Some(id) { return id.as_str().unwrap_or("") }
+    ""
+}
+
+priv fn rev_change(mut out: std.bytes.Bytes, kind: str, id: str, action: str, props: [u8]) {
+    rev_begin(mut out)
+    out.push_str("\"kind\":")
+    out.push_str(std.json.encode(kind))
+    out.push_str(",\"id\":")
+    out.push_str(std.json.encode(id))
+    out.push_str(",\"action\":")
+    out.push_str(std.json.encode(action))
+    out.push_str(",\"properties\":")
+    out.push_bytes(props)
+    out.push_str("}")
+}
+
+priv fn rev_effect(mut out: std.bytes.Bytes, id: str, before: str, after: str) {
+    if before == after { return }
+    rev_begin(mut out)
+    out.push_str("\"id\":")
+    out.push_str(std.json.encode(id))
+    out.push_str(",\"before\":")
+    out.push_str(std.json.encode(before))
+    out.push_str(",\"after\":")
+    out.push_str(std.json.encode(after))
+    out.push_str("}")
+}
+
+priv fn rev_state(row: std.json.DocNode) -> str {
+    if row.get("state") is .Some(state) { return state.as_str().unwrap_or("new") }
+    "new"
+}
+
+priv fn rev_collection(mut out: std.bytes.Bytes, before: std.json.DocNode, after: std.json.DocNode, kind: str, mode: i32) {
+    let index = Map.new<str,u64>()
+    let seen = Map.new<str,u64>()
+    let prev = before.elems()
+    let i: u64 = 0
+    while prev.next(before) is .Some(row) {
+        index.insert(rev_id(row),i)
+        i += 1
+    }
+    let next = after.elems()
+    while next.next(after) is .Some(row) {
+        let id = rev_id(row)
+        seen.insert(id.clone(),1)
+        if index.lookup(id) is .Some(pos) {
+            let old = before.at(pos).unwrap_or(before)
+            if mode == 3 {
+                rev_effect(mut out,id,rev_state(old),rev_state(row))
+            } else if mode == 1 {
+                rev_fields(mut out,old,row,"${kind}.${id}.")
+            } else {
+                let props = std.bytes.Bytes.new()
+                props.push_str("[")
+                rev_fields(mut props,old,row,"")
+                props.push_str("]")
+                if props.view_of().len() > 2 { rev_change(mut out,kind,id,"edit",props.view_of()) }
+            }
+        } else if mode == 3 {
+            rev_effect(mut out,id,"new",rev_state(row))
+        } else {
+            rev_change(mut out,kind,id,"add",b"[]")
+        }
+    }
+    let original = before.elems()
+    while original.next(before) is .Some(row) {
+        let id = rev_id(row)
+        if seen.lookup(id).is_none() {
+            if mode == 3 { rev_effect(mut out,id,rev_state(row),"removed") }
+            else { rev_change(mut out,kind,id,"remove",b"[]") }
+        }
+    }
+}
+
+@export("revision_diff")
+pub fn revision_diff(bytes: [u8], mode: i32, mut result: [u8]) -> i32 {
+    let doc = try { std.json.Doc.parse_bytes(bytes)? } catch { std.json.Bad{..} => return -1 }
+    let root = doc.root()
+    if mode < 0 || mode > 3 || root.len() != 2 || !root.is_array() { return -1 }
+    let before = root.at(0).unwrap_or(root)
+    let after = root.at(1).unwrap_or(root)
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    if mode == 0 { rev_fields(mut out,before,after,"") }
+    else if mode == 3 { rev_collection(mut out,before,after,"",mode) }
+    else {
+        let kinds = before.fields()
+        while kinds.next(before) is .Some(kind) {
+            let name = kind.key_str()
+            if kind.value.is_array() {
+                if after.get(name) is .Some(rows) { rev_collection(mut out,kind.value,rows,name,mode) }
+            }
+        }
+    }
+    out.push_str("]")
+    let raw = out.view_of()
+    if result.len() <= raw.len() { return -1 }
+    let i: u64 = 0
+    while i < raw.len() {
+        result[i] = raw[i]
+        i += 1
+    }
+    result[i] = 0
+    raw.len().to_i32()
+}
+
+test "a proposal cannot rewrite site evidence or override an edited building" {
+    assert !revision_count(0) && revision_count(1) && revision_count(50) && !revision_count(51)
+    assert revision_parameter(b"width",false,true) == 1
+    assert revision_parameter(b"width",true,false) == 1
+    assert revision_parameter(b"width",true,true) == 2
+    assert revision_parameter(b"y",true,true) == 1
+    assert revision_parameter(b"front",false,true) == 0
+    assert revision_parameter(b"accuracy",false,true) == 0
+    assert revision_parameter(b"points",false,true) == 0
+    assert revision_patch(b"[[{\"id\":\"L1\",\"z\":0}],\"L1\",[\"z\"]]") == 0
+    assert revision_patch(b"[[{\"id\":\"L1\",\"z\":0}],\"L1\",[\"z\",\"id\"]]") == -3
+    assert revision_patch(b"[[{\"id\":\"L1\"}],\"L2\",[\"z\"]]") == -1
+    assert revision_patch(b"[]") == -1
+}
+
+test "a stale revision or a second payload fails closed" {
+    assert revision_envelope(b"[{\"project\":null,\"base\":0,\"design\":\"a\"},{\"project\":null,\"base\":0,\"design\":\"a\",\"objects\":[]}]")
+    assert !revision_envelope(b"[{\"project\":\"p\",\"base\":1,\"design\":\"a\"},{\"project\":\"p\",\"base\":0,\"design\":\"a\",\"changes\":{}}]")
+    assert !revision_envelope(b"[{},{\"project\":\"p\",\"base\":1,\"changes\":{},\"objects\":[]}]")
+    assert !revision_envelope(b"[null]")
+    assert !revision_envelope(b"{")
+}
+
+test "both issue history and ticket history must be prefixes" {
+    assert revision_history(b"[{\"events\":[1],\"plans\":[2]},{\"events\":[1,3],\"plans\":[2,4]}]")
+    assert !revision_history(b"[{\"events\":[1],\"plans\":[2]},{\"events\":[3,1],\"plans\":[2]}]")
+    assert !revision_history(b"[{\"events\":[1],\"plans\":[2]},{\"events\":[1],\"plans\":[]}]")
+    assert !revision_history(b"[{},{}]")
+}
+
+test "parameter diff preserves raw decimal values and rejects truncated output" {
+    let out = [0u8;256]
+    let input = b"[{\"rise\":1,\"x\":null},{\"rise\":1,\"x\":1.0000000000000002}]"
+    let expected = b"[{\"key\":\"x\",\"before\":null,\"after\":1.0000000000000002}]"
+    let n = revision_diff(input,0,mut out)
+    assert n == expected.len().to_i32()
+    for i in 0..expected.len() { assert out[i] == expected[i] }
+    assert out[expected.len()] == 0
+    let small = [0u8;2]
+    assert revision_diff(input,0,mut small) == -1
+    assert revision_diff(input,4,mut out) == -1
+    assert revision_diff(b"{}",1,mut out) == -1
+    assert revision_diff(b"?",1,mut out) == -1
+}

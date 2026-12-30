@@ -1,0 +1,344 @@
+namespace fieldwork
+
+// BF-MODEL / RFC 7946. A repeated final corner closes a parcel. Check the
+// limit on the open ring, but reject an invalid geographic coordinate even
+// in a short ring. Input ends with two slots for measured width and depth.
+@export("plot_parcel")
+pub fn plot_parcel(mut data:[f64], geographic:i32) -> i32 {
+    if data.len() < 2 || data.len() > 1004 || data.len()%2 != 0 { return -4 }
+    let n = data.len()-2
+    if n >= 4 && data[0] == data[n-2] && data[1] == data[n-1] { n -= 2 }
+    if n > 1000 { return -4 }
+    let status = measure_parcel(mut data[..n+2],geographic)
+    if status > 0 { return -4-status }
+    if n < 6 { return -3 }
+    if status != 0 { return status }
+    (n/2).to_i32()
+}
+
+// BF-DRAW. A compact stream of SVG primitives in local feet. The header
+// holds the exclusive end, view box and four rounded house label values.
+// Colors and text identifiers are decoded only by drawings/plot.js.
+priv const P_NONE:f64 = 0.0
+priv const P_INK:f64 = 1.0
+priv const P_PEN:f64 = 2.0
+priv const P_FINE:f64 = 3.0
+priv const P_GREEN:f64 = 4.0
+priv const P_WHITE:f64 = 5.0
+
+priv fn plot_emit(mut out:[f64], values:[f64]) {
+    let at = out[0].to_u64()
+    for i in 0..values.len() { out[at+i] = values[i] }
+    out[0] = (at+values.len()).to_f64()
+}
+
+priv fn plot_rule(mut out:[f64], a:f64, b:f64, x:f64, y:f64, color:f64, weight:f64) {
+    plot_emit(mut out,[1.0,a,b,x,y,color,weight,0.0,0.0])
+}
+
+priv fn plot_box(mut out:[f64], a:f64, b:f64, w:f64, h:f64, fill:f64, stroke:f64, weight:f64) {
+    plot_emit(mut out,[2.0,a,b,w,h,fill,stroke,weight])
+}
+
+priv fn plot_area(mut out:[f64], points:[f64], fill:f64, stroke:f64, weight:f64) {
+    plot_emit(mut out,[3.0,points.len().to_f64(),fill,stroke,weight])
+    plot_emit(mut out,points)
+}
+
+priv fn plot_label(mut out:[f64], x:f64, y:f64, label:f64, value:f64, size:f64, anchor:f64, angle:f64, color:f64, weight:f64, halo:f64) {
+    plot_emit(mut out,[4.0,x,y,label,value,size,anchor,angle,color,weight,halo])
+}
+
+priv fn plot_dot(mut out:[f64], x:f64, y:f64, radius:f64, thickness:f64, fill:f64, stroke:f64) {
+    plot_emit(mut out,[5.0,x,y,radius,thickness,fill,stroke])
+}
+
+priv fn plot_mark(mut out:[f64], x:f64, y:f64, u:f64) {
+    plot_rule(mut out,x-2.9*u,y+2.9*u,x+2.9*u,y-2.9*u,P_INK,1.45*u)
+}
+
+priv fn plot_ft(value:f64) -> f64 { geom_round(value*100.0)/100.0 }
+
+// The datum for all irregular plot dimensions is the bounding rectangle.
+// Extensions on a coincident axis are omitted.
+priv fn plot_dimension(mut out:[f64], start:f64, finish:f64, base:f64, axis:f64, vertical:bool, label:f64, distance:f64, u:f64) {
+    let from = start-4.0*u
+    let to = finish+4.0*u
+    if vertical { plot_rule(mut out,axis,from,axis,to,P_PEN,0.85*u) }
+    else { plot_rule(mut out,from,axis,to,axis,P_PEN,0.85*u) }
+    let dir = if axis > base { 1.0f64 } else { -1.0f64 }
+    let a = base+dir*2.0*u
+    let b = axis+dir*4.0*u
+    for at in [start,finish] {
+        if vertical {
+            if axis != base { plot_rule(mut out,a,at,b,at,P_FINE,0.72*u) }
+            plot_mark(mut out,axis,at,u)
+        } else {
+            if axis != base { plot_rule(mut out,at,a,at,b,P_FINE,0.72*u) }
+            plot_mark(mut out,at,axis,u)
+        }
+    }
+    let mid = (start+finish)/2.0
+    let offset = axis-4.0*u
+    let x = if vertical { offset } else { mid }
+    let y = if vertical { mid } else { offset }
+    let angle = if vertical { -90.0f64 } else { 0.0f64 }
+    plot_label(mut out,x,y,label,plot_ft(distance),10.0*u,0.0,angle,P_INK,500.0,3.0*u)
+}
+
+// The decorative planting motif uses fixed angles in [0, 208] radians.
+// Reuse the attributed projection kernels with a split half-pi reduction
+// so the original binary64 SVG coordinates round-trip exactly.
+priv fn plot_trig(angle:f64) -> (f64,f64) {
+    if angle <= 1.5707963267948966 { return projection_latitude(angle) }
+    let n = std.f64.floor(angle*0.63661977236758134308+0.5)
+    let first = angle-n*1.57079632673412561417
+    let second = n*6.07710050630396597660e-11
+    let hi = first-second
+    let lo = n*2.02226624879595063154e-21-((first-hi)-second)
+    let x = hi-lo
+    let tail = (hi-x)-lo
+    let s = projection_sine(x,tail,true)
+    let c = projection_cosine(x,tail)
+    match n.to_u64()%4 {
+        0 => (s,c),
+        1 => (c,-s),
+        2 => (-s,-c),
+        _ => (-c,s)
+    }
+}
+
+priv fn plot_tree(mut out:[f64], a:f64, b:f64, r:f64, seed:f64, u:f64) {
+    let crown = [0.0f64;80]
+    for i in 0u64..40u64 {
+        let theta = i.to_f64()*std.f64.PI/20.0+seed
+        let radius = r*(0.88+0.052*plot_trig(3.0*theta).0+0.056*plot_trig(7.0*theta).1+0.07*plot_trig(13.0*theta).0)
+        let (s,c) = plot_trig(theta)
+        crown[i*2] = a+c*radius
+        crown[i*2+1] = b+s*radius
+    }
+    plot_area(mut out,crown,6.0,7.0,0.8*u)
+    for i in 0u64..7u64 {
+        let theta = i.to_f64()*std.f64.PI*2.0/7.0+seed
+        let (s,c) = plot_trig(theta)
+        let (sy,cx) = plot_trig(theta+0.31)
+        plot_rule(mut out,a,b,a+c*(0.68*r),b+s*(0.68*r),8.0,0.62*u)
+        plot_rule(mut out,a+c*(0.41*r),b+s*(0.41*r),a+cx*(0.72*r),b+sy*(0.72*r),8.0,0.62*u)
+    }
+    plot_dot(mut out,a,b,0.95*u,0.8*u,P_GREEN,P_NONE)
+}
+
+// Illustrative landscape and drive are excluded on measured polygons.
+// Keep planting clear of footprint, dimensions, drive and setback edges.
+priv fn plot_rectangular(mut out:[f64], p:[f64], g:[f64], u:f64) {
+    let w = p[0]
+    let d = p[1]
+    let x = p[2]
+    let y = p[3]
+    let front = p[7]
+    let rear = p[8]
+    let side = p[9]
+    let c = g[3]
+    let z = g[4]
+    let end = g[6]
+    let face = g[7]
+    let envelope = g[12] == 1.0
+    let inside = g[15] == 1.0
+    let east = g[16]
+    let south = g[17]
+    plot_box(mut out,0.0,0.0,w,d,10.0,P_INK,1.6*u)
+    if envelope { plot_emit(mut out,[7.0,side,rear,g[13],g[14],1.2*u,5.0*u,3.0*u]) }
+    let dir = if east > x { 1.0f64 } else { -1.0f64 }
+    let drive = inside && std.num.max(x,east) > 24.0 && south > 20.0 && 12.0/u > 3.5
+    let dx = c+dir*(g[0]/2.0+13.0)
+    let grove:[f64;33] = [
+        0.13,0.14,11.0, 0.22,0.092,13.0, 0.32,0.16,9.0, 0.84,0.11,12.0, 0.92,0.18,8.0,
+        0.12,0.57,13.0, 0.19,0.62,9.0, 0.88,0.75,13.0, 0.82,0.81,10.0, 0.16,0.87,11.0, 0.23,0.82,8.0
+    ]
+    for i in 0u64..11u64 {
+        let a = w*grove[3*i]
+        let b = d*grove[3*i+1]
+        let r = std.num.min(std.num.min(w*0.051,d*0.055),grove[3*i+2]*u)
+        if r < 5.0*u || std.f64.abs(a-c) < r+11.0*u || std.f64.abs(b-z) < r+10.0*u { continue }
+        if a+r > x-5.0*u && a-r < face+5.0*u && b+r > y-5.0*u && b-r < end+5.0*u { continue }
+        if drive && b+r > z-10.0 && (std.f64.abs(a-dx) < r+9.0 ||
+            (b-r < end+12.0 && a+r > std.num.min(c,dx) && a-r < std.num.max(c,dx))) { continue }
+        if envelope && (std.f64.abs(a-side) < r || std.f64.abs(a-w+side) < r ||
+            std.f64.abs(b-rear) < r || std.f64.abs(b-d+front) < r) { continue }
+        plot_tree(mut out,a,b,r,i.to_f64()*0.97,u)
+    }
+    if drive {
+        plot_box(mut out,dx-6.0,z-5.0,12.0,d-z+5.0,11.0,P_FINE,0.73*u)
+        plot_emit(mut out,[8.0,c,end,dx-dir*6.0])
+        plot_rule(mut out,dx-4.0,z-3.0,dx+4.0,z-3.0,P_FINE,0.75*u)
+    }
+    if w > 107.0*u {
+        plot_box(mut out,0.0,d+2.0*u,w,17.0*u,12.0,P_NONE,0.0)
+        let axis = d+10.5*u
+        plot_emit(mut out,[1.0,0.0,axis,w/2.0-47.0*u,axis,P_FINE,0.85*u,6.0*u,5.0*u])
+        plot_emit(mut out,[1.0,w/2.0+47.0*u,axis,w,axis,P_FINE,0.85*u,6.0*u,5.0*u])
+        plot_label(mut out,w/2.0,d+13.5*u,5.0,0.0,9.0*u,0.0,0.0,P_INK,500.0,0.0)
+    }
+    if inside {
+        if x > 45.0*u && (!drive || dir > 0.0) { plot_dimension(mut out,0.0,x,z,z,false,0.0,x,u) }
+        if y > 46.0*u { plot_dimension(mut out,0.0,y,c,c,true,0.0,y,u) }
+        if south > 54.0*u { plot_dimension(mut out,end,d,c,c,true,0.0,south,u) }
+        if east > 47.0*u && (!drive || dir < 0.0) { plot_dimension(mut out,face,w,z,z,false,0.0,east,u) }
+    }
+}
+
+priv fn plot_polygon(mut out:[f64], p:[f64], g:[f64], points:[f64], u:f64) {
+    let x = p[2]
+    let y = p[3]
+    let c = g[3]
+    let z = g[4]
+    plot_emit(mut out,[6.0,p[0],p[1],0.68*u,3.0*u,4.0*u])
+    plot_area(mut out,points,9.0,P_INK,1.7*u)
+    if x > 40.0*u && z > 0.0 && z < p[1] {
+        plot_emit(mut out,[1.0,0.0,z,x,z,P_PEN,0.82*u,3.0*u,3.0*u])
+        plot_mark(mut out,0.0,z,u)
+        plot_label(mut out,x/2.0,z-4.0*u,1.0,plot_ft(x),9.5*u,0.0,0.0,P_INK,500.0,3.0*u)
+    }
+    if y > 40.0*u && c > 0.0 && c < p[0] {
+        plot_emit(mut out,[1.0,c,0.0,c,y,P_PEN,0.82*u,3.0*u,3.0*u])
+        plot_mark(mut out,c,0.0,u)
+        plot_label(mut out,c-4.0*u,y/2.0,2.0,plot_ft(y),9.5*u,0.0,-90.0,P_INK,500.0,3.0*u)
+    }
+}
+
+// Choose the nearest 1, 2 or 5 times a decade, preferring the shorter
+// scale on an exact tie. Template inputs keep the target above one foot.
+priv fn plot_scale(target:f64) -> f64 {
+    let power = 1.0f64
+    while power*10.0 <= target && power < 1.0e18 { power *= 10.0 }
+    let best = power
+    for k in [2.0f64,5.0f64,10.0f64] {
+        let candidate = k*power
+        if std.f64.abs(candidate-target) < std.f64.abs(best-target) { best = candidate }
+    }
+    best
+}
+
+priv fn plot_key(mut out:[f64], g:[f64], u:f64, left:f64, right:f64, polygon:bool) {
+    plot_dot(mut out,0.0,0.0,2.3*u,0.8*u,P_WHITE,P_INK)
+    plot_rule(mut out,-5.0*u,0.0,5.0*u,0.0,P_INK,0.83*u)
+    plot_rule(mut out,0.0,-5.0*u,0.0,5.0*u,P_INK,0.83*u)
+    let nx = right+20.0*u
+    let ny = g[10]+13.0*u
+    let north:[f64;8] = [nx,ny,nx-7.0*u,ny+26.0*u,nx,ny+21.0*u,nx+7.0*u,ny+26.0*u]
+    plot_label(mut out,nx,ny-4.0*u,6.0,0.0,11.0*u,0.0,0.0,P_INK,600.0,0.0)
+    plot_area(mut out,north,P_WHITE,P_INK,1.06*u)
+    plot_area(mut out,north[..6],P_INK,P_INK,u)
+    plot_rule(mut out,nx,ny+21.0*u,nx,ny+30.0*u,P_INK,0.94*u)
+    let scale = plot_scale(55.0*u)
+    let y = g[11]+49.0*u
+    for i in 0u64..4u64 {
+        let fill = if i%2 == 0 { P_INK } else { P_WHITE }
+        plot_box(mut out,left+i.to_f64()*scale/4.0,y,scale/4.0,4.0*u,fill,P_INK,0.8*u)
+    }
+    plot_label(mut out,left,y-4.0*u,7.0,0.0,9.0*u,1.0,0.0,P_INK,500.0,0.0)
+    plot_label(mut out,left+scale,y-4.0*u,8.0,scale,9.0*u,2.0,0.0,P_INK,500.0,0.0)
+    plot_label(mut out,right,y-5.0*u,9.0,0.0,9.5*u,2.0,0.0,P_INK,500.0,0.0)
+    plot_label(mut out,right,y+9.0*u,10.0,0.0,8.4*u,2.0,0.0,P_PEN,500.0,0.0)
+    if g[12] == 1.0 {
+        plot_emit(mut out,[1.0,left,y+20.0*u,left+20.0*u,y+20.0*u,P_GREEN,1.3*u,5.0*u,3.0*u])
+        plot_label(mut out,left+24.0*u,y+23.0*u,11.0,0.0,8.9*u,1.0,0.0,P_GREEN,500.0,0.0)
+    }
+    let purpose = if polygon { 12.0f64 } else { 13.0f64 }
+    plot_label(mut out,right,y+23.0*u,purpose,0.0,8.9*u,2.0,0.0,P_PEN,500.0,0.0)
+}
+
+priv fn plot_house(mut out:[f64], x:f64, y:f64, g:[f64], u:f64) {
+    let width = g[0]
+    let depth = g[1]
+    let center = g[3]
+    let base = g[5]
+    plot_emit(mut out,[9.0,0.0])
+    plot_box(mut out,x,y,width,depth,13.0,P_INK,1.53*u)
+    plot_emit(mut out,[9.0,1.0])
+    plot_box(mut out,x,g[4],width,depth/2.0,14.0,P_NONE,0.0)
+    if width/u > 36.0 {
+        for i in 1u64..15u64 {
+            let at = x+width*i.to_f64()/15.0
+            plot_rule(mut out,at,y,at,base,15.0,0.57*u)
+        }
+        plot_rule(mut out,x,g[4],g[7],g[4],P_INK,1.1*u)
+        for offset in [-0.34f64,0.0f64,0.34f64] {
+            let a = center+offset*width
+            plot_area(mut out,[a-4.0,base,a-4.0,base-5.0,a,base-10.0,a+4.0,base-5.0,a+4.0,base],16.0,P_PEN,0.77*u)
+            plot_rule(mut out,a,base-10.0,a,base,P_PEN,0.72*u)
+        }
+    }
+    plot_box(mut out,x,y,width,depth,P_NONE,P_INK,1.53*u)
+    plot_emit(mut out,[9.0,2.0])
+    plot_box(mut out,g[18],base,24.0,g[2],17.0,P_INK,1.05*u)
+    if g[2]/u > 4.0 {
+        for offset in [-11.0f64,-4.0f64,4.0f64,11.0f64] {
+            plot_box(mut out,center+offset-0.55,g[6]-1.28,1.1,1.1,P_INK,P_INK,0.4*u)
+        }
+    }
+}
+
+// At most 11 trees (218 cells each) or one 500-vertex perimeter, plus
+// the dimension lines, key and building. The maximum fits in 4096 cells.
+// Inputs are lot width/depth, placement, building width/depth/porch in
+// inches and optional front/rear/side clearances in local feet.
+@export("plot_plan")
+pub fn plot_plan(p:[f64], points:[f64], mut out:[f64]) -> i32 {
+    if p.len() != 10 || points.len() > 1000 || points.len()%2 != 0 || out.len() < 4096 { return -1 }
+    for v in p[..7] { if !v.is_finite() { return -1 } }
+    for v in points { if !v.is_finite() { return -1 } }
+    let polygon = points.len() > 0
+    let g = [0.0f64;19]
+    geom_plot(p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7],p[8],p[9],polygon,mut g)
+    let u = std.num.max((g[9]-g[8])/470.0,(g[11]-g[10])/400.0)
+    if !u.is_finite() || u <= 0.0 { return -1 }
+    let extent = std.num.max(296.0*u,g[9]-g[8])
+    let left = (g[9]+g[8]-extent)/2.0
+    out[0] = 1.0
+    plot_emit(mut out,[left-43.0*u,g[10]-42.0*u,extent+90.0*u,g[11]-g[10]+132.0*u])
+    plot_emit(mut out,[plot_ft(g[0]),plot_ft(g[1]),plot_ft(p[2]),plot_ft(p[3])])
+    if polygon { plot_polygon(mut out,p,g,points,u) }
+    else { plot_rectangular(mut out,p,g,u) }
+    plot_dimension(mut out,0.0,p[0],0.0,g[10]-18.0*u,false,if polygon { 3.0 } else { 0.0 },p[0],u)
+    plot_dimension(mut out,0.0,p[1],0.0,g[8]-18.0*u,true,if polygon { 4.0 } else { 0.0 },p[1],u)
+    if points.len() < 120 {
+        for i in 0..(points.len()/2) {
+            plot_dot(mut out,points[2*i],points[2*i+1],1.7*u,0.8*u,P_WHITE,P_INK)
+        }
+    }
+    plot_key(mut out,g,u,left,left+extent,polygon)
+    plot_house(mut out,p[2],p[3],g,u)
+    0
+}
+
+test "parcel ring normalization distinguishes repeated close, duplicate and invalid coordinates" {
+    let closed:[f64;10] = [-12.0,27.0,1.0,27.0,0.0,52.0,-12.0,27.0,0.0,0.0]
+    assert plot_parcel(mut closed,0) == 3
+    assert closed[0] == 0.0 && closed[1] == 0.0
+    assert closed[6] == 13.0 && closed[7] == 25.0
+    let repeated:[f64;10] = [0.0,0.0,4.0,3.0,4.0,3.0,0.0,6.0,0.0,0.0]
+    assert plot_parcel(mut repeated,0) == -2
+    let invalid:[f64;6] = [0.0,0.0,182.0,34.0,0.0,0.0]
+    assert plot_parcel(mut invalid,1) == -6
+    assert plot_parcel(mut invalid,0) == -3
+}
+
+test "site drawing uses a bounding datum and scales separately from house dimensions" {
+    let p:[f64;10] = [240.0,360.0,84.0,90.0,720.0,480.0,72.0,20.0,30.0,10.0]
+    let out = [0.0f64;4096]
+    assert plot_plan(p,[],mut out) == 0
+    assert out[0] > 1000.0 && out[0] < 4096.0
+    assert out[5] == 60.0 && out[6] == 40.0
+    assert out[9] == 2.0 && out[17] == 7.0
+    let boundary:[f64;8] = [0.0,0.0,240.0,0.0,230.0,360.0,0.0,360.0]
+    assert plot_plan(p,boundary,mut out) == 0
+    assert out[9] == 6.0 && out[15] == 3.0 && out[16] == 8.0
+    assert plot_plan(p,boundary[..7],mut out) == -1
+    assert plot_plan(p,[],mut out[..4095]) == -1
+    assert plot_plan(p,[0.0;1000],mut out) == 0 && out[0] < 4096.0
+    assert plot_plan(p,[0.0;1002],mut out) == -1
+    assert plot_scale(15.0) == 10.0 && plot_scale(15.00001) == 20.0
+    assert plot_scale(35.0) == 20.0 && plot_scale(75.0) == 50.0
+    assert plot_scale(75.0001) == 100.0
+}

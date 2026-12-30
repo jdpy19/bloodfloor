@@ -1,6 +1,8 @@
 // Ground-floor exchange. Input is the known SVG vocabulary emitted by floor(),
 // never arbitrary SVG or an uploaded string. Geometry uses inches throughout.
 import { writeGroups } from './r12.js'
+import { vector } from '../domain/blood.js'
+import { tape } from './geometry.js'
 import { floor } from './sheets.js'
 
 const layers={
@@ -8,14 +10,7 @@ const layers={
   'A-FURN':9, 'A-FIXT':151, 'A-TEXT':7, 'A-DIMS':2, 'A-TITLE':1
 }
 const number=/[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?/g
-const degrees=180/Math.PI
-const angle=(x,y)=>(Math.atan2(y,x)*degrees+360)%360
 const fail=what=>{ throw Error('Unsupported floor drawing '+what) }
-const point=([a,b,c,d,e,f],x,y)=>[a*x+c*y+e,b*x+d*y+f]
-const orientation=([a,b,c,d])=>Math.sign(a*d-b*c)
-function compose([a,b,c,d,e,f],[u,v,w,z,x,y]){
-  return [a*u+c*v,b*u+d*v,a*w+c*z,b*w+d*z,a*x+c*y+e,b*x+d*y+f]
-}
 // R12 arc radii and line lengths must survive each SVG transform.
 // Reject partial parses and non-rigid transforms instead of distorting them.
 export function cadTransform(value='',initial=[1,0,0,1,0,0]) {
@@ -24,12 +19,10 @@ export function cadTransform(value='',initial=[1,0,0,1,0,0]) {
     if(value.slice(at,entry.index).trim())fail('transform syntax')
     const args=entry[2].trim().split(/(?:\s*,\s*|\s+)/)
     if(args.length>2||args.some(v=>v.match(number)?.[0]!==v||!Number.isFinite(Number(v))))fail('transform arguments')
-    const [x,y]=args.map(Number)
-    const cos=Math.cos(x/degrees),sin=Math.sin(x/degrees)
-    if(entry[1]==='translate')matrix=compose(matrix,[1,0,0,1,x,y??0])
-    else if(entry[1]==='rotate'&&args.length===1)matrix=compose(matrix,[cos,sin,-sin,cos,0,0])
-    else if(entry[1]==='scale'&&Math.abs(x)===1&&Math.abs(y??x)===1)matrix=compose(matrix,[x,0,0,y??x,0,0])
-    else fail('transform')
+    const [x,y=0]=args.map(Number)
+    const [status,next]=tape('draw_transform',6,matrix,['translate','rotate','scale'].indexOf(entry[1]),x,y,args.length===2)
+    if(status<0)fail('transform')
+    matrix=next
     at=entry.index+entry[0].length
   }
   if(value.slice(at).trim()||!matrix.every(Number.isFinite))fail('transform')
@@ -57,16 +50,13 @@ function writer(output){
 // R12 has no lightweight polylines or associative SVG dimensions. Keep the
 // dimension strokes and separate editable TEXT at their measured positions.
 export function dxf(p) {
-  const inputs={}
-  for(const key of ['width','depth','wall','split','porch','hall','tread','risers']){
-    const v=p[key]
-    if(!Number.isFinite(v)||v<=0||v>4096)throw Error('Invalid plan input: '+key)
-    inputs[key]=v
-  }
-  if(!Number.isInteger(inputs.risers)||inputs.risers>100)throw Error('Invalid riser count')
-  const svg=floor(inputs)
-  const w=inputs.width, bottom=-inputs.depth-inputs.porch
-  const min=[-76,bottom-112], max=[w+52,78]
+  const keys=['width','depth','wall','split','porch','hall','tread','risers']
+  const inputs=Object.fromEntries(keys.map(k=>[k,p[k]]))
+  const [status,view]=tape('draw_template',11,keys.map(k=>typeof inputs[k]==='number'?inputs[k]:NaN))
+  if(status===-9)throw Error('Invalid riser count')
+  if(status<0)throw Error('Invalid plan input: '+keys[-status-1])
+  const svg=floor(inputs),min=view.slice(0,2),max=view.slice(2,4)
+  const [,,,,cx,cy,height,ratio,titleX,titleY,noteY]=view
   const output=[]
   const {write,coords,label}=writer(output)
   // Architectural display units in R12. The geometry and sheet note also
@@ -77,8 +67,8 @@ export function dxf(p) {
   write(0,'ENDSEC',0,'SECTION',2,'TABLES')
   const table=(name,n)=>write(0,'TABLE',2,name,70,n)
   table('VPORT',1)
-  write(0,'VPORT',2,'*ACTIVE',70,0,10,0,20,0,11,1,21,1,12,(min[0]+max[0])/2,22,(min[1]+max[1])/2)
-  write(16,0,26,0,36,1,17,0,27,0,37,0,40,max[1]-min[1],41,(max[0]-min[0])/(max[1]-min[1]),0,'ENDTAB')
+  write(0,'VPORT',2,'*ACTIVE',70,0,10,0,20,0,11,1,21,1,12,cx,22,cy)
+  write(16,0,26,0,36,1,17,0,27,0,37,0,40,height,41,ratio,0,'ENDTAB')
   table('LTYPE',1)
   write(0,'LTYPE',2,'CONTINUOUS',70,0,3,'Solid line',72,65,73,0,40,0,0,'ENDTAB')
   table('LAYER',Object.keys(layers).length)
@@ -89,8 +79,8 @@ export function dxf(p) {
   write(0,'ENDSEC',0,'SECTION',2,'BLOCKS',0,'ENDSEC',0,'SECTION',2,'ENTITIES')
 
   writeFloorGeometry(output,svg)
-  label('A-TITLE',[w/2,bottom-65],'A101   GROUND FLOOR   /   CONCEPT ONLY - NOT FOR CONSTRUCTION',10.5)
-  label('A-TITLE',[w/2,bottom-84],'1 UNIT = 1 INCH   |   NORTH +Y   |   FIXTURES SYMBOLIC   |   DIMENSIONS ARE STATIC TEXT',7)
+  label('A-TITLE',[titleX,titleY],'A101   GROUND FLOOR   /   CONCEPT ONLY - NOT FOR CONSTRUCTION',10.5)
+  label('A-TITLE',[titleX,noteY],'1 UNIT = 1 INCH   |   NORTH +Y   |   FIXTURES SYMBOLIC   |   DIMENSIONS ARE STATIC TEXT',7)
   write(0,'ENDSEC',0,'EOF')
   return output.join('\r\n')+'\r\n'
 }
@@ -99,10 +89,6 @@ export function dxf(p) {
 // from the sheet title and tables. Only use the vector vocabulary of floor().
 export function writeFloorGeometry(output,svg){
   const {write,coords,entity,label}=writer(output)
-  function segment(layer,a,b){
-    if(a[0]===b[0]&&a[1]===b[1])return
-    entity('LINE',layer); coords(a); coords(b,11)
-  }
   function vertex(layer,p,flag=0,bulge=0){
     entity('VERTEX',layer); coords(p);write(70,flag)
     if(bulge)write(42,bulge)
@@ -111,83 +97,31 @@ export function writeFloorGeometry(output,svg){
     entity('POLYLINE',layer);write(66,1);coords([0,0]);write(70,flags)
   }
   function rectangle(layer,m,r){
-    const x=+r.x,y=+r.y,W=+r.width,H=+r.height,X=x+W,Y=y+H
-    if(!Number.isFinite(W)||!Number.isFinite(H)||W<0||H<0)fail('rectangle size')
-    if(!W||!H)return
-    const radius=Math.min(W/2,H/2,+r.rx||0)
-    const k=orientation(m)*Math.tan(Math.PI/8)
-    const q=radius, points=q?[
-      [x+q,y],[X-q,y,k],[X,y+q],[X,Y-q,k],
-      [X-q,Y],[x+q,Y,k],[x,Y-q],[x,y+q,k]
-    ]:[[x,y],[X,y],[X,Y],[x,Y]]
+    const [used,v]=tape('draw_rectangle',24,m,+r.x,+r.y,+r.width,+r.height,+r.rx||0)
+    if(used<0)fail('rectangle size')
+    if(!used)return
     polyline(layer,1)
-    for(let i=0;i<points.length;i++){
-      const [u,v,b]=points[i],next=points[(i+1)%points.length]
-      if(u!==next[0]||v!==next[1])vertex(layer,point(m,u,v),0,b)
-    }
-    entity('SEQEND',layer)
-  }
-  function circular(layer,m,a,b,r,large,sweep){
-    const dx=b[0]-a[0],dy=b[1]-a[1]
-    const chord=Math.hypot(dx,dy)
-    if(!chord)return
-    // SVG expands an undersized radius to span its endpoints.
-    r=Math.max(r,chord/2)
-    const s=(large===sweep?-1:1)*Math.sqrt(Math.max(0,(r/chord)**2-.25))
-    const center=point(m,(a[0]+b[0])/2-dy*s,(a[1]+b[1])/2+dx*s)
-    const bearing=pt=>{
-      const [x,y]=point(m,...pt)
-      return angle(x-center[0],y-center[1])
-    }
-    const ccw=Boolean(sweep)===(orientation(m)>0)
-    entity('ARC',layer);coords(center)
-    write(40,r,50,bearing(ccw?a:b),51,bearing(ccw?b:a))
-  }
-  function quadratic(layer,a,b,c){
-    // R12 quadratic B-spline: display vertices first, control frame last.
-    // These curves occur only in the planting and chair symbols.
-    polyline(layer,4);write(75,5)
-    for(let i=0;i<=16;i++){
-      const t=i/16,u=1-t
-      vertex(layer,[0,1].map(k=>u*u*a[k]+2*t*u*b[k]+t*t*c[k]),8)
-    }
-    for(const pt of [a,b,c])vertex(layer,pt,16)
+    for(let i=0;i<used;i+=3)vertex(layer,v.slice(i,i+2),0,v[i+2])
     entity('SEQEND',layer)
   }
   function path(layer,m,data){
     if(typeof data!=='string'||/[^a-zA-Z0-9,\s+.-]/.test(data))fail('path syntax')
     const tokens=data.match(/[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[Ee][+-]?\d+)?/g)
-    if(!tokens||!/^m$/i.test(tokens[0]))fail('path start')
-    let at=0,prev=[0,0],cmd=''
-    const num=()=>{
-      const v=Number(tokens[at++])
-      if(!Number.isFinite(v))fail('path coordinate')
-      return v
-    }
-    while(at<tokens.length){
-      if(/^[a-z]$/i.test(tokens[at]))cmd=tokens[at++]
-      const op=cmd.toUpperCase(),relative=cmd!==op
-      const x=()=>num()+(relative?prev[0]:0), y=()=>num()+(relative?prev[1]:0)
-      const pair=()=>[x(),y()]
-      let next
-      if(op==='M'){prev=pair();cmd=relative?'l':'L';continue}
-      else if(op==='L')next=pair()
-      else if(op==='H')next=[x(),prev[1]]
-      else if(op==='V')next=[prev[0],y()]
-      else if(op==='Q'){
-        const control=pair();next=pair()
-        quadratic(layer,point(m,...prev),point(m,...control),point(m,...next))
-        prev=next;continue
-      } else if(op==='A'){
-        const rx=num(),ry=num()
-        num() // Axis rotation has no effect on a circle.
-        const large=num(),sweep=num()
-        if(rx!==ry||rx<=0||![0,1].includes(large)||![0,1].includes(sweep))fail('arc')
-        next=pair();circular(layer,m,prev,next,rx,large,sweep)
-        prev=next;continue
-      } else fail('path command '+cmd)
-      segment(layer,point(m,...prev),point(m,...next))
-      prev=next
+    const words=(tokens??[]).flatMap(t=>/^[a-z]$/i.test(t)?[t.charCodeAt(0),0]:[0,Number(t)])
+    const [used,v]=vector(words,(p,n)=>tape('draw_path',n/2*11,m,p,n))
+    if(used===-2)fail('path command '+tokens[v[0]])
+    if(used<0)fail(['','path start','','path coordinate','arc'][-used])
+    for(let i=0;i<used;){
+      const kind=v[i++]
+      if(kind===1){
+        entity('LINE',layer);coords(v.slice(i,i+2));coords(v.slice(i+2,i+4),11);i+=4
+      }else if(kind===2){
+        entity('ARC',layer);coords(v.slice(i,i+2));write(40,v[i+2],50,v[i+3],51,v[i+4]);i+=5
+      }else{
+        polyline(layer,4);write(75,5)
+        for(let j=0;j<20;j++,i+=2)vertex(layer,v.slice(i,i+2),j<17?8:16)
+        entity('SEQEND',layer)
+      }
     }
   }
 
@@ -219,7 +153,8 @@ export function writeFloorGeometry(output,svg){
     }
     if(type==='text'){
       const style=layer==='A-DIMS'||content.includes('′')?'A-DIMS':'A-TEXT'
-      label(style,point(m,+r.x,+r.y),content,+r['font-size']*.72,angle(m[0],m[1]))
+      const [,[x,y,h,angle]]=tape('draw_anchor',4,m,+r.x,+r.y,+r['font-size'])
+      label(style,[x,y],content,h,angle)
       continue
     }
     if(r.stroke==='none'||r.fill==='transparent')continue
@@ -227,7 +162,7 @@ export function writeFloorGeometry(output,svg){
       if(layer==='A-GLAZ'&&r.fill===r.stroke&&+r['stroke-width']===.45)layer='A-WALL'
       rectangle(layer,m,r)
     } else if(type==='circle'){
-      entity('CIRCLE',layer);coords(point(m,+r.cx,+r.cy));write(40,+r.r)
+      entity('CIRCLE',layer);coords(tape('draw_anchor',4,m,+r.cx,+r.cy,0)[1]);write(40,+r.r)
     } else if(type==='path'){
       if(layer==='A-GLAZ'&&/[Aa]/.test(r.d))layer=state.layer='A-DOOR'
       path(layer,m,r.d)

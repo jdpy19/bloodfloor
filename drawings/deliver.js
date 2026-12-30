@@ -1,3 +1,4 @@
+import {blood,outVector} from '../domain/blood.js'
 import {escapeMarkup as esc} from './markup.js';
 // Portable drawing set. Do not embed the project, its records or attachments.
 import { checkInputs } from '../domain/project.js'
@@ -7,15 +8,14 @@ import { plot } from './plot.js'
 
 export function drawings(p,rotation=0) {
   checkInputs(p)
-  const {width:w,depth:h,porch}=p
-  const view=[-60,-60,w+120,h+120]
+  const views=outVector(13,(out,n)=>blood().paper_views(p.width,p.depth,p.porch,Number.isFinite(rotation)?rotation:NaN,out,n))
   return [
-    {id:'A101', name:'Floor plan', svg:floor(p),view:[-74,-74,w+148,h+porch+132]},
+    {id:'A101', name:'Floor plan', svg:floor(p),view:views.slice(4,8)},
     {id:'C101', name:'Site plan', ...plot(p)},
-    {id:'A201', name:'Front elevation', svg:elevation(p),view:[...view]},
-    {id:'A301', name:'Stair section', svg:section(p),view:[...view]},
-    {id:'A901', name:'Cutaway', svg:axon({...p,rotation:Number.isInteger(rotation)?((rotation%4)+4)%4:0}),view:[...view]},
-    {id:'A102', name:'Upper floor', svg:upper(p),view:[-74,-74,w+148,h+140]}
+    {id:'A201', name:'Front elevation', svg:elevation(p),view:views.slice(0,4)},
+    {id:'A301', name:'Stair section', svg:section(p),view:views.slice(0,4)},
+    {id:'A901', name:'Cutaway', svg:axon({...p,rotation:views[12]}),view:views.slice(0,4)},
+    {id:'A102', name:'Upper floor', svg:upper(p),view:views.slice(8,12)}
   ]
 }
 
@@ -31,18 +31,12 @@ function header(d,rev) {
   return {title:esc(name||'Untitled'),length:Array.from(name).length,revision,date}
 }
 
-// All page coordinates are 48 units per printed inch on 36 × 24 in stock.
-// An inch of model geometry therefore occupies exactly 1/48 inch on paper.
+// BF-DRAW. The same calibrated frame drives both SVG and print CSS.
 function layout(sheet,p) {
-  const [, ,w,h]=sheet.view
-  const fit=Math.min(1620/w,910/h)
-  const diagram=sheet.id==='C101'||sheet.id==='A901'
-  // The unfolded section has an internal fit transform in projection.js.
-  const sectionFit=Math.min(1,(p.width+100)/(p.depth+p.porch+76))
-  const unit=sheet.id==='A301'?1/Number(sectionFit.toFixed(3)):1
-  const scaled=!diagram && unit<=fit
-  const k=scaled?unit:fit
-  return {x:(1728-w*k)/2,y:560-h*k/2,w:w*k,h:h*k,scaled}
+  const kind=['A101','C101','A201','A301','A901','A102'].indexOf(sheet.id)
+  const [x,y,w,h,scaled,...inches]=outVector(9,(out,n)=>
+    blood().paper_layout(kind,sheet.view[2],sheet.view[3],p.width,p.depth,p.porch,out,n))
+  return {x,y,w,h,scaled,inches}
 }
 const subjects={
   A101:'Ground floor · Exterior dimensions include wall thickness',
@@ -206,7 +200,7 @@ export function showcase(d,rev) {
   const options=sheets.map(s=>`<option>${s.id} · ${s.name}</option>`).join('')
   const pages=sheets.map(s=>{
     const size=layout(s,d.p)
-    const geom=['x','y','w','h'].map(k=>'--'+k+':'+(size[k]/48)+'in').join(';')
+    const geom=['x','y','w','h'].map((k,i)=>'--'+k+':'+size.inches[i]+'in').join(';')
     return `<article aria-label="${s.id} · ${s.name}" tabindex="0" style="${geom}">
       <svg class="figure" xmlns="${ns}" role="img" viewBox="${s.view.join(' ')}"><title>${s.name}</title>${s.svg}</svg>
       <svg class="paper" xmlns="${ns}" viewBox="0 0 1728 1152">${frame(meta,s,size)}</svg>

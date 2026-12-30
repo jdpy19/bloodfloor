@@ -25,180 +25,80 @@ export function readParcel(input) {
     if(!Array.isArray(pair)||(pair.length!==2&&!(geo&&pair.length===3))||!pair.every(Number.isFinite))
       throw new Error('Point '+(i+1)+' needs '+(geo?'numeric longitude and latitude.':'two finite numbers in feet.'))
   })
-  if(value.length>1&&value[0][0]===value.at(-1)[0]&&value[0][1]===value.at(-1)[1]) value.pop()
-  if(value.length>500) throw new Error(tooMany)
-  const coords=value.flatMap(([x,y])=>[x,y])
   const e=blood()
+  const coords=value.flatMap(([x,y])=>[x,y])
   return vector([...coords,0,0],(ptr,length)=>{
-    const status=e.measure_parcel(ptr,length,geo)
-    if(status>0)throw new Error('Point '+status+' falls outside longitude ±180° and latitude ±90°. Check the coordinate order.')
-    if(value.length<3)throw new Error('A boundary needs at least three distinct corners.')
-    if(status===-2)throw new Error('Remove duplicate vertices. Only the final point may repeat the first.')
-    if(status)throw new Error('The boundary must have a positive, finite width and depth.')
+    const count=e.plot_parcel(ptr,length,geo)
+    if(count<-4)throw new Error('Point '+(-4-count)+' falls outside longitude ±180° and latitude ±90°. Check the coordinate order.')
+    if(count===-4)throw new Error(tooMany)
+    if(count===-3)throw new Error('A boundary needs at least three distinct corners.')
+    if(count===-2)throw new Error('Remove duplicate vertices. Only the final point may repeat the first.')
+    if(count<0)throw new Error('The boundary must have a positive, finite width and depth.')
     const data=new Float64Array(e.memory.buffer,ptr,length)
-    return {points:value.map((_,i)=>[data[2*i],data[2*i+1]]),lotW:data.at(-2),lotD:data.at(-1)}
+    return {points:Array.from({length:count},(_,i)=>[data[2*i],data[2*i+1]]),lotW:data[count*2],lotD:data[count*2+1]}
   })
 }
 
-const ink='#172b42', pen='#506a82', fine='#8b9fae', green='#5b806e'
-const ft=n=>(Math.round(n*100)/100)+'′'
-const coords=pts=>pts.map(pt=>pt.join(',')).join(' ')
-function scaleStep(n) {
-  const power=10**Math.floor(Math.log10(n))
-  return [1,2,5,10].reduce((v,k)=>Math.abs(k*power-n)<Math.abs(v-n)?k*power:v,power)
-}
+// BF-DRAW. Blood emits the view and all primitives. Only fixed palette and
+// label entries, plus binary64 values, are accepted by this SVG serializer.
+const palette=['none','#172b42','#506a82','#8b9fae','#5b806e','white','#e5eee7','#789684','#9eb5a3',
+  '#f9fbfa','#fafbfa','#e5e8ea','#ecf0f3','#d4dfe5','#aabfcd','#8197a9','#f2f6f7','#d8bd91']
+const groups=['</g><g data-part="house">','<g pointer-events="none">','</g></g><g data-part="porch">']
+const anchors=['middle','start','end']
 
 export function plot(p) {
-  const {x,y,lotW:w,lotD:d,front,side,rear,points=[]}=p
-  const poly=points.length>0
-  const optional=n=>Number.isFinite(n)?n:NaN
-  const [W,D,P,c,z,base,end,face,west,east,north,south,hasEnvelope,innerW,innerD,inside,eastGap,southGap,porchLeft]=
-    outVector(19,(ptr,n)=>blood().geom_plot(w,d,x,y,p.width,p.depth,p.porch,optional(front),optional(rear),optional(side),poly,ptr,n))
-  const u=Math.max((east-west)/470,(south-north)/400)
-  const extent=Math.max(296*u,east-west)
-  const left=(east+west-extent)/2,right=left+extent
-  const view=[left-43*u,north-42*u,extent+90*u,south-north+132*u]
-  let svg='<g stroke-linejoin="round" stroke-linecap="round" fill="none" font-family="Arial,sans-serif">'
-  const line=(a,b,i,j,col=pen,weight=.83,dash='')=>{
-    svg+='<line x1="'+a+'" y1="'+b+'" x2="'+i+'" y2="'+j+'" stroke="'+col+'" stroke-width="'+(weight*u)+'" stroke-dasharray="'+(dash||'none')+'"/>'
-  }
-  const box=(a,b,width,height,fill='none',stroke=ink,weight=1)=>{
-    svg+='<rect x="'+a+'" y="'+b+'" width="'+width+'" height="'+height+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+(weight*u)+'"/>'
-  }
-  const area=(pts,col,border=ink,weight=1)=>{
-    svg+='<polygon points="'+coords(pts)+'" fill="'+col+'" stroke="'+border+'" stroke-width="'+(weight*u)+'"/>'
-  }
-  const label=(a,b,value,size=9.7,anchor='middle',rot=0,col=ink,heavy=500,halo=false)=>{
-    svg+='<text transform="translate('+a+' '+b+') rotate('+rot+')" fill="'+col+'" '+(halo?'paint-order="stroke" stroke="#fff" stroke-width="'+(3*u)+'"':'')+' font-size="'+(size*u)+'" text-anchor="'+anchor+'" font-weight="'+heavy+'">'+value+'</text>'
-  }
-  const dot=(a,b,r,col=ink,outline='none')=>{
-    svg+='<circle cx="'+a+'" cy="'+b+'" r="'+r+'" stroke-width="'+(.8*u)+'" stroke="'+outline+'" fill="'+col+'"/>'
-  }
-  const mark=(a,b)=>line(a-2.9*u,b+2.9*u,a+2.9*u,b-2.9*u,ink,1.45)
-  // Only dimension to the bounding datum for irregular parcels.
-  const dimension=(start,finish,base,axis,vertical,description)=>{
-    const edge=(a,b,i,j,col,sw)=>vertical?line(b,a,j,i,col,sw):line(a,b,i,j,col,sw)
-    const dir=Math.sign(axis-base)
-    edge(start-4*u,axis,finish+4*u,axis,pen,.85)
-    for(const at of [start,finish]) {
-      if(dir) edge(at,base+dir*2*u,at,axis+dir*4*u,fine,.72)
-      if(vertical) mark(axis,at)
-      else mark(at,axis)
-    }
-    const mid=(start+finish)/2
-    if(vertical) label(axis-4*u,mid,description,10,'middle',-90,ink,500,true)
-    else label(mid,axis-4*u,description,10,'middle',0,ink,500,true)
-  }
-  const tree=(a,b,r,seed)=>{
-    const pt=(angle,len)=>[a+Math.cos(angle)*len,b+Math.sin(angle)*len]
-    const crown=[]
-    for(let i=0;i<40;i++) {
-      const theta=i*Math.PI/20+seed
-      crown.push(pt(theta,r*(.88+.052*Math.sin(3*theta)+.056*Math.cos(7*theta)+.07*Math.sin(13*theta))))
-    }
-    area(crown,'#e5eee7','#789684',.8)
-    for(let i=0;i<7;i++) {
-      const theta=i*Math.PI*2/7+seed
-      line(a,b,...pt(theta,.68*r),'#9eb5a3',.62)
-      line(...pt(theta,.41*r),...pt(theta+.31,.72*r),'#9eb5a3',.62)
-    }
-    dot(a,b,.95*u,green)
-  }
-
-  svg+='<g pointer-events="none">'
-  if(poly) {
-    svg+='<rect width="'+w+'" height="'+d+'" stroke="'+fine+'" stroke-width="'+(.68*u)+'" stroke-dasharray="'+(3*u)+' '+(4*u)+'"/>'
-    area(points,'#f9fbfa',ink,1.7)
-    const dash=(3*u)+' '+(3*u)
-    if(x>40*u&&z>0&&z<d) {
-      line(0,z,x,z,pen,.82,dash)
-      mark(0,z)
-      label(x/2,z-4*u,'X '+ft(x),9.5,'middle',0,ink,500,true)
-    }
-    if(y>40*u&&c>0&&c<w) {
-      line(c,0,c,y,pen,.82,dash)
-      mark(c,0)
-      label(c-4*u,y/2,'Y '+ft(y),9.5,'middle',-90,ink,500,true)
-    }
-  } else {
-    box(0,0,w,d,'#fafbfa',ink,1.6)
-    if(hasEnvelope) {
-      svg+='<rect x="'+side+'" y="'+rear+'" width="'+innerW+'" height="'+innerD+'" stroke="'+green+'" stroke-width="'+(1.2*u)+'" stroke-dasharray="'+(5*u)+' '+(3*u)+'"/>'
-    }
-    // Illustrative planting and drive only on a rectangular concept lot.
-    const dir=eastGap>x?1:-1
-    const drive=inside&&Math.max(x,eastGap)>24&&southGap>20&&12/u>3.5
-    const dx=c+dir*(W/2+13)
-    const grove=[[.13,.14,11],[.22,.092,13],[.32,.16,9],[.84,.11,12],[.92,.18,8],
-      [.12,.57,13],[.19,.62,9],[.88,.75,13],[.82,.81,10],[.16,.87,11],[.23,.82,8]]
-    grove.forEach(([px,py,rr],i)=>{
-      const a=w*px,b=d*py,r=Math.min(w*.051,d*.055,rr*u)
-      if(r<5*u||Math.abs(a-c)<r+11*u||Math.abs(b-z)<r+10*u)return
-      if(a+r>x-5*u&&a-r<face+5*u&&b+r>y-5*u&&b-r<end+5*u)return
-      if(drive&&b+r>z-10&&(Math.abs(a-dx)<r+9||b-r<end+12&&a+r>Math.min(c,dx)&&a-r<Math.max(c,dx)))return
-      if(hasEnvelope&&[Math.abs(a-side),Math.abs(a-w+side),Math.abs(b-rear),Math.abs(b-d+front)].some(v=>v<r))return
-      tree(a,b,r,i*.97)
-    })
-    if(drive) {
-      box(dx-6,z-5,12,d-z+5,'#e5e8ea',fine,.73)
-      svg+='<path d="M'+c+' '+end+'v8H'+(dx-dir*6)+'" fill="none" stroke="#c4cfd5" stroke-width="3.6"/>'
-      line(dx-4,z-3,dx+4,z-3,fine,.75)
-    }
-    if(w>107*u) {
-      box(0,d+2*u,w,17*u,'#ecf0f3','none',0)
-      line(0,d+10.5*u,w/2-47*u,d+10.5*u,fine,.85,(6*u)+' '+(5*u))
-      line(w/2+47*u,d+10.5*u,w,d+10.5*u,fine,.85,(6*u)+' '+(5*u))
-      label(w/2,d+13.5*u,'SOUTH  /  ROAD',9)
-    }
-    if(inside) {
-      if(x>45*u&&(!drive||dir>0)) dimension(0,x,z,z,false,ft(x))
-      if(y>46*u) dimension(0,y,c,c,true,ft(y))
-      if(southGap>54*u) dimension(end,d,c,c,true,ft(southGap))
-      if(eastGap>47*u&&(!drive||dir<0)) dimension(face,w,z,z,false,ft(eastGap))
+  const {lotW,lotD,x,y,width,depth,porch,front,rear,side,points=[]}=p
+  if(!Array.isArray(points)||points.length>500||!points.every(pt=>Array.isArray(pt)&&pt.length===2))
+    throw Error('Invalid parcel drawing data')
+  const input=[lotW,lotD,x,y,width,depth,porch,front,rear,side].map(n=>Number.isFinite(n)?n:NaN)
+  const stream=vector(input,(a,b)=>vector(points.flat(),(q,m)=>outVector(4096,(out,n)=>{
+    if(blood().plot_plan(a,b,q,m,out,n))throw Error('Invalid parcel drawing data')
+  })))
+  const labels=['@′','X @′','Y @′','ΔX  @′','ΔY  @′','SOUTH  /  ROAD','N','0','@ ft',
+    'HOUSE   '+stream[5]+'′ × '+stream[6]+'′     /     X '+stream[7]+'′    Y '+stream[8]+'′',
+    'LOCAL FT    ·    NW ORIGIN    ·    Y SOUTH','Setback','Concept only   /   Dashed bounding box',
+    'Concept only   /   Illustrative landscaping']
+  let svg='<g stroke-linejoin="round" stroke-linecap="round" fill="none" font-family="Arial,sans-serif"><g pointer-events="none">'
+  let pos=9
+  const next=()=>stream[pos++]
+  const color=()=>palette[next()]
+  while(pos<stream[0]){
+    switch(next()){
+      case 1:{
+        const x=next(),y=next(),x2=next(),y2=next(),stroke=color(),weight=next(),a=next(),b=next()
+        svg+='<line x1="'+x+'" y1="'+y+'" x2="'+x2+'" y2="'+y2+'" stroke="'+stroke+'" stroke-width="'+weight+'" stroke-dasharray="'+(a?a+' '+b:'none')+'"/>'
+        break
+      }
+      case 2:
+        svg+='<rect x="'+next()+'" y="'+next()+'" width="'+next()+'" height="'+next()+'" fill="'+color()+'" stroke="'+color()+'" stroke-width="'+next()+'"/>'
+        break
+      case 3:{
+        const count=next(),fill=color(),stroke=color(),weight=next(),coords=[]
+        for(let i=0;i<count;i+=2)coords.push(next()+','+next())
+        svg+='<polygon points="'+coords.join(' ')+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+weight+'"/>'
+        break
+      }
+      case 4:{
+        const x=next(),y=next(),label=labels[next()].replace('@',next()),size=next(),anchor=anchors[next()],angle=next(),fill=color(),weight=next(),halo=next()
+        svg+='<text transform="translate('+x+' '+y+') rotate('+angle+')" fill="'+fill+'" '+(halo?'paint-order="stroke" stroke="#fff" stroke-width="'+halo+'"':'')+' font-size="'+size+'" text-anchor="'+anchor+'" font-weight="'+weight+'">'+label+'</text>'
+        break
+      }
+      case 5:{
+        const x=next(),y=next(),r=next(),weight=next(),fill=color(),stroke=color()
+        svg+='<circle cx="'+x+'" cy="'+y+'" r="'+r+'" stroke-width="'+weight+'" stroke="'+stroke+'" fill="'+fill+'"/>'
+        break
+      }
+      case 6:
+        svg+='<rect width="'+next()+'" height="'+next()+'" stroke="#8b9fae" stroke-width="'+next()+'" stroke-dasharray="'+next()+' '+next()+'"/>'
+        break
+      case 7:
+        svg+='<rect x="'+next()+'" y="'+next()+'" width="'+next()+'" height="'+next()+'" stroke="#5b806e" stroke-width="'+next()+'" stroke-dasharray="'+next()+' '+next()+'"/>'
+        break
+      case 8:
+        svg+='<path d="M'+next()+' '+next()+'v8H'+next()+'" fill="none" stroke="#c4cfd5" stroke-width="3.6"/>'
+        break
+      case 9:svg+=groups[next()];break
     }
   }
-  dimension(0,w,0,north-18*u,false,(poly?'ΔX  ':'')+ft(w))
-  dimension(0,d,0,west-18*u,true,(poly?'ΔY  ':'')+ft(d))
-  if(poly&&points.length<60) for(const [a,b] of points) dot(a,b,1.7*u,'white',ink)
-  dot(0,0,2.3*u,'white',ink)
-  line(-5*u,0,5*u,0,ink)
-  line(0,-5*u,0,5*u,ink)
-  // Graphic north and scale bar remain legible independently of acreage.
-  const nx=right+20*u,ny=north+13*u
-  label(nx,ny-4*u,'N',11,'middle',0,ink,600)
-  area([[nx,ny],[nx-7*u,ny+26*u],[nx,ny+21*u],[nx+7*u,ny+26*u]],'white',ink,1.06)
-  area([[nx,ny],[nx-7*u,ny+26*u],[nx,ny+21*u]],ink)
-  line(nx,ny+21*u,nx,ny+30*u,ink,.94)
-  const scale=scaleStep(55*u), sy=south+49*u,sx=left
-  for(let i=0;i<4;i++) box(sx+i*scale/4,sy,scale/4,4*u,i%2?'white':ink,ink,.8)
-  label(sx,sy-4*u,'0',9,'start')
-  label(sx+scale,sy-4*u,Number(scale.toPrecision(3))+' ft',9,'end')
-  label(right,sy-5*u,'HOUSE   '+ft(W)+' × '+ft(D)+'     /     X '+ft(x)+'    Y '+ft(y),9.5,'end')
-  label(right,sy+9*u,'LOCAL FT    ·    NW ORIGIN    ·    Y SOUTH',8.4,'end',0,pen)
-  if(hasEnvelope) {
-    line(sx,sy+20*u,sx+20*u,sy+20*u,green,1.3,(5*u)+' '+(3*u))
-    label(sx+24*u,sy+23*u,'Setback',8.9,'start',0,green)
-  }
-  label(right,sy+23*u,poly?'Concept only   /   Dashed bounding box':'Concept only   /   Illustrative landscaping',8.9,'end',0,pen)
-  svg+='</g>'
-
-  svg+='<g data-part="house">'
-  box(x,y,W,D,'#d4dfe5',ink,1.53)
-  svg+='<g pointer-events="none">'
-  box(x,z,W,D/2,'#aabfcd','none',0)
-  if(W/u>36) {
-    for(let i=1;i<15;i++) line(x+W*i/15,y,x+W*i/15,base,'#8197a9',.57)
-    line(x,z,face,z,ink,1.1)
-    for(const offset of [-.34,0,.34]) {
-      const a=c+offset*W
-      area([[a-4,base],[a-4,base-5],[a,base-10],[a+4,base-5],[a+4,base]],'#f2f6f7',pen,.77)
-      line(a,base-10,a,base,pen,.72)
-    }
-  }
-  box(x,y,W,D,'none',ink,1.53)
-  svg+='</g></g><g data-part="porch">'
-  box(porchLeft,base,24,P,'#d8bd91',ink,1.05)
-  if(P/u>4) for(const i of [-11,-4,4,11]) box(c+i-.55,end-1.28,1.1,1.1,ink,ink,.4)
-  svg+='</g></g>'
-  return {svg,view}
+  return {svg:svg+'</g></g>',view:stream.slice(1,5)}
 }

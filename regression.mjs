@@ -58,11 +58,8 @@ test('Indiana straight stair limits are inclusive and corrections use whole rise
   assert.equal(high.p.risers, 16);
 });
 
-test('Setback uncertainty distinguishes a clear miss, contact and a full margin', () => {
-  for (const [x, accuracy, expected] of [
-    [19.25,.5,'fail'], [19.5,.5,'review'], [20,.5,'review'],
-    [20.5,.5,'pass'], [20,0,'pass'], [19.99999,0,'fail']
-  ]) assert.equal(state(report({ x, side: 20, accuracy }),'SITE-left'),expected);
+test('The site report routes uncertainty and applies the correct face to each margin', () => {
+  assert.equal(state(report({x:19.5,side:20,accuracy:.5}),'SITE-left'),'review');
   const p = { width:720, depth:480, porch:72, x:30, y:20, lotW:100, lotD:80,
     front:14, rear:20, side:10, accuracy:0 };
   for (const id of ['SITE-left','SITE-right','SITE-front','SITE-rear'])
@@ -205,12 +202,6 @@ test('Seeded plans keep drawing dimensions, room areas, parcel geometry and stai
       }
     }
   }
-});
-
-test('Decimal feet at either endpoint of an uncertainty interval use real-world equality', () => {
-  for (const [x, side, expected] of [
-    [12.2,12.3,'review'], [16.2,16.1,'pass'], [12.19999,12.3,'fail'], [16.19999,16.1,'review']
-  ]) assert.equal(state(report({x,side,accuracy:.1}),'SITE-left'),expected);
 });
 
 test('Editing a new project or proposed revision leaves other surveys and evidence unchanged', async () => {

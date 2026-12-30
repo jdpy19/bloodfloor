@@ -1,6 +1,6 @@
 # Production readiness decision
 
-**Bloodfloor 0.5.0 · 30 December 2026**
+**Bloodfloor 0.6.0 · 30 December 2026**
 
 | Intended use | Decision | Evidence or condition |
 | --- | --- | --- |
@@ -15,17 +15,19 @@ The source repository is public. This does not make any project public. The sepa
 
 | Check | Result or reproducible test |
 | --- | --- |
-| Automated runtime suite | 228 passing, no skips or failures. Node 24.24.0 measured 100% of executable lines, branches and functions in 57 runtime modules. |
-| Software and project decisions | 16 decisions, 96 implementation and configuration paths, 39 source entries including 25 product references across eight phases. All 83 sample findings link to sources. |
+| Automated runtime suite | 241 passing, no skips or failures. Node 24.24.0 measured 100% of executable lines, branches and functions in 58 runtime modules. |
+| Software and project decisions | 16 decisions, 111 implementation and configuration paths, 39 source entries including 25 product references across eight phases. All 83 sample findings link to sources. |
 | Application dependencies | Clean npm install without package scripts. No advisories reported by the full npm audit at review time. Review host packages and validation tools separately. |
 | Identity and concurrency | In a 115-request local mutual TLS exercise, two owners used one project identifier. Both concurrent save pairs produced one success and one conflict. All 26 cross-owner file reads returned 404. Zero 5xx responses. |
 | Recovery | The same exercise read 96 requests at concurrency eight, recovered four revisions and two PDFs totaling 847,563 bytes, and verified historical data and isolation. Synthetic identities and a scanner protocol fixture keep this repeatable. The separate ClamD job repeats it across actual process restarts. |
 | Scanner | CI starts ClamD with one disposable benign signature, checks a clean round trip, denial of a marked file, scanner outage and no storage change for failed uploads. This does not measure real malware detection or signature freshness. |
 | Browser | Chromium at 1440 × 960 and 390 × 844. Sheet navigation, source search, keyboard dismissal, save, reload and history passed. Four automated accessibility scans found no violations in those states. Fixed text contrast and accessible names for progress and mobile export. |
 | Exchange | Independent ezdxf reads of template and edited-model R12 output returned the expected 720 × 480 inch footprint. IfcOpenShell validated sample IFC4 schema, EXPRESS rules, units and storey elevations. Strict PDF parsing checked 6 and 20 preliminary pages at 36 × 24 inches. |
-| Engine and distributions | The two Wasm copies match the reviewed digest. The CLI kit is extracted and tested independently. The compiler passed 36 tests in the VM and 36 natively. A fresh build reproduced the exact bytes. The isolated kit exercised all 198 authored Blood functions. Sample release exits 1 with approval, construction authority and release all false. |
-| Differential comparisons | The [0.4.0 reference run](docs/BLOOD.md) matched 242,489 numerical fields, 111,440 state values, 3,000 beam-limit checks, 30,012 projected coordinates and 568 placement checks. It compared 256 IFC models, 1,536 views and 160 sheets. |
+| Engine and distributions | The two Wasm copies match the reviewed digest. The CLI kit is extracted and tested independently. The compiler passed 73 tests in the VM and 73 natively. A fresh build reproduced the exact bytes. The isolated kit exercised all 376 authored Blood functions. Sample release exits 1 with approval, construction authority and release all false. |
+| Differential comparisons | Each of the [0.4 and 0.5 comparisons](docs/BLOOD.md) covered 256 projects, 292,076 numbers, 136,249 state values, 3,000 beam limits, 30,012 projected coordinates and 568 placement checks. Each run also checked 256 IFC models, 1,536 views, 160 sheets, 128 DXF exports, 1,333 rotations, 64 proposal previews and 64 imports. |
 | Module failure | Both viewport sizes refused to open a project with an incompatible module and recovered on reload. |
+
+The source inventory reports 6,334 Blood and 6,592 JavaScript, JSX and TypeScript runtime lines. Blood accounts for 49.0% of those lines. The 90% source target remains open. See the [counting method](docs/BLOOD.md).
 
 Blood instrumentation measures function entry only. It does not report Blood line or branch coverage. V8 measures the enumerated JS, transformed JSX and TypeScript runtime, including API, CLI and maintenance commands. It excludes dependencies, compiler and Wasm internals, styles, generated bundles, build and validation scripts, infrastructure and the separately hosted runtime. [CI](.github/workflows/verify.yml) and [the coverage inventory](scripts/coverage.mjs) define the checks. A successful run establishes these test outcomes for its commit. It cannot establish regulatory compliance, independent security assurance, accessibility conformance or peak capacity.
 
