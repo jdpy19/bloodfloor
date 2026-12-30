@@ -11,3 +11,20 @@ coverage/
 public/fieldwork-kit.zip
 public/house.svg
 public/modern-farmhouse*.html
+# Local working files and outputs in the repository root
+/*.json
+!/package.json
+!/package-lock.json
+/*.html
+/*.svg
+/*.pdf
+/*.csv
+/*.dxf
+/*.ifc
+/*.zip
+/*.png
+/*.jpg
+/*.webp
+*.pem
+*.key
+/backups/

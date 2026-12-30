@@ -1,0 +1,252 @@
+namespace fieldwork
+
+// Building dimensions in inches. Keep the rise limit as a rational inequality.
+// Only ordinary, uniform, straight new interior stairs are in scope.
+@export("stair")
+pub fn stair(rise: f64, count: i32, tread: f64, key: i32) -> f64 {
+    if rise <= 0.0 || count < 2 || tread <= 0.0 { return -1.0 }
+    let n = count.to_f64()
+    match key {
+        0 => rise / n,
+        1 => (n - 1.0) * tread,
+        2 => if 4.0 * rise <= 33.0 * n { 1.0 } else { 0.0 },
+        3 => if tread >= 9.0 { 1.0 } else { 0.0 },
+        4 => {
+            let i: i32 = 2
+            while i < 100 && 33.0 * i.to_f64() < rise * 4.0 { i = i + 1 }
+            if 33.0 * i.to_f64() < rise * 4.0 { -1.0 } else { i.to_f64() }
+        },
+        _ => -1.0
+    }
+}
+
+// Rectangular floor with flat ceiling, after subtracting partitions.
+@export("room")
+pub fn room(w: f64, d: f64, h: f64, key: i32) -> f64 {
+    if w <= 0.0 || d <= 0.0 || h <= 0.0 { return -1.0 }
+    match key {
+        0 => w * d / 144.0,
+        1 => if w * d >= 10080.0 { 1.0 } else { 0.0 },
+        2 => if w >= 84.0 && d >= 84.0 { 1.0 } else { 0.0 },
+        3 => if h >= 84.0 { 1.0 } else { 0.0 },
+        _ => -1.0
+    }
+}
+
+@export("roof")
+pub fn roof(depth: f64, rise: f64, pitch: f64) -> f64 {
+    rise + 52.0 + depth * pitch / 24.0
+}
+
+// Site coordinates are in local feet. Positive y is south.
+@export("site")
+pub fn site(w: f64, d: f64, x: f64, y: f64, span: f64, depth: f64, porch: f64, key: i32) -> f64 {
+    match key {
+        0 => x,
+        1 => w - x - span / 12.0,
+        2 => y,
+        3 => d - y - (depth + porch) / 12.0,
+        4 => (span * depth + porch * 288.0) / 144.0,
+        5 => w * d / 43560.0,
+        _ => -1.0
+    }
+}
+
+@export("clearance")
+pub fn clearance(measured: f64, required: f64, uncertainty: f64) -> i32 {
+    if uncertainty < 0.0 || required < 0.0 { return -1 }
+    // Account for binary rounding at decimal foot boundaries.
+    if measured + uncertainty < required - 0.0000000001 { return 0 }
+    if measured - uncertainty >= required - 0.0000000001 { return 1 }
+    2
+}
+
+@export("slope")
+pub fn slope(start: f64, end: f64, length: f64) -> f64 {
+    if length <= 0.0 { return 0.0 }
+    (end - start) * 100.0 / length
+}
+
+priv fn cross(x: f64, y: f64, u: f64, v: f64) -> f64 { x * v - y * u }
+
+@export("parcel_area")
+pub fn parcel_area(pts: [f64]) -> f64 {
+    let n = pts.len()
+    if n < 6 || n % 2 != 0 { return -1.0 }
+    let acc = 0.0
+    let i: u64 = 0
+    while i < n {
+        let j = (i + 2) % n
+        acc = acc + cross(pts[i] - pts[0], pts[i + 1] - pts[1], pts[j] - pts[0], pts[j + 1] - pts[1])
+        i = i + 2
+    }
+    if acc < 0.0 { -acc / 2.0 } else { acc / 2.0 }
+}
+
+@export("perimeter")
+pub fn perimeter(pts: [f64]) -> f64 {
+    let n = pts.len()
+    if n < 6 || n % 2 != 0 { return -1.0 }
+    let acc = 0.0
+    let i: u64 = 0
+    while i < n {
+        let j = (i + 2) % n
+        let dx = pts[i] - pts[j]
+        let dy = pts[i + 1] - pts[j + 1]
+        acc = acc + std.f64.sqrt(dx * dx + dy * dy)
+        i = i + 2
+    }
+    acc
+}
+
+@export("inside")
+pub fn inside(pts: [f64], x: f64, y: f64) -> i32 {
+    let n = pts.len()
+    if n < 6 || n % 2 != 0 { return -1 }
+    let state: i32 = 0
+    let i: u64 = 0
+    while i < n {
+        let j = (i + 2) % n
+        let h = pts[i + 1]
+        let k = pts[j + 1]
+        if (h > y) != (k > y) {
+            if x < (pts[j] - pts[i]) * (y - h) / (k - h) + pts[i] { state = 1 - state }
+        }
+        i = i + 2
+    }
+    state
+}
+
+// Inclusive segment intersection. Treat boundary contact as a conflict for review.
+@export("intersects")
+pub fn intersects(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, dx: f64, dy: f64) -> i32 {
+    if std.num.max(ax,bx) < std.num.min(cx,dx) || std.num.max(cx,dx) < std.num.min(ax,bx) { return 0 }
+    if std.num.max(ay,by) < std.num.min(cy,dy) || std.num.max(cy,dy) < std.num.min(ay,by) { return 0 }
+    let a = cross(bx - ax, by - ay, cx - ax, cy - ay)
+    let b = cross(bx - ax, by - ay, dx - ax, dy - ay)
+    let c = cross(dx - cx, dy - cy, ax - cx, ay - cy)
+    let d = cross(dx - cx, dy - cy, bx - cx, by - cy)
+    if a * b <= 0.0 && c * d <= 0.0 { 1 } else { 0 }
+}
+
+test "riser_limit_and_run" {
+    assert stair(132.0,16,10.0,2) == 1.0
+    assert stair(132.001,16,10.0,2) == 0.0
+    assert stair(126.0,15,10.0,4) == 16.0
+    assert stair(126.0,16,10.0,1) == 150.0
+    assert stair(126.0,16,8.99,3) == 0.0
+}
+test "unrounded_dimensions" {
+    assert room(84.0,120.0,84.0,1) == 1.0
+    assert room(83.99,120.0,84.0,2) == 0.0
+    assert clearance(20.0,20.0,0.2) == 2
+    assert clearance(20.2,20.0,0.1) == 1
+    assert clearance(19.5,20.0,0.1) == 0
+}
+test "boundary" {
+    let pts: [f64; 8] = [0.0,0.0,3.0,0.0,3.0,4.0,0.0,4.0]
+    assert parcel_area(pts) == 12.0
+    assert perimeter(pts) == 14.0
+    assert inside(pts,1.0,1.0) == 1
+    assert inside(pts,-1.0,1.0) == 0
+    assert intersects(0.0,0.0,5.0,5.0,0.0,5.0,5.0,0.0) == 1
+    assert intersects(0.0,0.0,5.0,5.0,6.0,6.0,9.0,9.0) == 0
+}
+
+// Site visit records. Inputs are individual finished measurements in an ordinary
+// straight flight. The operation does not certify the source of measurements.
+@export("flight")
+pub fn flight(measures: [f64], key: i32) -> f64 {
+    if measures.len() == 0 { return -1.0 }
+    let lo = measures[0]
+    let hi = measures[0]
+    let sum = 0.0
+    for v in measures {
+        if v <= 0.0 { return -1.0 }
+        lo = std.num.min(lo,v)
+        hi = std.num.max(hi,v)
+        sum = sum + v
+    }
+    match key {
+        0 => lo,
+        1 => hi,
+        2 => sum,
+        3 => if hi - lo <= 0.37500000001 { 1.0 } else { 0.0 },
+        _ => -1.0
+    }
+}
+
+// Gross area under the main roof plane. No dormer or finish corrections.
+@export("head_area")
+pub fn head_area(w: f64, y: f64, length: f64, d: f64, pitch: f64, clear: f64) -> f64 {
+    if pitch <= 0.0 { return -1.0 }
+    let margin = std.num.max(0.0, (clear - 52.0) * 12.0 / pitch)
+    let extent = std.num.min(d - margin,y + length) - std.num.max(margin,y)
+    w * std.num.max(extent,0.0) / 144.0
+}
+test "field_inspection" {
+    let a: [f64; 3] = [7.875,8.0,8.25]
+    let b: [f64; 2] = [7.87,8.25]
+    assert flight(a,3) == 1.0
+    assert flight(b,3) == 0.0
+    assert flight(a,2) == 24.125
+    assert head_area(12.0,0.0,120.0,480.0,8.0,84.0) == 6.0
+}
+
+// Single-family residential lot. Surveyor-reported distance and relative
+// positional accuracy are in feet. This is not a setback uncertainty.
+@export("survey_limit")
+pub fn survey_limit(distance: f64) -> f64 {
+    if distance <= 0.0 { return -1.0 }
+    0.13 + distance * 0.0001
+}
+
+// One 10 ft unobstructed, pervious transect starting at the foundation.
+@export("fall_inches")
+pub fn fall_inches(start: f64, end: f64) -> f64 {
+    (start - end) * 12.0
+}
+
+// New rectangular escape windows above grade floor. Use verified net clear
+// dimensions at normal operating position. Glazing sizes are not valid inputs.
+@export("escape_window")
+pub fn escape_window(w: f64, h: f64, sill: f64, key: i32) -> f64 {
+    if w <= 0.0 || h <= 0.0 || sill < 0.0 { return -1.0 }
+    match key {
+        0 => w * h / 144.0,
+        1 => if w >= 20.0 && h >= 24.0 && w * h * 10.0 >= 8208.0 && sill <= 44.0 { 1.0 } else { 0.0 },
+        _ => -1.0
+    }
+}
+test "discipline_limits" {
+    assert survey_limit(200.0) == 0.15
+    assert fall_inches(815.5,815.0) == 6.0
+    assert escape_window(20.0,24.0,44.0,1) == 0.0
+    assert escape_window(24.0,35.0,44.0,1) == 1.0
+    assert escape_window(24.0,35.0,44.1,1) == 0.0
+}
+
+// Inclusive dimensional comparisons. Missing, unsupported and exception
+// cases are resolved by the jurisdiction profile before calling this test.
+@export("within_bounds")
+pub fn within_bounds(value: f64, lo: f64, hi: f64) -> i32 {
+    if lo > hi { return -1 }
+    if value >= lo && value <= hi { 1 } else { 0 }
+}
+
+// Rectangles use their low corner, width and depth. Touching edges are clear.
+@export("rect_overlap")
+pub fn rect_overlap(x: f64, y: f64, w: f64, d: f64, u: f64, v: f64, a: f64, b: f64) -> f64 {
+    if w <= 0.0 || d <= 0.0 || a <= 0.0 || b <= 0.0 { return -1.0 }
+    let width = std.num.min(x + w,u + a) - std.num.max(x,u)
+    let depth = std.num.min(y + d,v + b) - std.num.max(y,v)
+    std.num.max(0.0,width) * std.num.max(0.0,depth)
+}
+
+test "limits_and_intersections" {
+    assert within_bounds(34.0,34.0,38.0) == 1
+    assert within_bounds(38.00001,34.0,38.0) == 0
+    assert within_bounds(0.0,1.0,-1.0) == -1
+    assert rect_overlap(0.0,0.0,20.0,30.0,10.0,-5.0,15.0,10.0) == 50.0
+    assert rect_overlap(0.0,0.0,20.0,30.0,20.0,0.0,2.0,4.0) == 0.0
+}

@@ -1,0 +1,32 @@
+name: Verify Bloodfloor
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --audit-level=low
+      - run: npm run check
+      - name: Verify Blood source in the VM
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          curl -fsSL --retry 2 https://github.com/anomalyco/blood/releases/download/v0.0.27/blood-0.0.27-linux-x86_64.tar.gz -o "$work/blood.tar.gz"
+          echo "cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a  $work/blood.tar.gz" | sha256sum -c -
+          tar -xzf "$work/blood.tar.gz" -C "$work"
+          cd engine
+          "$work/blood" check
+          "$work/blood" test --engine vm

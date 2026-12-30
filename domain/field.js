@@ -1,0 +1,188 @@
+// User-entered registers are separate from approval and design geometry.
+// Entries are kept in arrival order. A later entry updates a ticket without
+// replacing the old evidence. The parent persists snapshots as revisions.
+export const fieldKinds = Object.freeze({
+  review:'Design review',permit:'Permit record',rfi:'Request for information',
+  change:'Change request',issue:'Field discrepancy',punch:'Punch item',
+  inspection:'Inspection',asbuilt:'As-built record',occupancy:'Occupancy record',handover:'Handover'
+});
+export const officeKinds=['review','permit'];
+export const documentKinds=['review','permit','inspection','asbuilt','occupancy','handover'];
+export const fieldStates={open:'Open',hold:'Hold',closed:'Closed in log'};
+export const fieldDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Indiana/Indianapolis',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export function seedField(){return {plans:[],events:[]}}
+const requireValue=(v,m)=>{if(!v)throw Error(m)};
+const string=(s,max,min=1)=>typeof s==='string'&&s.length<=max&&s.trim().length>=min&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/.test(s);
+const stamp=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
+const day=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+function exact(v,keys){
+  const a=keys.split(' ');
+  requireValue(v&&typeof v==='object'&&!Array.isArray(v)&&a.length===Object.keys(v).length&&a.every(k=>Object.hasOwn(v,k)),'Unexpected or missing plan or field property.');
+}
+function validSheet(sheet){
+  exact(sheet,'page code title');
+  requireValue(Number.isInteger(sheet.page)&&sheet.page>0&&sheet.page<=5000&&string(sheet.title,100)&&string(sheet.code,32),'Each sheet needs a page from 1 to 5000, code and title.');
+}
+function validateIndex(pages){
+  requireValue(Array.isArray(pages)&&pages.length&&pages.length<=120,'Index between 1 and 120 pages in each set.');
+  const seen=new Set();
+  for(const sheet of pages){
+    validSheet(sheet);
+    requireValue(!seen.has(sheet.page),'Each indexed PDF page must be unique.');
+    seen.add(sheet.page);
+  }
+}
+export function parseIndex(raw){
+  requireValue(typeof raw==='string'&&raw.length<25000,'Use at most 120 sheet entries.');
+  const pages=raw.trim()?raw.split(/\r?\n/).filter(t=>t.trim()).map(row=>{
+    const separator=row.includes('\t')?'\t':'|';
+    const [p,code,...rest]=row.split(separator).map(t=>t.trim());
+    requireValue(/^\d+$/.test(p),'Enter the PDF page, sheet code and title on each line.');
+    return {page:Number(p),code,title:rest.join(separator).trim()};
+  }):[{page:1,code:'P1',title:'First page'}];
+  validateIndex(pages);
+  return pages.sort((a,b)=>a.page-b.page);
+}
+// Keep register, milestone and ZIP references on the same file contract.
+// File IDs and hashes must survive a JSON round-trip as strings.
+export function validateAttachment(f){
+  exact(f,'id name type digest size');
+  requireValue(typeof f.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(f.id)&&
+    string(f.name,200)&&!/[\\/\n\r]/.test(f.name)&&stamp(f.digest)&&Number.isInteger(f.size)&&f.size>=12&&f.size<=12*1024*1024&&
+    ['application/pdf','image/jpeg','image/png','image/webp'].includes(f.type),'Check the uploaded document, type, size and digest.');
+}
+export function validateField(data){
+  exact(data,'plans events');
+  const {plans,events}=data,today=fieldDay();
+  requireValue(Array.isArray(plans)&&plans.length<=16&&Array.isArray(events)&&events.length<=500,'Use up to 16 sets and 500 log entries in a project.');
+  const files=new Map(),byId=new Map(),superseded=new Set(),latest=new Map();
+  function checkFile(f){
+    validateAttachment(f);
+    const previous=files.get(f.id);
+    requireValue(!previous||Object.keys(f).every(k=>previous[k]===f[k]),'Conflicting file references.');
+    files.set(f.id,f);
+    requireValue(files.size<=16,'This project already has 16 field and plan files. Reuse an existing file.');
+  }
+  for(const p of plans){
+    exact(p,'file title edition date basis pages replaces');
+    checkFile(p.file);
+    requireValue(p.file.type==='application/pdf'&&!byId.has(p.file.id),'Each set must point to a distinct PDF file.');
+    requireValue(string(p.title,100)&&string(p.edition,50)&&day(p.date)&&p.date<=today&&stamp(p.basis),'Check the plan title, edition, design reference and issue date.');
+    validateIndex(p.pages);
+    if(p.replaces!==null){
+      const old=byId.get(p.replaces);
+      requireValue(old&&!superseded.has(p.replaces)&&old.date<=p.date,'Choose one current set issued on or before this edition.');
+      requireValue(p.file.digest!==old.file.digest,'The replacement is identical to the prior PDF.');
+      superseded.add(p.replaces);
+    }
+    byId.set(p.file.id,p);
+  }
+  let seq=0;
+  for(const e of events){
+    exact(e,'id ticket kind title owner date due status note reference basis file plan page pin');
+    requireValue(e.id===++seq&&Number.isInteger(e.ticket)&&e.ticket>0&&e.ticket<=seq,'Check log entry sequence.');
+    const prev=latest.get(e.ticket);
+    requireValue(e.ticket===e.id||(prev&&prev.kind===e.kind&&prev.title===e.title&&prev.date<=e.date),'Check ticket reference, type and date.');
+    requireValue(typeof e.kind==='string'&&Object.hasOwn(fieldKinds,e.kind)&&typeof e.status==='string'&&Object.hasOwn(fieldStates,e.status),'Choose a valid record type and status.');
+    requireValue(string(e.owner,120)&&string(e.title,130)&&string(e.note,2000,3)&&string(e.reference,180,0)&&stamp(e.basis),'Enter a title, responsible person, design reference and details.');
+    requireValue(day(e.date)&&e.date<=today&&(e.due===''||day(e.due)),'Choose valid dates. The log date cannot be in the future.');
+    if(e.file!==null)checkFile(e.file);
+    if(e.plan===null)requireValue(e.page===null&&e.pin===null,'Choose a plan before placing a pin.');
+    else{
+      const p=byId.get(e.plan);
+      requireValue(p&&p.pages.some(s=>s.page===e.page)&&e.date>=p.date,'Choose an indexed page and a log date on or after the set issue date.');
+      if(e.status==='closed')requireValue(p.basis===e.basis,'Link closure to the reviewed design edition.');
+      if(e.pin!==null){
+        requireValue(Array.isArray(e.pin)&&e.pin.length===2&&[e.pin[0],e.pin[1]].every(n=>Number.isFinite(n)&&n>=0&&n<=100),'Use two pin coordinates from 0 to 100 percent.');
+      }
+    }
+    if(e.status==='closed'){
+      requireValue(string(e.reference,180,2),'Enter the external decision, correction or evidence reference before closing.');
+      if(documentKinds.includes(e.kind))requireValue(e.file,'Attach the source document or photo with this closure.');
+    }
+    latest.set(e.ticket,e);
+  }
+  requireValue(new TextEncoder().encode(JSON.stringify(data)).length<=500000,'This register exceeds 500 kB. Reduce the notes or sheet index.');
+  return data;
+}
+export function fieldFiles(data){
+  validateField(data);
+  return [...new Map([...data.plans,...data.events].filter(r=>r.file).map(r=>[r.file.id,r.file])).values()];
+}
+export function appendField(data,hash,patch){
+  validateField(data);
+  const keys='ticket kind title owner date due status note reference file plan page pin'.split(' ');
+  requireValue(patch&&typeof patch==='object'&&!Array.isArray(patch)&&Object.keys(patch).every(k=>keys.includes(k)),'Unknown field update.');
+  const id=data.events.length+1,ticket=patch.ticket??id;
+  const prev=data.events.findLast(e=>e.ticket===ticket);
+  requireValue(patch.ticket==null||prev,'Ticket to update does not exist.');
+  const plan=Object.hasOwn(patch,'plan')?patch.plan:prev?.plan??null;
+  const page=Object.hasOwn(patch,'page')?patch.page:(plan===prev?.plan?prev?.page??null:null);
+  const pin=Object.hasOwn(patch,'pin')?patch.pin:(plan===prev?.plan&&page===prev?.page?prev?.pin??null:null);
+  const event={id,kind:prev?.kind,title:prev?.title,status:'open',date:fieldDay(),due:prev?.due||'',reference:'',file:null,plan,page,pin,...patch,ticket,basis:hash};
+  if(event.status==='closed'&&event.plan!==null){
+    requireValue(!data.plans.some(p=>p.replaces===event.plan),'This sheet was superseded. Link the current sheet before closing.');
+  }
+  return validateField({...data,events:[...data.events,event]});
+}
+export function fieldRows(data,hash){
+  const map=new Map(),old=new Set(data.plans.map(p=>p.replaces).filter(Boolean));
+  for(const e of data.events)map.set(e.ticket,e);
+  const today=fieldDay();
+  return [...map.values()].map(e=>{
+    const set=data.plans.find(p=>p.file.id===e.plan);
+    const sheet=set?.pages.find(s=>s.page===e.page);
+    const stale=e.basis!==hash||old.has(e.plan)||!!set&&set.basis!==hash;
+    const active=stale||e.status!=='closed';
+    return {...e,stale,active,overdue:!!(active&&e.due&&e.due<today),set,sheet};
+  }).sort((a,b)=>Number(b.status==='hold')-Number(a.status==='hold')||Number(b.overdue)-Number(a.overdue)||Number(b.active)-Number(a.active)||b.id-a.id);
+}
+// Only aggregate observations leave the register. A logged decision is a
+// reference for verification by its issuer, never a release by this system.
+export function fieldReport(data,hash){
+  validateField(data);
+  const rows=fieldRows(data,hash),old=new Set(data.plans.map(p=>p.replaces));
+  const sets=data.plans.filter(p=>!old.has(p.file.id));
+  const plansToCheck=sets.filter(p=>p.basis!==hash).length;
+  const recheck=rows.filter(r=>r.stale).length;
+  const active=rows.filter(r=>r.active).length,holds=rows.filter(r=>r.status==='hold').length;
+  const overdue=rows.filter(r=>r.overdue).length;
+  const discrepancies=rows.filter(r=>r.active&&r.kind==='issue').length;
+  const checks=[],add=(id,title,state,detail)=>checks.push({id:'LOG-'+id,title,state,detail,ref:'Private register · User-reported records'});
+  add('SETS','Drawing register',!sets.length?'unknown':plansToCheck?'fail':'review',!sets.length?'No current PDF sets indexed.':'Latest sets · '+sets.length+'. Linked to a different design · '+plansToCheck+'. Verify editions, contents and signatures with their issuers.');
+  add('HOLDS','Reported holds',holds?'fail':rows.length?'pass':'unknown',holds+' holds recorded. Unreported work is outside this count.');
+  add('CURRENT','Record links',recheck?'fail':rows.length?'pass':'unknown',recheck+' tickets refer to an earlier design or superseded PDF.');
+  add('OUTSTANDING','Outstanding work',overdue||discrepancies?'fail':active?'review':rows.length?'pass':'unknown','Outstanding tickets · '+active+' / Unresolved discrepancies · '+discrepancies+' / Overdue · '+overdue+'.');
+  for(const k of documentKinds){
+    const group=rows.filter(e=>e.kind===k),done=group.filter(e=>!e.active).length;
+    add(k.toUpperCase(),fieldKinds[k]+' evidence',!done?'unknown':'review',done+' current closures with a source attachment. Confirm scope, authenticity and applicability with the responsible party.');
+  }
+  return {checks,approval:false,sets:sets.length,plansToCheck,tickets:rows.length,active,holds,recheck,overdue,discrepancies};
+}
+const escape=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+// Use generated paths only. User-provided names are display text.
+export function fieldArchivePath(f){
+  return 'files/'+f.id+'.'+({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png','image/webp':'webp'})[f.type];
+}
+export function fieldHandover(data,hash,withFiles=false){
+  const report=fieldReport(data,hash),rows=fieldRows(data,hash);
+  const link=(f,title,n)=>withFiles?'<a href="'+fieldArchivePath(f)+(n?'#page='+n:'')+'">'+escape(title)+'</a>':escape(title);
+  const file=f=>'<p>Original · '+link(f,f.name)+' · '+f.size+' bytes<br>SHA-256 · <code>'+f.digest+'</code></p>';
+  const detail=e=>{
+    const plan=data.plans.find(p=>p.file.id===e.plan);
+    const s=plan?.pages.find(s=>s.page===e.page);
+    return '<section><strong>Entry '+e.id+' · '+e.date+' · '+escape(fieldStates[e.status])+'</strong>'+
+      '<p>'+escape(e.owner)+(e.due?' · Due '+e.due:'')+(e.reference?' · '+escape(e.reference):'')+'</p>'+
+      '<p>'+escape(e.note)+'</p>'+(plan?'<p>'+escape(plan.title)+' · '+escape(plan.edition)+' · '+link(plan.file,s.code,e.page)+' · PDF page '+e.page+(e.pin?' · Pin '+e.pin[0]+'% across / '+e.pin[1]+'% down':'')+'</p>':'')+
+      (e.file?file(e.file):'')+'<small>Linked design · '+e.basis+'</small></section>';
+  };
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;;style-src &apos;unsafe-inline&apos;"><title>Private field register</title>'+
+    '<style>body{margin:2rem auto;max-width:54rem;padding:0 1rem;font:16px/1.48 system-ui;color:#143730;overflow-wrap:anywhere}h1,h2{font-family:Georgia}h2,h3{break-after:avoid}section{padding:.65rem 0;border-top:1px solid #ccdeda;break-inside:avoid}p{white-space:pre-wrap;margin:.35rem 0}small,code{color:#45615b}b{color:#9b4019}@media print{body{margin:0;padding:0;font-size:10pt}@page{margin:.65in}}</style>'+
+    '<body><b>Private snapshot · Verify original documents before use. No permit, signature or release is issued here.</b><h1>Field register</h1><p>'+fieldDay()+' · '+report.active+' outstanding · '+report.holds+' on hold · '+report.recheck+' to recheck</p><small>Design · '+escape(hash)+'</small>'+
+    '<p>Sheet references and pins are manually entered. Pins use percentages measured from the top left corner. '+(withFiles?'Keep this index with the files folder. The archive includes superseded editions and is unencrypted.':'Keep original files separately.')+' This snapshot may become outdated.</p><h2>Drawing index</h2>'+
+    (data.plans.map(p=>'<section><strong>'+escape(p.title)+' · '+escape(p.edition)+' · '+p.date+'</strong><p><b>'+(data.plans.some(s=>s.replaces===p.file.id)?'Superseded':p.basis!==hash?'Recheck design':'Confirm edition with issuer')+'</b></p>'+
+      file(p.file)+'<small>Design · '+p.basis+'</small>'+p.pages.map(s=>'<p>'+link(p.file,s.code,s.page)+' · '+escape(s.title)+' · p. '+s.page+'</p>').join('')+'</section>').join('')||'<p>No sets indexed.</p>')+
+    '<h2>Ticket history</h2>'+(rows.map(row=>'<h3>#'+row.ticket+' · '+fieldKinds[row.kind]+' · '+escape(row.title)+'</h3><b>'+(row.stale?'Recheck · ':'')+(row.overdue?'Overdue · ':'')+fieldStates[row.status]+'</b>'+
+      data.events.filter(e=>e.ticket===row.ticket).map(detail).join('')).join('')||'<p>No entries.</p>')+
+    '<h2>Manual checks</h2>'+report.checks.map(c=>'<section><strong>'+escape(c.title)+' · '+c.state+'</strong><p>'+escape(c.detail)+'</p></section>').join('')+'</body></html>';
+}

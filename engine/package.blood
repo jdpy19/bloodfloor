@@ -1,0 +1,5 @@
+Package {
+    name: "fieldwork"
+    caps: []
+    ffi: Ffi { symbols: ["stair", "room", "site", "roof", "clearance", "perimeter", "parcel_area", "intersects", "inside", "slope", "flight", "head_area", "survey_limit", "fall_inches", "escape_window", "within_bounds", "rect_overlap"] }
+}
