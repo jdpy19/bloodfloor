@@ -1,0 +1,224 @@
+namespace fieldwork
+
+// BF-CATALOG. These are discovery records. A dated source cannot confer
+// applicability, extend a profile, or add an executable rule. The reviewed
+// export has a closed shape so private text cannot hitch a ride as a field.
+priv fn law_id(value:str) -> bool {
+    let raw:[u8]=value
+    if raw.len()==0 || raw.len()>64 {return false}
+    for c in raw {
+        if !(c>=65 && c<=90 || c>=48 && c<=57 || c==45) {return false}
+    }
+    true
+}
+
+priv fn law_url(value:str) -> bool {
+    let raw:[u8]=value
+    if raw.len()<10 || raw.len()>1024 || !std.bytes.starts_with(raw,b"https://") {return false}
+    // Public metadata only. No credentials, ports, fragments or query
+    // tokens. The curator still verifies ownership of each public hostname.
+    let start=8u64
+    let path=false
+    for i in 8..raw.len()+1 {
+        let c=if i==raw.len() {47u8} else {raw[i]}
+        if c<33 || c>126 || c==92 || c==35 || c==63 {return false}
+        if path {continue}
+        if c==47 || c==46 {
+            if i==start || i-start>63 || raw[start]==45 || raw[i-1]==45 {return false}
+            if c==47 {
+                if start==8 || i-start<2 || i>261 {return false}
+                for letter in raw[start..i] {if letter<97 || letter>122 {return false}}
+                path=true
+            }
+            start=i+1
+        } else if !(c>=97 && c<=122 || c>=48 && c<=57 || c==45) {return false}
+    }
+    true
+}
+
+priv fn law_source(row:std.json.DocNode,draft:bool) -> bool {
+    if !coord_exact(row,["id","level","jurisdiction","kind","topic","title","edition","url","locator","scope","checked","effective","until","format","sha256","page","pages","searchable"]) {return false}
+    if !law_id(eng_text(row,"id")) || !law_url(eng_text(row,"url")) {return false}
+    let level=eng_text(row,"level")
+    if level!="state" && level!="county" && level!="city" {return false}
+    for key in ["jurisdiction","kind","topic","title","edition","locator","scope"] {
+        if !register_label(row,key,1,480,false) {return false}
+    }
+    let start=register_day(row,"effective")
+    let end=register_day(row,"until")
+    if register_day(row,"checked")<0 {return false}
+    for key in ["effective","until"] {
+        if !row.get(key).unwrap_or(row).is_str() || (eng_text(row,key)!="" && register_day(row,key)<0) {return false}
+    }
+    if end>=0 && start>=end {return false}
+    let page=row.get("page").unwrap_or(row).as_u64().unwrap_or(10001)
+    let pages=row.get("pages").unwrap_or(row).as_u64().unwrap_or(10001)
+    let searchable=row.get("searchable").unwrap_or(row).as_u64().unwrap_or(10001)
+    if searchable>pages {return false}
+    let hash=row.get("sha256").unwrap_or(row)
+    if !hash.is_str() {return false}
+    let digest=eng_text(row,"sha256")
+    let format=eng_text(row,"format")
+    if format=="link" {return page==0 && pages==0 && digest==""}
+    if format!="pdf" || page<1 || page>10000 {return false}
+    if draft && digest=="" && pages==0 {return true}
+    page<=pages && pages<=10000 && command_hex(std.bytes.of_str(digest).view_of(),false)
+}
+
+// Half-open periods. The capture date never doubles as an effective date.
+// Retain every edition, even when the selected day falls outside its period.
+priv fn law_period(row:std.json.DocNode,day:i32) -> str {
+    let start=register_day(row,"effective")
+    let end=register_day(row,"until")
+    if day<0 {return "Project date unconfirmed"}
+    if day>=end && end>=0 {return "Past the listed end date"}
+    if start<0 {return "Effective date unconfirmed"}
+    if day<start {return "Before the listed start date"}
+    "Check amendments and applicability"
+}
+
+priv fn law_matches(row:std.json.DocNode,office:str,term:str) -> bool {
+    if office!="" && eng_text(row,"jurisdiction")!=office {return false}
+    if term=="" {return true}
+    for key in ["id","level","jurisdiction","kind","topic","title","edition","locator","scope"] {
+        if std.text.contains(std.text.lower(eng_text(row,key)),term) {return true}
+    }
+    false
+}
+
+@export("regulation_select")
+pub fn regulation_select(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let all=root.get("documents").unwrap_or(root)
+    if !root.is_object() || !all.is_array() || all.len()==0 || all.len()>512 {return -1}
+    let office=eng_text(root,"jurisdiction")
+    let term=std.text.lower(eng_text(root,"query"))
+    let day=register_day(root,"asOf")
+    let draft=nav_flag(root,"draft")
+    let out=std.bytes.Bytes.new()
+    out.push_byte(91)
+    let records=all.elems()
+    let seen=std.bytes.Bytes.new()
+    let i=0u64
+    while records.next(all) is .Some(row) {
+        if !law_source(row,draft) {return -1}
+        let id=eng_text(row,"id")
+        let marker=std.bytes.of_str("|$id|")
+        if register_in(seen.view_of(),marker.view_of()) {return -1}
+        seen.push_bytes(marker.view_of())
+        if law_matches(row,office,term) {
+            let state=law_period(row,day)
+            if out.len()>1 {out.push_byte(44)}
+            out.push_str("[${i},\"$state\"]")
+        }
+        i+=1
+    }
+    out.push_byte(93)
+    fmt_finish(out,mut dst)
+}
+
+priv fn law_card(mut ui:Ui,entry:std.json.DocNode) {
+    let row=entry.get("source").unwrap_or(entry)
+    let id=eng_text(row,"id")
+    let name=eng_text(row,"jurisdiction")
+    let kind=eng_text(row,"kind")
+    let format=eng_text(row,"format")
+    let found=me_value(row,"searchable")
+    let pages=me_value(row,"pages")
+    let status=if format=="link" {"Link only"} else if found=="0" {"PDF · read visually"} else {"PDF indexed"}
+    let checked=eng_text(row,"checked")
+    let url=eng_text(row,"url")
+    if !law_url(url) {ui.valid=false;return}
+    ui_open(mut ui,"details","")
+    ui_prop(mut ui,"key",id)
+    ui_open(mut ui,"summary","")
+    ui_open(mut ui,"span","")
+    ui_label(mut ui,"strong","",eng_text(row,"title"))
+    ui_label(mut ui,"small","","$name · $kind · $status")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"dl","")
+    ui_label(mut ui,"dt","","Source")
+    ui_open(mut ui,"dd","")
+    let edition=eng_text(row,"edition")
+    ui_label(mut ui,"strong","","$id · $edition")
+    let page=me_value(row,"page")
+    let link=if format=="pdf" {"$url#page=$page"} else {url.clone()}
+    ui_open(mut ui,"br","")
+    ui_end(mut ui)
+    ws_link(mut ui,link,eng_text(row,"locator"))
+    ui_end(mut ui)
+    regv_pair(mut ui,"Topic",eng_text(row,"topic"))
+    regv_pair(mut ui,"Scope",eng_text(row,"scope"))
+    let start=eng_text(row,"effective")
+    let end=eng_text(row,"until")
+    if start!="" {regv_pair(mut ui,"Effective from",start)}
+    if end!="" {regv_pair(mut ui,"Ends before",end)}
+    regv_pair(mut ui,"Date review",eng_text(entry,"period"))
+    regv_pair(mut ui,"Source checked",checked)
+    if format=="pdf" {
+        regv_pair(mut ui,"Archive","$found of $pages pages have extracted text. Check the original PDF for scans, tables and drawings.")
+        regv_pair(mut ui,"PDF SHA-256",eng_text(row,"sha256"))
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn law_browser(mut ui:Ui,root:std.json.DocNode,rows:std.json.DocNode) {
+    let offices=root.get("offices").unwrap_or(root)
+    let count=rows.len()
+    ui_label(mut ui,"p","","Verify the parcel and each reviewing authority. Planning, drainage and health boundaries can differ. These sources do not authorize work or change the automated checks.")
+    ui_open(mut ui,"div","bfFilters")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Find a code or topic")
+    ui_open(mut ui,"input","control")
+    ui_prop(mut ui,"type","search")
+    ui_prop(mut ui,"aria-label","Find a code or topic")
+    ui_prop(mut ui,"placeholder","Sewer, setbacks, 675 IAC…")
+    ui_prop(mut ui,"value",eng_text(root,"query"))
+    ui_prop(mut ui,"change","search")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Jurisdiction")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"aria-label","Source jurisdiction")
+    ui_prop(mut ui,"value",eng_text(root,"office"))
+    ui_prop(mut ui,"change","office")
+    ui_option(mut ui,"","All jurisdictions")
+    let list=offices.elems()
+    while list.next(offices) is .Some(item) {
+        let name=item.as_str().unwrap_or("")
+        ui_option(mut ui,name,name)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","bfOptions")
+    ui_open(mut ui,"strong","")
+    ui_prop(mut ui,"role","status")
+    ui_text(mut ui,"$count documents")
+    ui_end(mut ui)
+    me_action(mut ui,"reset","Reset filters","textlink")
+    me_action(mut ui,"catalog","Download index","outline")
+    ui_end(mut ui)
+    if count==0 {ui_label(mut ui,"p","","No matching sources. Reset filters to view every jurisdiction.")}
+    let all=rows.elems()
+    while all.next(rows) is .Some(row) {law_card(mut ui,row)}
+}
+
+test "catalog records never promote a source into an approval" {
+    let doc=std.json.Doc.parse_bytes(b"{\"effective\":\"2024-02-29\",\"until\":\"2026-01-01\"}")?
+    let row=doc.root()
+    assert law_period(row,20240228)=="Before the listed start date"
+    assert law_period(row,20240229)=="Check amendments and applicability"
+    assert law_period(row,20260101)=="Past the listed end date"
+    assert law_id("US-IN-1") && !law_id("../FILE")
+    assert law_url("https://agency.example/records")
+    assert !law_url("https://agency.example/records?token=secret")
+    assert !law_url("https://agency.example@untrusted.example/")
+    assert !law_url("http://example.org")
+    let out=[0u8;64]
+    assert regulation_select(b"{\"documents\":[]}",mut out)<0
+}

@@ -1,0 +1,131 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Map private capture, index integrity and public reference discovery to their acceptance evidence and remaining review requirements.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-CATALOG",
+    "files": [
+      "app/standards.jsx",
+      "domain/regulations.json",
+      "domain/standards.js",
+      "engine/regulations.blood",
+      "engine/standards_view.blood",
+      "regulations-cli.mjs"
+    ],
+    "reason": "Preserve original PDF bytes and verified extracted pages in a private, revisioned SQLite store. Expose only the bounded citation schema, report text gaps and reject altered revisions. Resolve state, county and city filters independently in Blood.",
+    "tests": [
+      "regulations.test.mjs",
+      "regulations-store.test.mjs",
+      "test/standards-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-TRACE",
+    "files": [
+      "app/standards.jsx",
+      "domain/standards.js",
+      "engine/regulations.blood",
+      "engine/standards_view.blood"
+    ],
+    "reason": "Publish edition, scope, source URL and PDF fingerprint with the register and agent packet. The selected authority and construction release remain unchanged.",
+    "tests": [
+      "standards.test.mjs",
+      "test/standards-ui.test.mjs",
+      "coordination.test.mjs",
+      "studio-engine.test.mjs",
+      "native-workspace.test.mjs",
+      "native-editor.test.mjs",
+      "project-evidence.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": [
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "public/fieldwork.wasm"
+    ],
+    "reason": "Add native reference lookup to the module and retain every numeric and construction decision. Keep the browser and command line on identical code.",
+    "tests": [
+      "regression.mjs",
+      "engineering.test.mjs",
+      "coordination.test.mjs",
+      "test/domain-ui.test.mjs",
+      "native-editor.test.mjs",
+      "studio-engine.test.mjs",
+      "project-evidence.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-UI",
+    "files": [
+      "engine/regulations.blood",
+      "engine/standards_view.blood"
+    ],
+    "reason": "Let readers filter sources by jurisdiction, search citations and open specific pages. Keep the project review context and display gaps in text extraction.",
+    "tests": [
+      "test/qa/browser.mjs",
+      "test/ui.test.mjs",
+      "test/standards-ui.test.mjs",
+      "studio-engine.test.mjs",
+      "native-editor.test.mjs",
+      "test/drawings-ui.test.mjs",
+      "field-view.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "test/workspace-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BLOOD",
+    "files": [
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "engine/regulations.blood",
+      "engine/standards_view.blood",
+      "public/fieldwork.wasm",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Verify the expanded native module in both engines and with the extracted kit. Compare the previous calculations, drawing and release outputs against the three reference versions.",
+    "tests": [
+      "revision.test.mjs",
+      "blood.test.mjs",
+      "test/qa/blood_coverage.py",
+      "test/qa/equivalence.mjs",
+      "test/qa/browser.mjs",
+      "test-api.mjs",
+      "regression.mjs",
+      "studio-engine.test.mjs",
+      "native-editor.test.mjs",
+      "native-drawings.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "field-view.test.mjs",
+      "service.test.mjs",
+      "project-evidence.test.mjs",
+      "cad-parser.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      "package-kit.sh",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Deliver the importer in the offline kit with the public catalog. Exclude all original and extracted documents from the client, public repository and kit.",
+    "tests": [
+      "test/assurance.test.mjs",
+      "regression.mjs",
+      "cli.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  }
+]

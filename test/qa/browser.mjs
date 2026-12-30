@@ -44,6 +44,12 @@ try{
     await sources.locator('summary').first().click();
     assert(await sources.getByText('Evidence to obtain').first().isVisible());
     await audit();
+    await sources.getByRole('button',{name:'Codes & ordinances'}).click();
+    await sources.getByLabel('Source jurisdiction').selectOption('Noblesville, Indiana');
+    await sources.getByRole('searchbox').fill('sewer');
+    await sources.locator('summary').filter({hasText:'City sewer use'}).click();
+    assert(await sources.locator('details[open]').getByText('PDF SHA-256').isVisible());
+    await audit();
     await page.keyboard.press('Escape');
     await sources.waitFor({state:'hidden'});
     await page.locator('.sheets button').filter({hasText:'Upper floor'}).click();

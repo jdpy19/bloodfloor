@@ -2,6 +2,8 @@
 
 The [source register](../domain/standards.json) records each reference’s edition, publisher, scope, required evidence, limitations, workflow stages, implementation files and tests. [Blood](../engine/standards.blood) links each finding to the applicable comparison, project practice or outside review. The register has its own version. The project stores the design separately. A reference change cannot rewrite an old project or grant a construction release.
 
+See [Codes and ordinances](REGULATIONS.md) for archived sources, jurisdiction filters and the private import process.
+
 ## Review a project
 
 1. In **Project brief**, record the office that has jurisdiction. In **Code review**, select the scope and governing date. Confirm both with the office. A postal address alone is insufficient.

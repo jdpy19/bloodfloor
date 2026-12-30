@@ -1,6 +1,7 @@
 // BF-TRACE. Only Blood may select a source. The offline register supplies
 // the human-readable title, edition, URL, scope and required evidence.
 import registry from './standards.json' with {type:'json'};
+import regulations from "./regulations.json" with {type:"json"};
 import {blood,text,outText,describe} from './blood.js';
 
 export const {sources:standards,reviewedOn,version:standardsVersion}=registry;
@@ -27,7 +28,7 @@ export function standardsReview({checks,code,design,policy}){
     version:standardsVersion,reviewedOn,design,policy,approval:release,allowedToBuild:release,
     jurisdiction:code.jurisdiction,asOf:code.asOf,profileInScope:code.scope,
     notice:'References explain the comparison or the required review. Confirm every applicable edition, exception and approval independently.',
-    sources:standards,...register
+    sources:standards,regulations,...register
   };
 }
 
@@ -36,4 +37,11 @@ export function selectSources({sources,findings},query,stage,onlyOpen){
   const refs=findings.map(f=>[f.id.toLowerCase(),f.state,f.sources]);
   const rows=JSON.parse(describe('source_select',[query.trim().toLowerCase(),stage,onlyOpen,registry,refs]));
   return rows.map(([i,pending,ids])=>({source:sources[i],pending,findings:ids.map(j=>findings[j])}));
+}
+
+// BF-CATALOG. The office filter only narrows discovery. It has no effect on
+// jurisdiction selection, the active calculation profile or approval gates.
+export function selectRegulations({documents},query,jurisdiction,asOf){
+  const rows=JSON.parse(describe('regulation_select',{documents,query:query.trim(),jurisdiction,asOf}));
+  return rows.map(([i,period])=>({source:documents[i],period}));
 }

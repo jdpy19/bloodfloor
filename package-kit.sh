@@ -9,7 +9,7 @@ cp domain/*.js domain/*.json "$kit/domain/"
 cp drawings/*.js "$kit/drawings/"
 cp engine/*.blood "$kit/engine/"
 cp public/fieldwork.wasm "$kit/public/"
-cp cli.mjs work-cli.mjs build-print.mjs regression.mjs *.test.mjs build-engine.sh OPERATIONS.md "$kit/"
+cp cli.mjs work-cli.mjs regulations-cli.mjs build-print.mjs regression.mjs *.test.mjs build-engine.sh OPERATIONS.md "$kit/"
 cat > "$kit/package.json" <<'JSON'
 {
   "name": "fieldwork-kit",

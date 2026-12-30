@@ -4,7 +4,7 @@ A residential design studio for moving from a parcel or reference drawing to a c
 
 **Use this for design and review.** Drawings are preliminary. The program cannot authenticate surveys, validate seals, issue permits or authorize construction. The sample deliberately fails a stair check so you can see how a change affects other dimensions.
 
-[Six concept sheets](public/modern-farmhouse.pdf) · [20-sheet building study](public/modern-farmhouse-study.pdf) · [Operating guide](OPERATIONS.md) · [Standards](STANDARDS.md) · [Security](SECURITY.md) · [Readiness assessment](READINESS.md)
+[Six concept sheets](public/modern-farmhouse.pdf) · [20-sheet building study](public/modern-farmhouse-study.pdf) · [Operating guide](OPERATIONS.md) · [Codes and ordinances](docs/REGULATIONS.md) · [Standards](STANDARDS.md) · [Security](SECURITY.md) · [Readiness assessment](READINESS.md)
 
 [Blood engine and verification evidence](docs/BLOOD.md) maps sheet and CAD geometry, engineering batches, standards selection, proposal checks and history to their source and tests. Blood owns the geometry, verification, edit rules and view descriptions. The host binds them to React, files and platform services. The GitHub Actions summary and `npm run coverage` report runtime source lines and bytes.
 
@@ -22,6 +22,10 @@ npm start
 ```
 
 Open [the local studio](http://127.0.0.1:4173/) as **studio** with the password you entered. Use a unique random password of 20–128 printable ASCII characters without spaces. The server listens on IPv4 loopback. Use this numeric address, including the port. Keep it off shared networks and reverse proxies. After stopping it, run `unset BLOODFLOOR_PASSWORD`. Choose a new password at restart to rotate access. The program does not store the password.
+
+### Codes and ordinances
+
+In **Standards → Codes & ordinances**, select Indiana, Hamilton County or Noblesville. Search for `sewer` to compare connection requirements with development rules. The [import guide](docs/REGULATIONS.md) explains how to archive PDFs privately and add another jurisdiction to the public reference index.
 
 ### Try a review
 
