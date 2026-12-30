@@ -25,12 +25,20 @@ console.log('Coverage checked for '+files.length+' runtime modules.');
 // directories cannot improve the reported Blood share.
 const engine=globSync('engine/*.blood').filter(f=>f!=='engine/package.blood');
 const lines=s=>s.split('\n').length-Number(s.endsWith('\n'));
-const hostLines=files.reduce((n,f)=>n+lines(readFileSync(f,'utf8')),0);
+// Report both physical lines and UTF-8 bytes for the same files. The byte
+// count makes differences in formatting density visible across languages.
+const host=files.map(file=>readFileSync(file,'utf8'));
+const hostLines=host.reduce((n,source)=>n+lines(source),0);
+const hostBytes=host.reduce((n,source)=>n+Buffer.byteLength(source),0);
+let bloodBytes=0;
 const bloodLines=engine.reduce((n,f)=>{
   const source=readFileSync(f,'utf8');
   const runtime=source.replace(/^test "[^\n]+\{[\s\S]*?^\}\n?/gm,'');
   assert.doesNotMatch(runtime,/^test\s/m,'Review test block boundaries in '+f);
+  bloodBytes+=Buffer.byteLength(runtime);
   return n+lines(runtime);
 },0);
 const share=100*bloodLines/(hostLines+bloodLines);
-console.log('Runtime source lines, Blood '+bloodLines+' ('+share.toFixed(1)+'%), JS/TS '+hostLines+'.');
+console.log('Runtime source lines, Blood '+bloodLines+' ('+share.toFixed(2)+'%), JS/TS '+hostLines+'.');
+const byteShare=100*bloodBytes/(hostBytes+bloodBytes);
+console.log('Runtime source bytes, Blood '+bloodBytes+' ('+byteShare.toFixed(2)+'%), JS/TS '+hostBytes+'.');

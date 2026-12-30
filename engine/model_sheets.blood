@@ -1,0 +1,796 @@
+namespace fieldwork
+
+// BF-DRAW / ISO 129-1 / ISO 19650-4. The plotted data and dimensions
+// share a local inch datum. Keep preliminary status, identity and print
+// calibration on every sheet, including continuation schedules.
+priv const MD_INK:str="#1c344b"
+priv const MD_PEN:str="#4e6b7f"
+priv const MD_PALE:str="#c9d8e2"
+priv const MD_AQUA:str="#006e62"
+priv const MD_GOLD:str="#a14b26"
+
+priv struct ModelBook {
+    pages:std.bytes.Bytes, stamp:str,
+    gallery:bool=false, codes:std.bytes.Bytes=std.bytes.Bytes.new(), titles:std.bytes.Bytes=std.bytes.Bytes.new()
+}
+
+priv fn md_number(x:f64) -> str {
+    let out=std.bytes.Bytes.new()
+    fmt_fixed(mut out,x,3,true)
+    out.into_str_lossy()
+}
+
+priv fn md_inch(x:f64) -> str {
+    if x.is_finite() {"${md_number(x)}″"} else {"TBD"}
+}
+
+priv fn md_index(n:u64,width:u64) -> str {
+    let text=std.bytes.Bytes.new()
+    fmt_digits(mut text,n,width)
+    text.into_str_lossy()
+}
+
+priv fn md_label(mut out:std.bytes.Bytes,x:f64,y:f64,text:str,size:f64,color:str,align:str,bold:u64) {
+    out.push_str("<text x=\"${md_number(x)}\" y=\"${md_number(y)}\" font-size=\"")
+    fmt_number(mut out,size)
+    out.push_str("\" font-weight=\"$bold\" text-anchor=\"$align\" fill=\"$color\">")
+    fmt_escape(mut out,text)
+    out.push_str("</text>")
+}
+
+priv fn md_path(mut out:std.bytes.Bytes,path:[u8],stroke:str,weight:f64,dash:str,fill:str) {
+    out.push_str("<path d=\"")
+    out.push_bytes(path)
+    out.push_str("\" fill=\"$fill\" stroke=\"$stroke\" stroke-width=\"")
+    fmt_number(mut out,weight)
+    out.push_str("\" stroke-dasharray=\"$dash\"/>")
+}
+
+priv fn md_line(mut out:std.bytes.Bytes,x:f64,y:f64,X:f64,Y:f64,stroke:str,weight:f64,dash:str) {
+    let path="M${md_number(x)} ${md_number(y)}L${md_number(X)} ${md_number(Y)}"
+    md_path(mut out,path,stroke,weight,dash,"none")
+}
+
+priv fn md_rect(mut out:std.bytes.Bytes,x:f64,y:f64,w:f64,h:f64,fill:str,stroke:str,weight:f64,dash:str) {
+    let width=md_number(std.num.max(0.0,w))
+    let height=md_number(std.num.max(0.0,h))
+    out.push_str("<rect x=\"${md_number(x)}\" y=\"${md_number(y)}\" width=\"$width\" height=\"$height\" fill=\"$fill\" stroke=\"$stroke\" stroke-width=\"")
+    fmt_number(mut out,weight)
+    out.push_str("\" stroke-dasharray=\"$dash\"/>")
+}
+
+priv fn md_group(mut out:std.bytes.Bytes,id:str) {
+    out.push_str("<g data-entity=\"")
+    fmt_escape(mut out,id)
+    out.push_str("\">")
+}
+
+priv fn md_scale(den:u64) -> str {
+    if den==0 {return "NOT TO SCALE"}
+    let label=match den {24=>"½″",48=>"¼″",64=>"3/16″",96=>"⅛″",128=>"3/32″",192=>"1/16″",_=>""}
+    if label=="" {"1:$den"} else {"$label = 1′ 0″ · 1:$den"}
+}
+
+priv fn md_sheet(mut book:ModelBook,code:str,title:str,subtitle:str,body:[u8],den:u64,warning:str) {
+    let out=std.bytes.Bytes.with_capacity(body.len()+4096)
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1728 1152\" width=\"36in\" height=\"24in\" font-family=\"Arial,sans-serif\" stroke-linejoin=\"round\" role=\"img\"><title>")
+    fmt_escape(mut out,"$code · $title · Preliminary only")
+    out.push_str("</title>")
+    md_rect(mut out,0.0,0.0,1728.0,1152.0,"white","none",1.5,"none")
+    md_rect(mut out,24.0,24.0,1680.0,1104.0,"none",MD_INK,1.5,"none")
+    md_line(mut out,24.0,88.0,1704.0,88.0,MD_INK,1.45,"none")
+    md_line(mut out,24.0,1034.0,1704.0,1034.0,MD_INK,1.45,"none")
+    md_label(mut out,50.0,64.0,"FIELDWORK   /   MODEL STUDY",22.0,MD_AQUA,"start",700)
+    md_label(mut out,1678.0,63.0,"PRELIMINARY · NOT FOR CONSTRUCTION",22.0,MD_GOLD,"end",700)
+    md_label(mut out,50.0,119.0,subtitle,17.0,MD_PEN,"start",500)
+    out.push_bytes(body)
+    md_label(mut out,50.0,1010.0,warning,16.0,MD_GOLD,"start",500)
+    md_label(mut out,48.0,1091.0,code,36.0,MD_INK,"start",700)
+    md_line(mut out,188.0,1034.0,188.0,1128.0,MD_INK,1.45,"none")
+    md_label(mut out,216.0,1074.0,title,24.0,MD_INK,"start",700)
+    md_label(mut out,216.0,1104.0,"Local inches · Model reference only · No permit or professional approval",16.0,MD_PEN,"start",500)
+    md_line(mut out,910.0,1034.0,910.0,1128.0,MD_INK,1.45,"none")
+    md_label(mut out,938.0,1074.0,md_scale(den),19.0,MD_INK,"start",650)
+    md_label(mut out,938.0,1104.0,"Print at 100% · 36 × 24 in · Verify bar",16.0,MD_PEN,"start",500)
+    md_line(mut out,1380.0,1034.0,1380.0,1128.0,MD_INK,1.45,"none")
+    for i in 0..4u64 {
+        md_rect(mut out,1450.0+48.0*i.to_f64(),1063.0,48.0,13.0,if i%2==1 {"white"} else {MD_INK},MD_INK,1.5,"none")
+    }
+    md_label(mut out,1450.0,1105.0,"4 in print check",16.0,MD_PEN,"start",500)
+    if book.stamp!="" {md_label(mut out,870.0,62.0,book.stamp,16.0,MD_INK,"middle",600)}
+    out.push_str("</svg>")
+    // Public exports never assemble schedules or transmit private pages
+    // to a browser. Separate artwork from navigation metadata for the
+    // gallery's independent page allowlist.
+    if book.gallery {
+        if book.pages.len()>0 {
+            book.pages.push_byte(0)
+            book.codes.push_byte(44)
+            book.titles.push_byte(44)
+        }
+        book.codes.push_str(std.json.encode(code))
+        book.titles.push_str(std.json.encode(title))
+        book.pages.push_bytes(out.view_of())
+        return
+    }
+    if book.pages.len()>1 {book.pages.push_byte(44)}
+    book.pages.push_str("{\"code\":")
+    book.pages.push_str(std.json.encode(code))
+    book.pages.push_str(",\"title\":")
+    book.pages.push_str(std.json.encode(title))
+    book.pages.push_str(",\"svg\":")
+    book.pages.push_str(std.json.encode(out.into_str_lossy()))
+    book.pages.push_byte(125)
+}
+
+priv fn md_view(r:GeRect) -> [f64;6] {
+    let scale:[f64;2]=[0.0;2]
+    let valid=draw_scale(r.w,r.d,mut scale)
+    [r.x,r.y,r.w,r.d,scale[1],scale[0]]
+}
+
+priv fn md_dim(mut out:std.bytes.Bytes,x:f64,y:f64,length:f64,k:f64) {
+    let v:[f64;22]=[0.0;22]
+    let valid=draw_dimension(x,y,length,k,mut v)
+    md_line(mut out,v[2],v[3],v[4],v[5],MD_PEN,1.1,"none")
+    for i in [6u64,14u64] {
+        md_line(mut out,v[i],v[i+1],v[i+2],v[i+3],MD_PEN,1.0,"none")
+        md_line(mut out,v[i+4],v[i+5],v[i+6],v[i+7],MD_INK,1.8,"none")
+    }
+    md_label(mut out,v[0],v[1],md_inch(length),17.0,MD_INK,"middle",550)
+}
+
+priv fn md_measure(mut out:std.bytes.Bytes,v:[f64]) {
+    let x=draw_x(v,v[0])
+    md_dim(mut out,x,draw_y(v,v[1])-45.0,v[2],v[4])
+    let y=draw_y(v,v[1]+v[3])
+    out.push_str("<g transform=\"translate(${md_number(x-47.0)} ${md_number(y)}) rotate(-90)\">")
+    md_dim(mut out,0.0,0.0,v[3],v[4])
+    out.push_str("</g>")
+}
+
+priv fn md_member(r:GeMember,n:u64,width:f64) -> GeRect {
+    let x=ge_repeat(r.x,r.axis_y,n.to_f64(),r.spacing)
+    let y=ge_repeat(r.y,!r.axis_y,n.to_f64(),r.spacing)
+    ge_line(x,y,r.axis_y,width,0.0,r.length)
+}
+
+// A level without any plan geometry uses the full model envelope.
+priv fn md_bounds(m:GeModel,level:f64,mode:u64) -> GeRect {
+    let all=mode==4
+    let rows=Vec.new<f64>()
+    for f in m.floors {if all || f.level==level {dm_push(mut rows,f.rect)}}
+    for w in m.walls {if all || w.level==level {dm_push(mut rows,ge_wbox(w))}}
+    for f in m.footings {
+        if all || (mode==1 && f.level==level) {
+            dm_push(mut rows,ge_line(f.x,f.y,f.axis_y,f.width,0.0,f.length))
+        }
+    }
+    for r in m.members {
+        if all || (mode==2 && r.level==level) {
+            dm_push(mut rows,md_member(r,0,r.width))
+            dm_push(mut rows,md_member(r,r.count-1,r.width))
+        }
+    }
+    for r in m.roofs {if all || (mode==3 && r.level==level) {dm_push(mut rows,r.rect)}}
+    if all {
+        for s in m.flights {dm_push(mut rows,s.rect)}
+        for r in m.spaces {dm_push(mut rows,r.rect)}
+    }
+    if rows.len()==0 {return ge_rect(0.0,0.0,-1.0,-1.0)}
+    let b:[f64;6]=[0.0;6]
+    let valid=dm_bounds(rows,false,mut b)
+    ge_rect(b[0],b[1],b[4],b[5])
+}
+
+priv fn md_box(mut out:std.bytes.Bytes,v:[f64],r:GeRect,fill:str,color:str,weight:f64,dash:str) {
+    md_rect(mut out,draw_x(v,r.x),draw_y(v,r.y),r.w*v[4],r.d*v[4],fill,color,weight,dash)
+}
+
+priv fn md_center(mut out:std.bytes.Bytes,v:[f64],r:GeRect,s:str,dy:f64,color:str,size:f64) {
+    let x=draw_x(v,draw_mid(r.x,r.w))
+    let y=draw_y(v,draw_mid(r.y,r.d))
+    md_label(mut out,x,y+dy,s,size,color,"middle",600)
+}
+
+priv fn md_stroke(mut out:std.bytes.Bytes,v:[f64],line:[f64],color:str,w:f64,dash:str) {
+    md_line(mut out,draw_x(v,line[0]),draw_y(v,line[1]),draw_x(v,line[2]),draw_y(v,line[3]),color,w,dash)
+}
+
+priv fn md_plan_walls(mut out:std.bytes.Bytes,v:[f64],m:GeModel,rows:std.json.DocNode,level:f64,mode:u64) {
+    for w in m.walls {
+        if w.level!=level {continue}
+        let r=ge_wbox(w)
+        if mode!=0 {
+            md_box(mut out,v,r,"#ecf1f4",MD_PALE,1.0,"none")
+            continue
+        }
+        let id=dm_id(rows,w.id)
+        md_group(mut out,id)
+        md_box(mut out,v,r,if w.support==1 {MD_AQUA} else {MD_INK},MD_INK,1.0,"none")
+        let holes=dm_holes(w,m)
+        let solid=Vec.filled<f64>(7+holes.len()*2,0.0)
+        let ok=draw_wall(holes,w.x,w.y,w.axis_y,w.length,w.thickness,v[4],mut solid)
+        if solid[0]!=0.0 {
+            let x=draw_x(v,solid[1])
+            let y=draw_y(v,solid[2])
+            md_rect(mut out,x-18.0,y-9.0,36.0,18.0,"white",MD_INK,1.0,"none")
+            md_label(mut out,x,y+4.5,id,12.0,MD_INK,"middle",700)
+        }
+        out.push_str("</g>")
+        for opening in m.openings {
+            if opening.host!=w.id {continue}
+            let cut=ge_line(w.x,w.y,w.axis_y,w.thickness,opening.offset,opening.w)
+            let glass=opening.kind==0 || opening.kind==3
+            let color=if glass {MD_AQUA} else {MD_PEN}
+            let a:[f64;22]=[0.0;22]
+            let valid=draw_opening([cut.x,cut.y,cut.w,cut.d,w.x,w.y,w.thickness],w.axis_y,w.side==4,w.side==1,mut a)
+            let name=dm_id(rows,opening.id)
+            md_group(mut out,name)
+            md_box(mut out,v,cut,"white",color,1.4,"none")
+            if glass {md_stroke(mut out,v,a[12..16],MD_AQUA,1.45,"none")}
+            md_label(mut out,draw_x(v,a[20])+a[18],draw_y(v,a[21])+a[19],name,12.0,color,"middle",700)
+            out.push_str("</g>")
+        }
+    }
+}
+
+priv fn md_plan_frame(mut out:std.bytes.Bytes,v:[f64],m:GeModel,rows:std.json.DocNode,level:f64,mode:u64) -> bool {
+    let found=false
+    let a:[f64;6]=[0.0;6]
+    if mode==1 {
+        for f in m.footings {
+            if f.level!=level {continue}
+            found=true
+            let sized=f.width>0.0
+            let ink=if sized {MD_AQUA} else {MD_GOLD}
+            let q=ge_line(f.x,f.y,f.axis_y,f.width,0.0,f.length)
+            let axis=ge_line(f.x,f.y,f.axis_y,0.0,0.0,f.length)
+            let ok=draw_member(dm_box(axis),f.axis_y,mut a)
+            let id=dm_id(rows,f.id)
+            md_group(mut out,id)
+            if sized {md_box(mut out,v,q,"#e4efeb",MD_AQUA,1.75,"none")}
+            md_stroke(mut out,v,a,ink,2.1,"11 4")
+            md_center(mut out,v,q,if sized {id.clone()} else {"$id · TBD"},if f.axis_y {5.0} else {-12.0},ink,15.0)
+            out.push_str("</g>")
+        }
+    } else if mode==2 {
+        for r in m.members {
+            if r.level!=level {continue}
+            found=true
+            let id=dm_id(rows,r.id)
+            md_group(mut out,id)
+            let sized=r.width>0.0
+            for i in 0..r.count {
+                if sized {md_box(mut out,v,md_member(r,i,r.width),"#deebe7",MD_AQUA,0.9,"none")}
+                let ok=draw_member(dm_box(md_member(r,i,0.0)),r.axis_y,mut a)
+                md_stroke(mut out,v,a,if sized {MD_AQUA} else {MD_GOLD},1.0,if sized {"none"} else {"6 3"})
+            }
+            md_center(mut out,v,md_member(r,0,0.0),"$id × ${r.count}",-9.0,MD_AQUA,15.0)
+            out.push_str("</g>")
+        }
+    }
+    found
+}
+
+priv fn md_stair_sign(s:[u8]) -> str {
+    let data=std.bytes.Bytes.new()
+    data.push_bytes(s[..4])
+    data.into_str_lossy()
+}
+
+priv fn md_plan(mut book:ModelBook,m:GeModel,rows:std.json.DocNode,level:GeLevel,number:u64,mode:u64,envelope:GeRect) {
+    let b=md_bounds(m,level.id,mode)
+    if b.w<0.0 {b=envelope}
+    let v=md_view(b)
+    let out=std.bytes.Bytes.with_capacity(8192)
+    md_label(mut out,1615.0,191.0,"N",19.0,MD_INK,"middle",700)
+    md_path(mut out,b"M1615 201l-10 32 10 -7 10 7Z",MD_INK,1.5,"none",MD_INK)
+    for f in m.floors {
+        if f.level!=level.id {continue}
+        let id=dm_id(rows,f.id)
+        md_group(mut out,id)
+        md_box(mut out,v,f.rect,if f.porch {"#edf5f3"} else {"#fcfdfd"},MD_PEN,1.9,"none")
+        if f.porch {md_center(mut out,v,f.rect,"$id · Porch",5.0,MD_INK,15.0)}
+        out.push_str("</g>")
+    }
+    if mode==0 {
+        for space in m.spaces {
+            if space.level!=level.id {continue}
+            let r=space.rect
+            let id=dm_id(rows,space.id)
+            let name=dm_field(rows,space.id,"name")
+            let size=draw_room(r.w,r.d,v[4],svg_count(name))
+            md_group(mut out,id)
+            md_box(mut out,v,r,"#f1f6f8",MD_PALE,1.0,"5 4")
+            if size==0 {md_center(mut out,v,r,id,5.0,MD_INK,13.0)}
+            else {md_center(mut out,v,r,"$id · $name",-2.0,MD_INK,16.0)}
+            if size==2 {md_center(mut out,v,r,"${md_inch(r.w)} × ${md_inch(r.d)}",18.0,MD_PEN,14.0)}
+            out.push_str("</g>")
+        }
+    }
+    md_plan_walls(mut out,v,m,rows,level.id,mode)
+    if mode==0 || mode==2 {
+        for s in m.flights {
+            if s.level!=level.id && s.to!=level.id {continue}
+            let (vertical,label)=dm_flight(rows,s,level.id)
+            let steps=Vec.filled<f64>(4*(s.risers.to_u64()-1),0.0)
+            let ok=draw_stairs(dm_box(s.rect),vertical,s.tread,mut steps)
+            md_group(mut out,dm_id(rows,s.id))
+            md_box(mut out,v,s.rect,"white",MD_AQUA,1.8,"none")
+            for j in 1..(steps.len()/4) {md_stroke(mut out,v,steps[4*j..],MD_PEN,1.1,"none")}
+            md_rect(mut out,draw_x(v,steps[0])-19.0,draw_y(v,steps[1])-10.0,38.0,20.0,"white",MD_AQUA,1.0,"none")
+            md_center(mut out,v,s.rect,md_stair_sign(label),4.0,MD_AQUA,12.0)
+            out.push_str("</g>")
+        }
+    }
+    if mode==1 || mode==2 {
+        if !md_plan_frame(mut out,v,m,rows,level.id,mode) {
+            let note=if mode==1 {"FOOTINGS"} else {"FRAMING"}
+            md_center(mut out,v,b,"NO $note ENTERED · REFERENCE PLAN ONLY",0.0,MD_GOLD,20.0)
+        }
+    }
+    if mode==3 {
+        for r in m.roofs {
+            if r.level!=level.id {continue}
+            let id=dm_id(rows,r.id)
+            md_group(mut out,id)
+            md_box(mut out,v,r.rect,"#edf5f3",MD_AQUA,2.5,"none")
+            if r.shape!=2 {
+                let a:[f64;6]=[0.0;6]
+                let ok=draw_ridge(dm_box(r.rect),r.shape==1,mut a)
+                md_stroke(mut out,v,a,MD_AQUA,2.0,"9 3")
+            }
+            md_center(mut out,v,r.rect,"$id · ${dm_shape(r)} · ${md_number(r.pitch)}/12",-13.0,MD_AQUA,18.0)
+            out.push_str("</g>")
+        }
+    }
+    md_measure(mut out,v)
+    let title=match mode {1=>"Foundation intent",2=>"Framing layout",3=>"Roof plan",_=>"Floor plan"}
+    let prefix=match mode {1=>"S1",2=>"S2",3=>"A3",_=>"A1"}
+    let caption=match mode {
+        1=>"Dashed orange indicates unassigned footing widths. Verify depth, bearing, soil and all supports.",
+        2=>"Framing paths use modeled member centerlines. Bearings, connections, stair trimmers and structural capacity require design.",
+        3=>"Main roof footprints only. Confirm framing, dormers, overhangs, intersections, ventilation and drainage.",
+        _=>"Labeled openings show clear locations only. Verify handing, actual products, access, stairs and room boundaries before use."
+    }
+    let name=dm_field(rows,level.id,"name")
+    let detail="$name    /    Finished floor ${md_inch(level.z)}    /    Overall extents shown. See component schedules for local coordinates."
+    md_sheet(mut book,"$prefix${md_index(number,2)}","$title · ${dm_id(rows,level.id)}",detail,out,v[5].to_u64(),caption)
+}
+
+priv fn md_scalar(row:std.json.DocNode,key:str) -> f64 {
+    row.get(key).unwrap_or(row).as_f64().unwrap_or(std.f64.NAN)
+}
+
+priv fn md_level(m:GeModel,id:f64) -> GeLevel {
+    for l in m.levels {if l.id==id {return l}}
+    m.levels[0]
+}
+
+priv fn md_floor_z(m:GeModel,id:f64) -> f64 {md_level(m,id).z}
+
+priv fn md_projection(m:GeModel,rows:std.json.DocNode,envelope:GeRect,along:bool,flip:bool) -> [f64;6] {
+    let heights=Vec.new<f64>()
+    for f in m.footings {
+        let base=if f.has_base {md_scalar(rows.at(f.id.to_u64()).unwrap_or(rows),"base")} else {0.0}
+        dw_append(mut heights,[0.0,md_floor_z(m,f.level),base,0.0])
+    }
+    for f in m.floors {dw_append(mut heights,[0.0,md_floor_z(m,f.level),-f.thickness,0.0])}
+    for r in m.roofs {dw_append(mut heights,[1.0,md_floor_z(m,r.level),r.knee,ge_rise(r.rect.w,r.rect.d,r.pitch,r.shape)])}
+    for l in m.levels {dw_append(mut heights,[1.0,l.z,l.height,0.0])}
+    let range:[f64;2]=[0.0;2]
+    let valid=draw_heights(heights[..],m.levels[0].z,mut range)
+    let r:[f64;4]=[0.0;4]
+    let ok=draw_projection(dm_box(envelope),along,flip,range[0],range[1],mut r)
+    md_view(ge_read(r,0))
+}
+
+priv fn md_offset(r:GeRect,along:bool) -> f64 {if along {r.x} else {r.y}}
+priv fn md_span(r:GeRect,along:bool) -> f64 {if along {r.w} else {r.d}}
+priv fn md_cut(r:GeRect,along:bool,cut:f64) -> bool {
+    draw_intersects(md_offset(r,!along),md_span(r,!along),cut)
+}
+
+// The same profile supports a facade view and an orthogonal cut. Its
+// vertices retain full precision even when dimensions display thousandths.
+priv fn md_roofs(mut out:std.bytes.Bytes,m:GeModel,rows:std.json.DocNode,v:[f64],along:bool,flip:bool,section:bool,cut:f64) {
+    for r in m.roofs {
+        if section && !md_cut(r.rect,along,cut) {continue}
+        let a:[f64;8]=[0.0;8]
+        let valid=draw_roof(v[..5],dm_box(r.rect),along,flip,section,md_floor_z(m,r.level),r.knee,r.pitch,r.shape,cut,mut a)
+        let id=dm_id(rows,r.id)
+        md_group(mut out,id)
+        if a[7]==0.0 && !section {
+            md_rect(mut out,a[0],a[3],a[5],a[6],"#deebe9",MD_INK,2.0,"none")
+        } else {
+            let path=std.bytes.Bytes.new()
+            if a[7]==0.0 {svg_slots(mut path,"M@ @H@",[a[0],a[3],a[2]])}
+            else {svg_slots(mut path,"M@ @L@ @L@ @",[a[0],a[1],a[4],a[3],a[2],a[1]])}
+            if section {md_path(mut out,path,MD_AQUA,3.0,"none","none")}
+            else {
+                path.push_str("Z")
+                md_path(mut out,path,MD_INK,2.0,"none","#edf3f3")
+            }
+        }
+        let dy=if section {13.0} else {12.0}
+        md_label(mut out,a[4],a[3]-dy,"$id · ${md_number(r.pitch)}/12",15.0,MD_AQUA,"middle",600)
+        out.push_str("</g>")
+    }
+}
+
+priv fn md_elevation(mut book:ModelBook,m:GeModel,rows:std.json.DocNode,envelope:GeRect,side:i32,no:u64) {
+    let along=side==1 || side==2
+    let flip=side==1 || side==3
+    let v=md_projection(m,rows,envelope,along,flip)
+    let out=std.bytes.Bytes.new()
+    for i in 0..m.levels.len() {
+        let level=m.levels[i]
+        let above=if i+1<m.levels.len() {m.levels[i+1].z} else {std.f64.NAN}
+        for w in m.walls {
+            if w.level!=level.id || w.side!=side {continue}
+            let box=ge_wbox(w)
+            let height=level.height
+            for r in m.roofs {
+                if r.level==level.id && ge_height(r.rect,r.knee,r.pitch,r.shape,draw_mid(box.x,box.w),draw_mid(box.y,box.d))>=0.0 {
+                    height=r.knee
+                    break
+                }
+            }
+            let a:[f64;4]=[0.0;4]
+            let valid=draw_face(v[..5],if along {w.x} else {w.y},w.length,flip,level.z,above,height,false,mut a)
+            md_group(mut out,dm_id(rows,w.id))
+            md_rect(mut out,a[0],a[1],a[2],a[3],"#f5f9fa",MD_INK,2.0,"none")
+            out.push_str("</g>")
+        }
+    }
+    md_roofs(mut out,m,rows,v,along,flip,false,0.0)
+    for w in m.walls {
+        if w.side!=side {continue}
+        for o in m.openings {
+            if o.host!=w.id {continue}
+            let a:[f64;15]=[0.0;15]
+            let valid=draw_window(v[..5],if along {w.x} else {w.y},w.length,flip,md_floor_z(m,w.level),o.sill,o.h,o.offset,o.w,mut a)
+            let id=dm_id(rows,o.id)
+            md_group(mut out,id)
+            md_rect(mut out,a[0],a[1],a[2],a[3],"white",MD_INK,1.8,"none")
+            if o.kind==0 || o.kind==3 {
+                for j in [4u64,8u64] {md_line(mut out,a[j],a[j+1],a[j+2],a[j+3],MD_PEN,1.0,"none")}
+            }
+            if o.kind==3 {
+                let path=std.bytes.Bytes.new()
+                svg_slots(mut path,"M@ @L@ @L@ @",[a[12],a[1],a[8],a[13],a[14],a[1]])
+                md_path(mut out,path,MD_PEN,1.3,"4 2","none")
+            }
+            if a[2]>22.0 {md_label(mut out,a[8],a[1]-14.0,id,13.0,MD_AQUA,"middle",600)}
+            out.push_str("</g>")
+        }
+    }
+    for l in m.levels {
+        let y=draw_y(v,-l.z)
+        md_line(mut out,123.0,y,1610.0,y,MD_PEN,0.8,"13 4")
+        md_label(mut out,1614.0,y-5.0,"${dm_id(rows,l.id)} ${md_inch(l.z)}",14.0,MD_PEN,"end",500)
+    }
+    md_measure(mut out,v)
+    let face=match side {1=>"North",2=>"South",3=>"East",_=>"West"}
+    md_sheet(mut book,"A20$no","$face elevation","Exterior projections by wall face. Overall envelope includes modeled plates, foundations and roof extents.",out,v[5].to_u64(),"Orthographic study. Hidden surfaces may overlap. Dormer symbols do not resolve roof cuts. Verify all grades, porch supports and ties.")
+}
+
+priv fn md_cut_plates(mut out:std.bytes.Bytes,m:GeModel,rows:std.json.DocNode,v:[f64],along:bool,cut:f64) {
+    for f in m.floors {
+        if !md_cut(f.rect,along,cut) {continue}
+        let z=md_floor_z(m,f.level)
+        let holes=Vec.new<f64>()
+        for s in m.flights {
+            if s.to==f.level && md_cut(s.rect,along,cut) {
+                holes.push(md_offset(s.rect,along))
+                holes.push(md_span(s.rect,along))
+            }
+        }
+        let a=Vec.new<f64>()
+        for n in 0..holes.len()+6 {a.push(0.0)}
+        let count=draw_plate(v[..5],holes[..],md_offset(f.rect,along),md_span(f.rect,along),z,f.thickness,f.porch,mut a[..])
+        let id=dm_id(rows,f.id)
+        md_group(mut out,id)
+        let j:u64=4
+        while j<count.to_u64() {
+            md_rect(mut out,a[j],a[0],a[j+1],a[1],"#dce7ea",MD_PEN,1.5,"none")
+            j+=2
+        }
+        md_label(mut out,a[2],a[3],"$id ${md_inch(z)}",15.0,MD_PEN,if f.porch {"middle"} else {"end"},500)
+        out.push_str("</g>")
+    }
+}
+
+priv fn md_cut_walls(mut out:std.bytes.Bytes,m:GeModel,rows:std.json.DocNode,v:[f64],along:bool,cut:f64) {
+    for w in m.walls {
+        let box=ge_wbox(w)
+        if !md_cut(box,along,cut) {continue}
+        let l=md_level(m,w.level)
+        let above=std.f64.NAN
+        for next in m.levels {if next.z>l.z {above=next.z;break}}
+        let height=l.height
+        if w.side!=0 {
+            for r in m.roofs {if r.level==w.level && md_cut(r.rect,along,cut) {height=r.knee;break}}
+        }
+        let a:[f64;4]=[0.0;4]
+        let valid=draw_face(v[..5],md_offset(box,along),md_span(box,along),false,l.z,above,height,true,mut a)
+        md_group(mut out,dm_id(rows,w.id))
+        md_rect(mut out,a[0],a[1],a[2],a[3],MD_INK,MD_INK,1.5,"none")
+        for o in m.openings {
+            if o.host==w.id && md_cut(ge_line(w.x,w.y,w.axis_y,w.thickness,o.offset,o.w),along,cut) {
+                md_rect(mut out,a[0],draw_y(v,-l.z-o.sill-o.h),a[2],o.h*v[4],"white",MD_INK,1.5,"none")
+            }
+        }
+        out.push_str("</g>")
+    }
+    for f in m.footings {
+        if !f.has_base || f.width==0.0 || f.depth==0.0 {continue}
+        let r=ge_line(f.x,f.y,f.axis_y,f.width,0.0,f.length)
+        if !md_cut(r,along,cut) {continue}
+        let base=md_scalar(rows.at(f.id.to_u64()).unwrap_or(rows),"base")
+        md_group(mut out,dm_id(rows,f.id))
+        md_rect(mut out,draw_x(v,md_offset(r,along)),draw_y(v,-md_floor_z(m,f.level)-base-f.depth),md_span(r,along)*v[4],f.depth*v[4],"#dae9e2",MD_INK,1.5,"none")
+        out.push_str("</g>")
+    }
+}
+
+priv fn md_section(mut book:ModelBook,m:GeModel,rows:std.json.DocNode,v:[f64],along:bool,cut:f64,i:u64,steps:[f64],riser:f64) {
+    let out=std.bytes.Bytes.new()
+    md_cut_plates(mut out,m,rows,v,along,cut)
+    md_cut_walls(mut out,m,rows,v,along,cut)
+    md_roofs(mut out,m,rows,v,along,false,true,cut)
+    let title="Building section"
+    let detail="Typical cut"
+    if steps.len()>0 {
+        let s=m.flights[i]
+        let id=dm_id(rows,s.id)
+        md_group(mut out,id)
+        let path=std.bytes.Bytes.new()
+        svg_slots(mut path,"M@ @",steps[..2])
+        for j in 2..steps.len() {
+            path.push_str(if j%2==1 {" H"} else {" V"})
+            fmt_number(mut path,steps[j])
+        }
+        md_path(mut out,path,MD_AQUA,3.0,"none","none")
+        out.push_str("</g>")
+        title="Stair profile · $id"
+        detail="${md_number(s.risers)} risers at ${md_inch(riser)} · ${md_number(s.risers-1.0)} treads at ${md_inch(s.tread)}"
+    }
+    md_measure(mut out,v)
+    let direction=if along {"West to east · Y"} else {"North to south · X"}
+    md_sheet(mut book,"A4${md_index(i+1,2)}",title,"$direction ${md_inch(cut)}    /    $detail",out,v[5].to_u64(),"Reference section. Verify roof cuts, wall tops, deck thickness, rails, landings and stair openings. Undefined footings omitted.")
+}
+
+priv fn md_text(row:std.json.DocNode,key:str) -> str {
+    row.get(key).unwrap_or(row).as_str().unwrap_or("")
+}
+
+priv fn md_size(row:std.json.DocNode,key:str) -> str {md_inch(md_scalar(row,key))}
+
+priv fn md_pair(r:std.json.DocNode,a:str,b:str) -> str {"${md_size(r,a)} × ${md_size(r,b)}"}
+
+// Rows are in original authoring order, including openings. Host-sorted
+// intervals are exclusively a plan, section and elevation concern.
+priv fn md_cells(kind:u64,r:std.json.DocNode) -> Vec<str> {
+    let cells=Vec.new<str>()
+    cells.push(md_text(r,"id"))
+    if kind==6 {
+        cells.push(md_text(r,"name"))
+        cells.push(md_size(r,"thickness"))
+        cells.push(md_text(r,"spec"))
+        return cells
+    }
+    if kind==2 {
+        cells.push(md_text(r,"host"))
+        cells.push(md_text(r,"type"))
+        cells.push(md_size(r,"offset"))
+        cells.push(md_pair(r,"w","h"))
+        cells.push(md_size(r,"sill"))
+        cells.push(md_text(r,"detail"))
+        return cells
+    }
+    cells.push(md_text(r,"level"))
+    let shape=md_text(r,"shape")
+    if kind==0 || kind==3 {
+        let name=md_text(r,"name")
+        cells.push(if name=="" {shape.clone()} else {name})
+    } else if kind==1 {cells.push(md_text(r,"side"))}
+    else if kind==4 {cells.push(md_text(r,"type"))}
+    let x=md_size(r,"x")
+    let y=md_size(r,"y")
+    cells.push("$x / $y")
+    if kind==0 || kind==3 {
+        cells.push(md_pair(r,"w","d"))
+        if kind==0 {
+            if shape=="" {cells.push("—")}
+            else {
+                let knee=md_size(r,"knee")
+                let pitch=md_number(md_scalar(r,"pitch"))
+                cells.push("$knee · $pitch/12")
+            }
+            cells.push(md_text(r,"assembly"))
+        } else {cells.push(md_number(md_scalar(r,"w")*md_scalar(r,"d")/144.0))}
+        return cells
+    }
+    let axis=md_text(r,"axis")
+    let length=md_size(r,"length")
+    if kind==1 {
+        cells.push(axis)
+        cells.push(length)
+        cells.push(md_text(r,"support"))
+        cells.push(md_text(r,"assembly"))
+        return cells
+    }
+    if kind==4 {cells.push(md_size(r,"z"))}
+    cells.push("$axis · $length")
+    if kind==4 {
+        let count=md_number(md_scalar(r,"count"))
+        let spacing=md_size(r,"spacing")
+        cells.push("$count @ $spacing")
+    } else {cells.push(md_size(r,"base"))}
+    cells.push(md_pair(r,"width","depth"))
+    cells.push(md_text(r,"spec"))
+    cells
+}
+
+priv fn md_row(mut out:std.bytes.Bytes,labels:[str],widths:[f64],y:f64,heading:bool) {
+    let x=68.0
+    let color=if heading {MD_AQUA} else {MD_INK}
+    let weight=if heading {650u64} else {500u64}
+    for i in 0..labels.len() {
+        let size=draw_schedule(widths[i],svg_count(labels[i]),heading)
+        md_label(mut out,x,y,labels[i],size,color,"start",weight)
+        x+=widths[i]
+    }
+}
+
+priv fn md_quantity(rows:std.json.DocNode,report:[f64],n:u64) -> Vec<str> {
+    let at=401+3*n
+    let (label,unit)=model_units(report[at+1].to_u64())
+    let cells=Vec.new<str>()
+    cells.push(dm_id(rows,report[at]))
+    cells.push(label)
+    cells.push(md_number(report[at+2]))
+    cells.push(unit)
+    cells.push("Gross modeled geometry")
+    cells
+}
+
+priv fn md_table(mut book:ModelBook,model:std.json.DocNode,rows:std.json.DocNode,report:[f64],kind:u64,page:u64,title:str,keys:[str],widths:[f64],note:str) -> u64 {
+    let sets=["floors","walls","openings","spaces","members","footings","assemblies"]
+    let data=if kind==7 {model} else {model.get(sets[kind]).unwrap_or(model)}
+    let roofs=model.get("roofs").unwrap_or(model)
+    let total=if kind==0 {data.len()+roofs.len()} else if kind==7 {report[400].to_u64()} else {data.len()}
+    let pages=if total==0 {1u64} else {(total+17)/18}
+    for p in 0..pages {
+        let out=std.bytes.Bytes.new()
+        md_rect(mut out,48.0,160.0,1632.0,41.0,"#e2eeea","none",1.5,"none")
+        md_row(mut out,keys,widths,185.0,true)
+        for i in 0..18u64 {
+            let n=18*p+i
+            if n>=total {break}
+            let row=if n<data.len() {data.at(n).unwrap_or(data)} else {roofs.at(n-data.len()).unwrap_or(roofs)}
+            let labels=if kind==7 {md_quantity(rows,report,n)} else {md_cells(kind,row)}
+            let dy=i.to_f64()*42.0
+            md_group(mut out,labels[0])
+            md_rect(mut out,48.0,201.0+dy,1632.0,42.0,"transparent","none",1.5,"none")
+            md_row(mut out,labels[..],widths,230.0+dy,false)
+            out.push_str("</g>")
+            md_line(mut out,48.0,245.0+dy,1680.0,245.0+dy,MD_PALE,1.15,"none")
+        }
+        if total==0 {md_label(mut out,68.0,240.0,"No objects entered · Required information pending",19.0,MD_GOLD,"start",500)}
+        let subtitle="Schedules    /    $total entries    /    Page ${p+1} of $pages"
+        md_sheet(mut book,"Q${md_index(page+p,3)}",title,subtitle,out,0,note)
+    }
+    page+pages
+}
+
+priv fn md_schedules(mut book:ModelBook,doc:std.json.DocNode,rows:std.json.DocNode,report:[f64]) {
+    let page=md_table(mut book,doc,rows,report,0,1,"Floor plates and roofs",
+        ["ID","Level","Name / profile","X / Y","Width × depth","Eave, pitch","Assembly"],
+        [150.0,125.0,425.0,225.0,235.0,270.0,190.0],
+        "Dimensions in inches from a local northwest datum. X east, Y south. Verify every listed dimension and specification.")
+    page=md_table(mut book,doc,rows,report,1,page,"Wall schedule",
+        ["Wall","Level","Face","X / Y","Axis","Length","Support","Assembly"],
+        [165.0,165.0,205.0,260.0,100.0,180.0,285.0,260.0],
+        "Wall coordinates indicate the start of each centerline. Verify header design, bearing decisions and joint details.")
+    page=md_table(mut book,doc,rows,report,2,page,"Door and window schedule",
+        ["ID","Wall","Type","From start","Width × height","Sill","Product / detail"],
+        [140.0,136.0,142.0,120.0,216.0,106.0,770.0],
+        "Nominal opening geometry only. Confirm rough and net clear openings, head and sill heights, flashing, glass and hardware.")
+    page=md_table(mut book,doc,rows,report,3,page,"Room and zone schedule",
+        ["Zone","Level","Name","X / Y","Width × depth","Gross ft²"],
+        [180.0,170.0,550.0,260.0,255.0,195.0],
+        "Rectangular zone area includes low headroom. Does not establish legal habitable area. Verify wall faces after edits.")
+    page=md_table(mut book,doc,rows,report,4,page,"Framing schedule",
+        ["ID","Level","Type","X / Y","Z offset","Axis / length","Count @ O.C.","Width × depth","Specification"],
+        [110.0,105.0,115.0,200.0,126.0,143.0,150.0,205.0,470.0],
+        "Z is the member bottom relative to the level. Repetition advances perpendicular to the axis toward increasing coordinates.")
+    page=md_table(mut book,doc,rows,report,5,page,"Footing schedule",
+        ["ID","Level","X / Y","Axis / length","Base offset","Width × depth","Specification"],
+        [145.0,120.0,225.0,180.0,160.0,220.0,570.0],
+        "Base offset is measured upward from the associated level. An incomplete row does not describe a buildable footing.")
+    page=md_table(mut book,doc,rows,report,6,page,"Assembly register",
+        ["ID","Name","Thickness","Material / specification"],
+        [145.0,380.0,150.0,950.0],
+        "Assembly thicknesses are geometric allowances. Add manufacturer data, layer details, fasteners, joints and performance criteria separately.")
+    page=md_table(mut book,doc,rows,report,7,page,"Material quantities",
+        ["ID","Measurement","Quantity","Unit","Basis"],
+        [230.0,550.0,260.0,190.0,390.0],
+        "Geometric sums only. No deductions for joints, stair voids, waste or intersections. Resolve conflicts before ordering.")
+}
+
+priv fn md_views(mut book:ModelBook,m:GeModel,rows:std.json.DocNode,envelope:GeRect) {
+    for i in 0..m.levels.len() {md_plan(mut book,m,rows,m.levels[i],i+1,0,envelope)}
+    let sides:[i32;4]=[2,4,1,3]
+    for i in 0..4u64 {md_elevation(mut book,m,rows,envelope,sides[i],i+1)}
+    for i in 0..m.levels.len() {
+        let l=m.levels[i]
+        for r in m.roofs {if r.level==l.id {md_plan(mut book,m,rows,l,i+1,3,envelope);break}}
+    }
+}
+
+// Pack and verify the original model directly. The display order remains
+// the author's, while geometry and quantification share one validated wire.
+@export("model_svg")
+pub fn model_svg(raw:[u8],mut dst:[u8]) -> i32 {
+    if raw.len()>1048576 {return -1}
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let input=root.at(0).unwrap_or(root)
+    let wire=Vec.new<f64>()
+    let ids=Vec.new<str>()
+    if model_pack(input,mut wire,mut ids)!="" {return -1}
+    let bytes=model_rows(input)
+    let dict=try {std.json.Doc.parse_bytes(bytes.view_of())?} catch {std.json.Bad{..}=>return -1}
+    let rows=dict.root()
+    let data=[0.0f64;2336]
+    if !geom_report(wire.view_of(),mut data) {return -1}
+    let m=ge_decode(wire.view_of())
+    let envelope=md_bounds(m,0.0,4)
+    if envelope.w<0.0 {return -1}
+    let stamp=root.at(1).unwrap_or(root).as_str().unwrap_or("")
+    let book=ModelBook{pages:std.bytes.Bytes.with_capacity(262144),stamp:stamp}
+    book.pages.push_byte(91)
+    md_views(mut book,m,rows,envelope)
+    if m.flights.len()==0 {
+        let view=md_projection(m,rows,envelope,false,false)
+        md_section(mut book,m,rows,view,false,draw_mid(envelope.x,envelope.w),0,[],0.0)
+    }
+    for i in 0..m.flights.len() {
+        let s=m.flights[i]
+        let dir=dm_field(rows,s.id,"dir")
+        let along=dir=="East" || dir=="West"
+        let reverse=dir=="North" || dir=="West"
+        let cut=draw_mid(md_offset(s.rect,!along),md_span(s.rect,!along))
+        let view=md_projection(m,rows,envelope,along,false)
+        let at=2300+i*3
+        let rise=data[at]
+        let riser=data[at+1]
+        let run=data[at+2]
+        let steps:[f64;121]=[0.0;121]
+        let n=2*s.risers.to_u64()+1
+        if !draw_flight(view[..5],md_offset(s.rect,along),reverse,run,rise,s.lower,s.tread,mut steps[..n]) {return -1}
+        md_section(mut book,m,rows,view,along,cut,i,steps[..n],riser)
+    }
+    for i in 0..m.levels.len() {
+        let level=m.levels[i]
+        let base=i==0
+        for f in m.footings {if f.level==level.id {base=true;break}}
+        if base {md_plan(mut book,m,rows,level,i+1,1,envelope)}
+        md_plan(mut book,m,rows,level,i+1,2,envelope)
+    }
+    md_schedules(mut book,input,rows,data)
+    book.pages.push_byte(93)
+    fmt_finish(book.pages,mut dst)
+}
+
+test "BF-DRAW schedule labels retain units and separate unknown from zero" {
+    assert md_inch(std.f64.NAN)=="TBD"
+    assert md_inch(0.0)=="0″"
+    assert md_inch(1.0625)=="1.063″"
+    assert md_scale(48)=="¼″ = 1′ 0″ · 1:48"
+    let dst:[u8;1]=[0]
+    assert model_svg(b"[]",mut dst)== -1
+}

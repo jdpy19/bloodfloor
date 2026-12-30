@@ -1,0 +1,347 @@
+namespace fieldwork
+
+// BF-ENGINE, BF-TRACE. Presentation rounds after the verdict. The native
+// report carries the original quantities separately for drawing and AI edits.
+priv fn report_stair(mut msg:std.bytes.Bytes, id:[u8], p:[f64], summary:[f64], value:f64) {
+    if std.bytes.eq(id,b"IN-16") {
+        fmt_number(mut msg,p[7])
+        msg.push_str("″ ÷ ")
+        fmt_number(mut msg,p[5])
+        msg.push_str(" = ")
+        fmt_fixed(mut msg,summary[1],4,true)
+        msg.push_str("″. Maximum 8¼″ for this new straight stair.")
+        if value > 0.0 {
+            msg.push_str(" Try ")
+            fmt_number(mut msg,value)
+            msg.push_str(" risers. Check headroom and landing impacts.")
+        }
+    } else if std.bytes.eq(id,b"IN-17") {
+        fmt_number(mut msg,p[6])
+        msg.push_str("″ between adjacent leading edges. Minimum 9″. Total run ")
+        fmt_fixed(mut msg,summary[2],4,true)
+        msg.push_str("″.")
+    } else if std.bytes.eq(id,b"IN-311") {
+        fmt_number(mut msg,p[7])
+        msg.push_str("″ floor to floor. Maximum 151″ in a single flight.")
+    } else {
+        fmt_fixed(mut msg,value,4,true)
+        msg.push_str("″ to the kitchen zone at the top of the stair in plan. This is a layout check only.")
+    }
+}
+
+priv fn report_observation(mut msg:std.bytes.Bytes,id:[u8],obs:[f64],row:[f64]) {
+    let known = row[0].to_i32() != RULE_UNKNOWN
+    if std.bytes.eq(id,b"SUR-07") {
+        if !known {
+            msg.push_str("Add the surveyor’s distance and relative positional accuracy for a single-family lot to the boundary record. No inference from sketch coordinates.")
+            return
+        }
+        msg.push_str("Reported ")
+        fmt_number(mut msg,obs[1])
+        msg.push_str(" ft at ")
+        fmt_number(mut msg,obs[0])
+        msg.push_str(" ft. Single-family lot limit ")
+        fmt_fixed(mut msg,row[7],8,true)
+        msg.push_str(" ft (0.13 ft + 100 ppm). Confirm class, test method and remaining point pairs. This differs from setback uncertainty.")
+    } else if std.bytes.eq(id,b"CIV-39") {
+        if !known {
+            msg.push_str("Add elevations at the foundation and 10 ft out in the grading record. Unobstructed pervious soil only. Review exceptions separately.")
+            return
+        }
+        fmt_fixed(mut msg,row[7],4,true)
+        msg.push_str("″ fall over 10 ft. The ordinary pervious-soil test needs at least 6″ away from the foundation. Confirm all sides and drainage routes with a civil engineer.")
+    } else {
+        if known {
+            let at = 4+(row[6].to_u64()-2)*3
+            fmt_number(mut msg,obs[at])
+            msg.push_str("″ × ")
+            fmt_number(mut msg,obs[at+1])
+            msg.push_str("″ = ")
+            fmt_fixed(mut msg,row[7],4,true)
+            msg.push_str(" ft² net, sill ")
+            fmt_number(mut msg,obs[at+2])
+            msg.push_str("″. ")
+        } else {
+            msg.push_str("Add net width, height and sill height to the exit route record. ")
+        }
+        msg.push_str("New upper-level opening only. At least 20″ wide, 24″ high and 5.7 ft² clear with a sill up to 44″. Verify operation, discharge and product data.")
+    }
+}
+
+priv fn report_measured(mut msg:std.bytes.Bytes,id:[u8],p:[f64],row:[f64],date:[u8],count:u64,run:f64) {
+    if count == 0 {
+        msg.push_str("Add all measured risers and tread depths for one straight flight to the final inspection record.")
+        return
+    }
+    msg.push_str("Reported ")
+    msg.push_bytes(date)
+    msg.push_str(". ")
+    if std.bytes.eq(id,b"FIELD-D") {
+        msg.push_str(if row[9]!=0.0 { "Differences found. " } else { "Totals agree. " })
+        fmt_uint(mut msg,count)
+        msg.push_str(" vs ")
+        fmt_number(mut msg,p[5])
+        msg.push_str(" risers, ")
+        fmt_fixed(mut msg,row[7],4,true)
+        msg.push_str("″ vs ")
+        fmt_number(mut msg,p[7])
+        msg.push_str("″ rise, ")
+        fmt_fixed(mut msg,row[8],4,true)
+        msg.push_str("″ vs ")
+        fmt_fixed(mut msg,run,4,true)
+        msg.push_str("″ run. Confirm the field record matches this revision.")
+        return
+    }
+    fmt_fixed(mut msg,row[7],4,true)
+    msg.push_str("″ to ")
+    fmt_fixed(mut msg,row[8],4,true)
+    msg.push_str("″, spread ")
+    fmt_fixed(mut msg,row[9],4,true)
+    if std.bytes.eq(id,b"FIELD-R") {
+        msg.push_str("″. Limits 8¼″ high and ⅜″ spread within the flight.")
+    } else {
+        msg.push_str("″. Minimum 9″ depth and maximum ⅜″ spread within the flight.")
+    }
+}
+
+priv fn report_site(mut msg:std.bytes.Bytes,id:[u8],p:[f64],summary:[f64],row:[f64]) {
+    if std.bytes.eq(id,b"GEO-02") {
+        if summary[8] == 0.0 {
+            msg.push_str("Resolve crossing, duplicate or invalid edges.")
+            return
+        }
+        fmt_fixed(mut msg,row[7],4,true)
+        msg.push_str(" ac · ")
+        fmt_fixed(mut msg,summary[7],4,true)
+        msg.push_str(" ft perimeter. Simple local polygon.")
+    } else if std.bytes.eq(id,b"GEO-03") {
+        if summary[9] == 1.0 {
+            msg.push_str("Walls and porch are strictly inside the sketch boundary. Roof overhangs, drive and easements are excluded.")
+        } else {
+            msg.push_str("Verify parcel edges and placement. Boundary contact is a conflict.")
+        }
+    } else {
+        fmt_fixed(mut msg,row[7],4,true)
+        msg.push_str(if row[6] == 3.0 { " ft from porch" } else { " ft from wall" })
+        msg.push_str(" to assumed lot line. ")
+        if row[0].to_i32() == RULE_UNKNOWN {
+            msg.push_str("Enter the governing minimum and survey uncertainty.")
+        } else {
+            msg.push_str("Project input ")
+            fmt_number(mut msg,row[8])
+            msg.push_str(" ft, uncertainty ±")
+            fmt_number(mut msg,p[18])
+            msg.push_str(" ft. ")
+            if row[0].to_i32() == RULE_REVIEW {
+                msg.push_str("Threshold overlaps the uncertainty interval.")
+            }
+        }
+    }
+}
+
+// BF-ENGINE. Serialized room dimensions and totals are lossless. Do not
+// round, convert to display units or reinterpret missing slope as zero.
+priv fn report_floor(mut data:std.bytes.Bytes,out:[f64],upper:bool) {
+    let start=if upper {8u64} else {0u64}
+    let fields=["x","y","w","h","area","above5","above7"]
+    let width=if upper {7u64} else {5u64}
+    data.push_byte(91)
+    for i in start..start+8 {
+        if i!=start {data.push_byte(44)}
+        let (id,name)=seed_zone(i)
+        data.push_str("{\"id\":")
+        data.push_str(std.json.encode(id))
+        data.push_str(",\"name\":")
+        data.push_str(std.json.encode(name))
+        let cell=16+i*7
+        for j in 0..width {
+            data.push_str(",\"${fields[j]}\":")
+            data.push_str(report_scalar(out[cell+j]))
+        }
+        data.push_byte(125)
+    }
+    data.push_byte(93)
+}
+
+priv fn report_totals(mut data:std.bytes.Bytes,policy:str,out:[f64]) {
+    data.push_str("{\"policy\":")
+    data.push_str(std.json.encode(policy))
+    data.push_str(",\"scope\":\"Preliminary Indiana new residence · limited checks only\"")
+    data.push_str(",\"approval\":")
+    data.push_str(std.json.encode(out[10]!=0.0))
+    data.push_str(",\"lot\":{\"valid\":")
+    data.push_str(std.json.encode(out[8]!=0.0))
+    data.push_str(",\"fits\":")
+    data.push_str(std.json.encode(out[9]!=0.0))
+    data.push_str(",\"area\":")
+    data.push_str(report_scalar(out[6]))
+    data.push_str(",\"perimeter\":")
+    data.push_str(report_scalar(out[7]))
+    data.push_str("},\"upper\":")
+    report_floor(mut data,out,true)
+    data.push_str(",\"rooms\":")
+    report_floor(mut data,out,false)
+    let values=["riser","run","footprint","ridge","slope"]
+    for i in 0..values.len() {
+        data.push_str(",\"${values[i]}\":")
+        data.push_str(report_scalar(out[i+1]))
+    }
+    data.push_str(",\"checks\":[")
+}
+
+// BF-TRACE. The compiled rule ID determines the label, verdict, sheet
+// and record identity. Only the immutable display catalog supplies text.
+priv fn report_finding(mut data:std.bytes.Bytes,root:std.json.DocNode,row:[f64],id:str,detail:str) -> bool {
+    let labels=root.get("labels").unwrap_or(root)
+    let sources=root.get("sources").unwrap_or(root)
+    let key=if id=="FIELD-D" && row[6]==0.0 {"FIELD-MISSING"} else {id}
+    if labels.get(key).is_none() {return false}
+    let label=labels.get(key).unwrap_or(labels)
+    if label.get("title").is_none() || label.get("ref").is_none() || label.get("part").is_none() {return false}
+    data.push_str("{\"id\":")
+    data.push_str(std.json.encode(id))
+    command_copy(mut data,label,"title","title")
+    data.push_str(",\"state\":")
+    data.push_str(std.json.encode(code_verdict(row[4].to_i32())))
+    data.push_str(",\"detail\":")
+    data.push_str(std.json.encode(detail))
+    command_copy(mut data,label,"ref","ref")
+    if label.get("source").unwrap_or(label).is_null() {
+        data.push_str(",\"url\":null")
+    } else {
+        let source=coord_string(label,"source")
+        if sources.get(source).is_none() {return false}
+        command_copy(mut data,sources,source,"url")
+    }
+    command_copy(mut data,label,"part","part")
+    data.push_str(",\"sheet\":")
+    fmt_uint(mut data,row[5].to_u64())
+    if id=="IN-16" && row[8]>0.0 {
+        data.push_str(",\"patch\":{\"risers\":")
+        fmt_uint(mut data,row[8].to_u64())
+        data.push_byte(125)
+    } else {
+        data.push_str(",\"patch\":null")
+    }
+    let tasks=["","final","access","boundary","civil"]
+    let index=row[1].to_u64()
+    if index>=tasks.len() {return false}
+    if index>0 {
+        let task=tasks[index]
+        data.push_str(",\"task\":")
+        data.push_str(std.json.encode(task))
+        let records=root.get("records").unwrap_or(root)
+        if records.get(task) is .Some(record) {
+            command_copy(mut data,record,"basis","evidenceDesign")
+        }
+    }
+    data.push_byte(125)
+    true
+}
+
+priv fn report_context(root:std.json.DocNode,mut context:[f64]) {
+    let records=root.get("records").unwrap_or(root)
+    let hash=coord_string(root,"hash")
+    let jurisdiction=coord_string(root,"jurisdiction")
+    context[0]=if jurisdiction=="Unconfirmed" {0.0} else {1.0}
+    context[1]=if jurisdiction=="Other" {1.0} else {0.0}
+    let tasks=["final","access","boundary","civil"]
+    for i in 0..tasks.len() {
+        if records.get(tasks[i]) is .Some(record) {
+            let index=2+i*3
+            context[index]=1.0
+            if hash!="" && coord_string(record,"basis")==hash {context[index+1]=1.0}
+            if nav_flag(record,"blocked") {context[index+2]=1.0}
+        }
+    }
+}
+
+@export("template_review")
+pub fn template_report(polygon:[f64], p:[f64], obs:[f64], risers:[f64], treads:[f64],
+                       packet:[u8], mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let authority=std.bytes.of_str(coord_string(root,"jurisdiction"))
+    let office=authority.view_of()
+    let records=root.get("records").unwrap_or(root)
+    let flight=records.get("final").unwrap_or(records)
+    let stamp=std.bytes.of_str(coord_string(flight,"date"))
+    let date=stamp.view_of()
+    let out=[0.0f64;1280]
+    let context=[0.0f64;14]
+    report_context(root,mut context)
+    let count=template_review(polygon,p,obs,context,risers,treads,mut out)
+    if count<1 {return -1}
+    let unknown=std.bytes.eq(office,b"Unconfirmed")
+    if !(unknown || std.bytes.eq(office,b"Other") || std.bytes.eq(office,b"City of Noblesville") || std.bytes.eq(office,b"Hamilton County")) {return -1}
+    if date.len()!=0 && !coord_day(date) {return -1}
+    if risers.len()!=0 && date.len()==0 {return -1}
+    let data=std.bytes.Bytes.new()
+    report_totals(mut data,coord_string(root,"policy"),out)
+    let key=[0u8;19]
+    let verdict=["fail","pass","review","unknown","unimplemented"]
+    for i in 0..count.to_u64() {
+        if i!=0 {data.push_byte(44)}
+        let msg=std.bytes.Bytes.new()
+        let at = REVIEW_BASE+i*REVIEW_STRIDE
+        let row = out[at..at+REVIEW_STRIDE]
+        let n = row[12].to_u64()
+        for j in 0..n { key[j] = row[13+j].to_u8() }
+        let id = key[..n]
+        if row[4] != row[3] {
+            msg.push_str("Indiana comparison only (")
+            msg.push_str(verdict[row[3].to_u64()])
+            msg.push_str("). ")
+        }
+        if std.bytes.starts_with(id,b"IN-") || std.bytes.eq(id,b"GEO-01") {
+            report_stair(mut msg,id,p,out,row[7])
+        } else if std.bytes.eq(id,b"SUR-07") || std.bytes.eq(id,b"CIV-39") || std.bytes.starts_with(id,b"R310-") {
+            report_observation(mut msg,id,obs,row)
+        } else if std.bytes.starts_with(id,b"FIELD-") {
+            report_measured(mut msg,id,p,row,date,risers.len(),out[2])
+        } else if std.bytes.starts_with(id,b"R304-") {
+            let room = 16+row[6].to_u64()*7
+            fmt_fixed(mut msg,out[room+4],4,true)
+            msg.push_str(" ft², ")
+            fmt_fixed(mut msg,out[room+2],4,true)
+            msg.push_str("″ × ")
+            fmt_fixed(mut msg,out[room+3],4,true)
+            msg.push_str("″ clear. Minimum 70 ft² and 84″ in both directions.")
+        } else if std.bytes.starts_with(id,b"R305-") {
+            fmt_number(mut msg,p[8])
+            msg.push_str("″ flat, unobstructed ceiling assumed. Minimum 84″. Check projections and field conditions.")
+        } else if std.bytes.eq(id,b"SCOPE") {
+            if unknown { msg.push_str("Confirm parcel jurisdiction, effective code date and amendments.") }
+            else {
+                msg.push_str("Confirm ")
+                msg.push_bytes(office)
+                msg.push_str(" applies and review local conditions and proposed use.")
+            }
+        } else if std.bytes.eq(id,b"ROOF-Z") {
+            msg.push_str("Inspect each upper room for nominal areas under the roof plane. Confirm actual finished headroom, floor area, dormers, obstructions and egress.")
+        } else if std.bytes.eq(id,b"SITE-EVIDENCE") {
+            msg.push_str("Confirm boundary, easements, datum, measurement convention, zoning, and any controlling PUD with the surveyor and planning office.")
+        } else if std.bytes.eq(id,b"R311-REVIEW") {
+            msg.push_str("Check actual nosings, uniformity, guards, handrails, openings, headroom and landings with a qualified designer.")
+        } else if std.bytes.eq(id,b"DOCS") {
+            msg.push_str("Confirm scale, dimensions, upper floor, egress, window schedule, sections and discipline drawings. This set contains preliminary views only.")
+        } else if std.bytes.eq(id,b"STR") {
+            msg.push_str("Foundations, soil, framing, beams and load paths require design calculations.")
+        } else if std.bytes.eq(id,b"CIV") {
+            msg.push_str("Review grading, stormwater, erosion, septic or sewer and water routes.")
+        } else if std.bytes.eq(id,b"MEP") {
+            msg.push_str("HVAC, plumbing, electrical, energy, fire and life-safety reviews are outstanding.")
+        } else if std.bytes.eq(id,b"OCC") {
+            msg.push_str("Record agency permits, site inspections, outstanding corrections and occupancy authorization.")
+        } else if std.bytes.eq(id,b"SITE-OFFSET") {
+            msg.push_str("Identify legal frontage and the governing offset method with a surveyor. Rectangular checks are disabled.")
+        } else if std.bytes.starts_with(id,b"SITE-") || std.bytes.starts_with(id,b"GEO-") {
+            report_site(mut msg,id,p,out,row)
+        } else { return -1 }
+        if row[2] == 1.0 { msg.push_str(" Verify the link to this design before relying on this record.") }
+        if row[2] == 2.0 { msg.push_str(" Related record has an open issue.") }
+        if !report_finding(mut data,root,row,std.text.from_utf8_lossy(id),msg.to_str() ?? "") {return -1}
+    }
+    data.push_str("]}")
+    fmt_finish(data,mut dst)
+}

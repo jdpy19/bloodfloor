@@ -1,0 +1,83 @@
+namespace fieldwork
+
+// BF-DRAW / BF-MODEL. Render only the prevalidated local-foot scene.
+// Parcel corners are model inputs and never supply markup or styles.
+priv fn svg_plot_color(id:f64) -> str {
+    let palette=["none","#172b42","#506a82","#8b9fae","#5b806e","white","#e5eee7","#789684","#9eb5a3",
+        "#f9fbfa","#fafbfa","#e5e8ea","#ecf0f3","#d4dfe5","#aabfcd","#8197a9","#f2f6f7","#d8bd91"]
+    palette[id.to_u64()].clone()
+}
+
+priv fn svg_plot_label(mut out:std.bytes.Bytes,v:[f64],house:[f64]) {
+    svg_slots(mut out,b"<text transform=\"translate(@ @) rotate(@)\" fill=\"",[v[0],v[1],v[6]])
+    out.push_str(svg_plot_color(v[7]))
+    out.push_str("\" ")
+    if v[9]!=0.0 {svg_slots(mut out,b"paint-order=\"stroke\" stroke=\"#fff\" stroke-width=\"@\"",v[9..])}
+    svg_slots(mut out,b" font-size=\"@\" text-anchor=\"",v[4..])
+    out.push_str(match v[5].to_u64() {0=>"middle",1=>"start",_=>"end"})
+    svg_slots(mut out,b"\" font-weight=\"@\">",v[8..])
+    let label=v[2].to_u64()
+    if label==9 {
+        svg_slots(mut out,"HOUSE   @′ × @′     /     X @′    Y @′",house)
+    } else {
+        let labels=["@′","X @′","Y @′","ΔX  @′","ΔY  @′","SOUTH  /  ROAD","N","0","@ ft","",
+            "LOCAL FT    ·    NW ORIGIN    ·    Y SOUTH","Setback","Concept only   /   Dashed bounding box",
+            "Concept only   /   Illustrative landscaping"]
+        svg_slots(mut out,labels[label],v[3..])
+    }
+    out.push_str("</text>")
+}
+
+@export("svg_plot")
+pub fn svg_plot(p:[f64],points:[f64],mut view:[f64],mut dst:[u8]) -> i32 {
+    let tape:[f64;4096]=[0.0;4096]
+    if view.len()!=4 || plot_plan(p,points,mut tape)!=0 {return -1}
+    for i in 0..4u64 {view[i]=tape[i+1]}
+    let out=std.bytes.Bytes.with_capacity(16384)
+    out.push_str("<g stroke-linejoin=\"round\" stroke-linecap=\"round\" fill=\"none\" font-family=\"Arial,sans-serif\"><g pointer-events=\"none\">")
+    let i:u64=9
+    while i<tape[0].to_u64() {
+        let op=tape[i].to_u64()
+        i+=1
+        let v=tape[i..]
+        if op==1 {
+            let dash=std.bytes.Bytes.new()
+            if v[6]!=0.0 {svg_slots(mut dash,b"@ @",v[6..])} else {dash.push_str("none")}
+            svg_line(mut out,v,svg_plot_color(v[4]),v[5],dash)
+            i+=8
+        } else if op==2 {
+            svg_rect(mut out,v,svg_plot_color(v[4]),svg_plot_color(v[5]),v[6])
+            i+=7
+        } else if op==3 {
+            let count=v[0].to_u64()
+            svg_polygon(mut out,v[4..4+count],svg_plot_color(v[1]),svg_plot_color(v[2]),v[3])
+            i+=4+count
+        } else if op==4 {
+            svg_plot_label(mut out,v,tape[5..9])
+            i+=10
+        } else if op==5 {
+            svg_slots(mut out,b"<circle cx=\"@\" cy=\"@\" r=\"@\" stroke-width=\"@\" stroke=\"",v)
+            out.push_str(svg_plot_color(v[5]))
+            out.push_str("\" fill=\"")
+            out.push_str(svg_plot_color(v[4]))
+            out.push_str("\"/>")
+            i+=6
+        } else if op==6 {
+            svg_slots(mut out,b"<rect width=\"@\" height=\"@\" stroke=\"#8b9fae\" stroke-width=\"@\" stroke-dasharray=\"@ @\"/>",v)
+            i+=5
+        } else if op==7 {
+            svg_slots(mut out,b"<rect x=\"@\" y=\"@\" width=\"@\" height=\"@\" stroke=\"#5b806e\" stroke-width=\"@\" stroke-dasharray=\"@ @\"/>",v)
+            i+=7
+        } else if op==8 {
+            svg_slots(mut out,b"<path d=\"M@ @v8H@\" fill=\"none\" stroke=\"#c4cfd5\" stroke-width=\"3.6\"/>",v)
+            i+=3
+        } else {
+            out.push_str(match v[0].to_u64() {
+                0=>"</g><g data-part=\"house\">",1=>"<g pointer-events=\"none\">",_=>"</g></g><g data-part=\"porch\">"
+            })
+            i+=1
+        }
+    }
+    out.push_str("</g></g>")
+    fmt_finish(out,mut dst)
+}

@@ -1,3 +1,4 @@
+import {blood} from '../domain/blood.js';
 import {mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {studio} from './http.mjs';
@@ -6,7 +7,7 @@ import {storageOptions} from './bindings.mjs';
 
 export function settings(env){
   const port=Number(env.PORT??4173);
-  if(!Number.isInteger(port)||port<0||port>65535)throw Error('Invalid PORT');
+  if(!blood().service_port(port))throw Error('Invalid PORT');
   return {dir:resolve(env.BLOODFLOOR_DATA??'.data'),port,password:env.BLOODFLOOR_PASSWORD};
 }
 

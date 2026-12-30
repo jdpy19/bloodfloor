@@ -1,0 +1,254 @@
+namespace fieldwork
+
+// BF-ENGINE, BF-TRACE. A template review consumes a complete set of
+// measurements before applying evidence and jurisdiction. No approval
+// state, caller-provided result, filename or private note enters this API.
+//
+// Input p: nine geom_template cells, porch and pitch, lot W/D/X/Y,
+// front/rear/side/uncertainty, start Z/end Z/run. Missing readings are NaN.
+// Observations: survey distance/error, two elevations and two window triples.
+// Context: jurisdiction known, outside Indiana profile, four evidence triples
+// in standard_evidence order. Measured risers and treads follow separately.
+//
+// Output: summary [0..16), 16 room rows of 7 cells at 16, then up to 36
+// findings of 32 cells at 128. Each finding carries the raw, linked and
+// effective verdicts, selection data, measurements and stable identifier.
+priv const REVIEW_BASE: u64 = 128
+priv const REVIEW_STRIDE: u64 = 32
+priv const REVIEW_SIZE: u64 = 1280
+
+priv fn template_valid(p: [f64], obs: [f64], context: [f64]) -> bool {
+    if p.len() != 22 || obs.len() != 10 || context.len() != 14 { return false }
+    if !checked_measure_template(p[3],p[8]) { return false }
+    let keys = ["width","depth","split","wall","hall","risers","tread","rise","height",
+                "porch","pitch","lotW","lotD","x","y","front","rear","side","accuracy",
+                "startZ","endZ","run"]
+    for i in 0..p.len() {
+        if i == 3 || i == 8 { continue }
+        if i >= 15 && p[i] != p[i] { continue }
+        if checked_measure_step(std.bytes.of_str(keys[i]).view_of(),p[i]) != 1 { return false }
+    }
+    for flag in context {
+        if flag != 0.0 && flag != 1.0 { return false }
+    }
+    if context[1] > context[0] { return false }
+    // Optional observations preserve unknowns. Infinity is never a reading.
+    let low = [0.001f64,0.0,-1000.0,-1000.0,0.01,0.01,0.0,0.01,0.01,0.0]
+    let high = [100000.0f64,1000.0,20000.0,20000.0,200.0,200.0,200.0,200.0,200.0,200.0]
+    for i in 0..obs.len() {
+        if obs[i] == obs[i] && !(obs[i] >= low[i] && obs[i] <= high[i]) { return false }
+    }
+    true
+}
+
+// Delay evidence processing until the complete raw finding list is known.
+// The host may translate the text but cannot reorder, add or suppress checks.
+priv fn template_find(mut out: [f64], id: [u8], state: i32, sheet: i32, subject: i32, data: [f64]) {
+    if state == RULE_OMIT || out[0] < 0.0 { return }
+    let at = REVIEW_BASE + REVIEW_STRIDE*out[0].to_u64()
+    if at + REVIEW_STRIDE > out.len() || id.len() > 19 || data.len() > 5 {
+        out[0] = -1.0
+        return
+    }
+    out[at] = state.to_f64()
+    out[at+5] = sheet.to_f64()
+    out[at+6] = subject.to_f64()
+    for j in 0..data.len() { out[at+7+j] = data[j] }
+    out[at+12] = id.len().to_f64()
+    for j in 0..id.len() { out[at+13+j] = id[j].to_f64() }
+    out[0] += 1.0
+}
+
+priv fn template_evidence(mut out: [f64], context: [f64]) -> bool {
+    if out[0] <= 0.0 { return false }
+    let id = [0u8;19]
+    let result = [0.0f64;4]
+    for i in 0..out[0].to_u64() {
+        let at = REVIEW_BASE + REVIEW_STRIDE*i
+        let n = out[at+12].to_u64()
+        for j in 0..n { id[j] = out[at+13+j].to_u8() }
+        if standard_evidence(id[..n],out[at].to_i32(),context[1] != 0.0,context[2..],mut result) != 0 {
+            return false
+        }
+        for j in 0..4u64 { out[at+1+j] = result[j] }
+        // Withdraw the suggested riser correction on a jurisdiction override.
+        if i == 0 && result[2] != result[3] { out[at+8] = 0.0 }
+    }
+    true
+}
+
+priv fn template_stair(p: [f64], mut out: [f64]) {
+    let count = p[5].to_i32()
+    let tread = p[6]
+    let rise = p[7]
+    out[1] = stair(rise,count,tread,0)
+    out[2] = stair(rise,count,tread,1)
+    let correction = rule_correction(rise,count,tread)
+    let run = out[2]
+    template_find(mut out,b"IN-16",checked_rule_stair(rise,count,tread,0.0,0),3,0,[correction,correction])
+    template_find(mut out,b"IN-17",checked_rule_stair(rise,count,tread,0.0,1),3,0,[])
+    template_find(mut out,b"IN-311",checked_rule_stair(rise,count,tread,0.0,2),3,0,[])
+    template_find(mut out,b"GEO-01",rule_kitchen_fit(p[1],run),0,0,[rule_kitchen_gap(p[1],run)])
+}
+
+priv fn template_observations(obs: [f64], mut out: [f64]) {
+    let precision = rule_precision(obs[0],obs[1])
+    let grade = rule_fall(obs[2],obs[3])
+    template_find(mut out,b"SUR-07",precision,1,0,[survey_limit(obs[0])])
+    template_find(mut out,b"CIV-39",grade,1,0,[fall_inches(obs[2],obs[3])])
+    for i in 0..2u64 {
+        let a = 4+i*3
+        let w = obs[a]
+        let h = obs[a+1]
+        let sill = obs[a+2]
+        let id = if i == 0 { b"R310-B2" } else { b"R310-B3" }
+        template_find(mut out,id,rule_window(w,h,sill),5,i.to_i32()+2,[escape_window(w,h,sill,0)])
+    }
+}
+
+priv fn template_measured(p: [f64], r: [f64], t: [f64], mut out: [f64]) {
+    if r.len() == 0 {
+        template_find(mut out,b"FIELD-D",checked_rule_review_if_known(false),3,0,[])
+        return
+    }
+    let rise = flight(r,2)
+    let run = flight(t,2)
+    let changed = rule_different(r.len().to_i32(),p[5].to_i32(),rise,p[7],run,out[2])
+    let mismatch = if changed { 1.0f64 } else { 0.0f64 }
+    template_find(mut out,b"FIELD-R",rule_finished_flight(r,true),3,0,[flight(r,0),flight(r,1),rule_spread(r)])
+    template_find(mut out,b"FIELD-T",rule_finished_flight(t,false),3,0,[flight(t,0),flight(t,1),rule_spread(t)])
+    template_find(mut out,b"FIELD-D",checked_rule_review_if_known(true),3,1,[rise,run,mismatch])
+}
+
+priv fn template_rooms(p: [f64], mut out: [f64]) -> bool {
+    let grid = [0.0f64;390]
+    if !ge_template(p[..9],mut grid) { return false }
+    template_find(mut out,b"ROOF-Z",checked_rule_reserved(b"ROOF-Z"),5,0,[])
+    let ids = ["primary","bath","closet","study","kitchen","dining","foyer","great"]
+    for i in 0..16u64 {
+        let at = 16+7*i
+        let src = 36+4*i
+        for j in 0..4u64 { out[at+j] = grid[src+j] }
+        let w = grid[src+2]
+        let h = grid[src+3]
+        out[at+4] = checked_room(w,h,p[8],0)
+        if i >= 8 {
+            out[at+5] = rule_ceiling_area(w,grid[src+1],h,p[1],p[10],false)
+            out[at+6] = rule_ceiling_area(w,grid[src+1],h,p[1],p[10],true)
+        } else {
+            let name = ids[i]
+            let key = std.bytes.of_str(name)
+            let dims = rule_template_room(key.view_of(),w,h,p[8],false)
+            let ceiling = rule_template_room(key.view_of(),w,h,p[8],true)
+            template_find(mut out,std.bytes.of_str("R304-${name}").view_of(),dims,0,i.to_i32(),[])
+            template_find(mut out,std.bytes.of_str("R305-${name}").view_of(),ceiling,0,i.to_i32(),[])
+        }
+    }
+    true
+}
+
+priv fn template_site(p: [f64], polygon: [f64], mut out: [f64]) -> bool {
+    let w = p[11]
+    let d = p[12]
+    let x = p[13]
+    let y = p[14]
+    if polygon.len() != 0 {
+        if polygon.len() < 6 || polygon.len() > 1000 || polygon.len()%2 != 0 { return false }
+        for n in polygon { if !(n >= 0.0 && n <= 20000.0) { return false } }
+        if checked_measure_extents(polygon,w,d) == 0 { return false }
+    }
+    let rect = [0.0f64,0.0,w,0.0,w,d,0.0,d]
+    let points = if polygon.len() == 0 { rect[..] } else { polygon }
+    let placement = checked_rule_lot(points,x,y,p[0],p[1],p[9])
+    let geometry = rule_geometry(placement)
+    let area = parcel_area(points)
+    out[3] = site(w,d,x,y,p[0],p[1],p[9],4)
+    out[4] = roof(p[1],p[7],p[10])
+    out[5] = rule_grade(p[19],p[20],p[21])
+    out[6] = area
+    out[7] = perimeter(points)
+    out[8] = if geometry == RULE_PASS { 1.0 } else { 0.0 }
+    out[9] = if placement == RULE_PASS { 1.0 } else { 0.0 }
+    template_find(mut out,b"GEO-02",geometry,1,0,[checked_rule_acres(area)])
+    template_find(mut out,b"GEO-03",placement,1,0,[])
+    let mode = rule_setback_mode(polygon.len().to_i32())
+    if mode != RULE_OMIT {
+        template_find(mut out,b"SITE-OFFSET",mode,1,0,[])
+    } else {
+        let ids = ["SITE-left","SITE-right","SITE-rear","SITE-front"]
+        let required = [p[17],p[17],p[16],p[15]]
+        for i in 0..4u64 {
+            let dist = site(w,d,x,y,p[0],p[1],p[9],i.to_i32())
+            let state = rule_offset(dist,required[i],p[18])
+            template_find(mut out,std.bytes.of_str(ids[i]).view_of(),state,1,i.to_i32(),[dist,required[i]])
+        }
+    }
+    true
+}
+
+// BF-TRACE. A missing office, document or discipline remains visible.
+priv fn template_referrals(known: bool, mut out: [f64]) {
+    template_find(mut out,b"SITE-EVIDENCE",checked_rule_reserved(b"SITE-EVIDENCE"),1,0,[])
+    template_find(mut out,b"SCOPE",checked_rule_review_if_known(known),1,0,[])
+    template_find(mut out,b"R311-REVIEW",checked_rule_reserved(b"R311-REVIEW"),3,0,[])
+    template_find(mut out,b"DOCS",checked_rule_reserved(b"DOCS"),0,0,[])
+    template_find(mut out,b"STR",checked_rule_reserved(b"STR"),3,0,[])
+    template_find(mut out,b"CIV",checked_rule_reserved(b"CIV"),1,0,[])
+    template_find(mut out,b"MEP",checked_rule_reserved(b"MEP"),0,0,[])
+    template_find(mut out,b"OCC",checked_rule_reserved(b"OCC"),2,0,[])
+}
+
+priv fn template_review(polygon: [f64], p: [f64], obs: [f64], context: [f64], risers: [f64], treads: [f64], mut out: [f64]) -> i32 {
+    if out.len() < REVIEW_SIZE || !template_valid(p,obs,context) { return -1 }
+    if (risers.len() != 0 || treads.len() != 0) && !checked_measure_flight(risers,treads) { return -1 }
+    for i in 0..REVIEW_SIZE { out[i] = 0.0 }
+    template_stair(p,mut out)
+    template_observations(obs,mut out)
+    template_measured(p,risers,treads,mut out)
+    if !template_rooms(p,mut out) || !template_site(p,polygon,mut out) { return -1 }
+    template_referrals(context[0] != 0.0,mut out)
+    if !template_evidence(mut out,context) { return -1 }
+    out[10] = if checked_rule_release() { 1.0 } else { 0.0 }
+    out[0].to_i32()
+}
+
+test "templates include an unresolved review for missing evidence and use the porch face" {
+    let p = [720.0f64,480.0,240.0,6.0,96.0,16.0,9.0,132.0,108.0,72.0,9.0,100.0,80.0,30.0,20.0,14.0,20.0,10.0,0.0,816.0,814.0,100.0]
+    let obs = [std.f64.NAN;10]
+    let context = [0.0f64;14]
+    let out = [0.0f64;1280]
+    let none = obs[..0]
+    assert template_review(none,p,obs,context,none,none,mut out) == 31
+    assert out[1] == 8.25 && out[2] == 135.0 && out[5] == -2.0
+    assert out[6] == 8000.0 && out[7] == 360.0 && out[8] == 1.0 && out[9] == 1.0
+    assert out[10] == 0.0 && out[128] == 1.0 && out[128+4*32] == 3.0
+    assert out[128+22*32+7] == 14.0
+    p[9] = 84.0
+    assert template_review(none,p,obs,context,none,none,mut out) == 31
+    assert out[128+22*32] == 0.0 && out[128+22*32+7] == 13.0
+}
+
+test "the template binds measured flights and preserves review-only outcomes for external jurisdictions" {
+    let p = [720.0f64,480.0,240.0,6.0,96.0,15.0,10.0,126.0,108.0,72.0,9.0,240.0,360.0,84.0,90.0,14.0,20.0,10.0,0.0,816.0,814.0,100.0]
+    let obs = [200.0f64,0.15,812.0,811.5,24.0,36.0,40.0,24.0,36.0,45.0]
+    let context = [1.0f64,1.0,1.0,0.0,0.0,1.0,1.0,0.0,1.0,1.0,0.0,1.0,1.0,1.0]
+    let out = [0.0f64;1280]
+    let rect = [0.0f64,0.0,240.0,0.0,240.0,360.0,0.0,360.0]
+    let r = [7.0f64,7.0]
+    let t = [10.0f64]
+    assert template_review(rect,p,obs,context,r,t,mut out) == 30
+    assert out[128] == 0.0 && out[132] == 2.0 && out[135] == 16.0 && out[136] == 0.0
+    assert out[128+8*32+1] == 1.0 && out[128+8*32+2] == 1.0
+    context[1] = 0.0
+    assert template_review([],p,obs,context,r,t,mut out) == 33
+    assert out[136] == 16.0 && out[128+5*32+2] == 2.0
+    assert template_review(rect,p,obs,context,r,r,mut out) == -1
+    p[5] = 15.5
+    assert template_review(rect,p,obs,context,r,t,mut out) == -1
+    p[5] = 15.0
+    obs[0] = -1.0
+    assert template_review(rect,p,obs,context,r,t,mut out) == -1
+    obs[0] = 200.0
+    assert template_review(rect[..7],p,obs,context,r,t,mut out) == -1
+    assert template_review(rect,p,obs,context,r,t,mut out[..1279]) == -1
+}

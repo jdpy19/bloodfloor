@@ -1,0 +1,428 @@
+namespace fieldwork
+
+// BF-UI / BF-HISTORY. Dialogs contain only text and local action IDs.
+// The same view contract drives the offline review tests and the browser.
+priv fn dialog_choice(mut ui:Ui,icon:str,title:str,detail:str,action:str,index:u64) {
+    ui_button(mut ui,"option",action)
+    ui_number(mut ui,"arg",index)
+    ui_slot(mut ui,icon)
+    ui_open(mut ui,"span","")
+    ui_text(mut ui,title)
+    ui_label(mut ui,"small","",detail)
+    ui_end(mut ui)
+    ui_slot(mut ui,"chevron")
+    ui_end(mut ui)
+}
+
+priv fn dialog_actions(mut ui:Ui,root:std.json.DocNode,label:str,disabled:bool) {
+    let busy=nav_flag(root,"busy")
+    ui_open(mut ui,"div","actions")
+    ui_button(mut ui,"outline","close")
+    ui_flag(mut ui,"disabled",busy)
+    ui_text(mut ui,"Cancel")
+    ui_end(mut ui)
+    ui_button(mut ui,"primary","apply")
+    ui_flag(mut ui,"disabled",disabled || busy)
+    ui_text(mut ui,if busy {"Working…"} else {label})
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn dialog_option(mut ui:Ui,icon:str,title:str,detail:str,action:str) {
+    dialog_choice(mut ui,icon,title,detail,action,0)
+}
+
+// BF-DRAW. A detached building may only export its coordinated sheets and
+// viewer. A template drawing is never issued as the edited building.
+priv fn dialog_export(mut ui:Ui,root:std.json.DocNode) {
+    let custom=nav_flag(root,"custom")
+    let number=panel_int(root,"issued")
+    let status=if number==0 {"Working draft"} else {"Revision ${number}"}
+    let name=coord_string(root,"name")
+    let sheet=coord_string(root,"sheet")
+    ui_label(mut ui,"p","","${name} · ${status}")
+    dialog_option(mut ui,"house","Bloodfloor Studio gallery","Shareable web page · Building views with neutral labels · No site or private records","gallery")
+    dialog_option(mut ui,"layers","Building sheets and schedules","Coordinated model · Printable HTML · Preliminary","building")
+    if custom {
+        ui_label(mut ui,"p","","Template exports are disabled for edited buildings. Get individual vector sheets in Building.")
+    } else {
+        dialog_option(mut ui,"workspace","Offline drawing set","Interactive HTML · All six sheets · Print to PDF","drawings")
+        dialog_option(mut ui,"scan","Current sheet · ${sheet}","Scalable vector drawing · SVG","sheet")
+        dialog_option(mut ui,"cad","CAD floor plan","Ground floor · DXF R12 · Model units in inches","cad")
+        dialog_option(mut ui,"bim","BIM massing model","IFC4 · Exterior shell without openings or framing","bim")
+    }
+    dialog_option(mut ui,"checks","Verification report","Checks, sources and milestone status · JSON","review")
+    dialog_option(mut ui,"hardhat","Field register","Plan register, reviews and field history · Private HTML","field")
+    if !custom {
+        dialog_option(mut ui,"stage","Private milestone report","Evidence log, open issues and checks · Printable HTML","handover")
+    }
+    dialog_option(mut ui,"json","Private project backup","Model and evidence references · JSON","backup")
+    ui_label(mut ui,"p","","The Bloodfloor Studio gallery shows building geometry. The six-sheet concept export also shows the project name and lot sketch. Review specifications and locations before sharing. Keep the originals of all documents.")
+}
+
+priv fn dialog_projects(mut ui:Ui,rows:std.json.DocNode) {
+    dialog_option(mut ui,"plus","New project","Start from the editable farmhouse template","new")
+    dialog_option(mut ui,"house","Modern Farmhouse","Bloodfloor Studio · Sample concept","sample")
+    for i in 0..rows.len() {
+        let row=rows.at(i).unwrap_or(rows)
+        let rev=panel_int(row,"rev")
+        let stamp=coord_string(row,"stamp")
+        dialog_choice(mut ui,"folder",coord_string(row,"title"),"Rev. ${rev} · ${stamp}","load",i)
+    }
+    ui_label(mut ui,"h4","","Import a project backup")
+    ui_label(mut ui,"p","","Open a JSON backup as a new draft. Attachment links work only in this private account.")
+    ui_slot(mut ui,"picker")
+}
+
+priv fn dialog_history(mut ui:Ui,root:std.json.DocNode) {
+    let rows=root.get("rows").unwrap_or(root)
+    ui_open(mut ui,"div","row")
+    studio_slot_button(mut ui,"outline","undo","undo","Undo",!nav_flag(root,"undo"))
+    studio_slot_button(mut ui,"outline","redo","redo","Redo",!nav_flag(root,"redo"))
+    ui_end(mut ui)
+    if rows.len()==0 {
+        ui_label(mut ui,"p","","Save your first revision to start a history of decisions and drawings.")
+    }
+    for i in 0..rows.len() {
+        let row=rows.at(i).unwrap_or(rows)
+        let number=panel_int(row,"rev")
+        let reason=coord_string(row,"reason")
+        dialog_choice(mut ui,"clock","Rev. ${number} · ${reason}",coord_string(row,"stamp"),"compare",number)
+    }
+    panel_action(mut ui,"primary fill","dialog","save","","Save revision")
+}
+
+priv fn dialog_record(mut ui:Ui,log:std.json.DocNode) {
+    let rows=log.get("states").unwrap_or(log)
+    let (done,total)=studio_totals(rows)
+    let stale=log.get("stale").unwrap_or(log).len()
+    let issues=log.get("blocked").unwrap_or(log).len()
+    ui_label(mut ui,"p","","${done} of ${total} records are linked to this design. ${stale} need rechecking. Open issues · ${issues}. A record does not certify the work.")
+    let next=log.get("next").unwrap_or(log)
+    if next.is_object() && log.get("next").is_some() {
+        let blocked=coord_string(next,"state")=="blocked"
+        let index=panel_int(next,"stage")
+        let stage=coord_string(rows.at(index).unwrap_or(rows),"name")
+        let role=coord_string(next,"role")
+        ui_label(mut ui,"h4","",if blocked {"Resolve first"} else {"Next record"})
+        dialog_choice(mut ui,"stage",coord_string(next,"title"),"${stage} · ${role}","next",index)
+    }
+    ui_label(mut ui,"h4","","All stages")
+    for i in 0..rows.len() {
+        let row=rows.at(i).unwrap_or(rows)
+        let recorded=panel_int(row,"recorded")
+        let size=row.get("entries").unwrap_or(row).len()
+        dialog_choice(mut ui,"stage${i}",coord_string(row,"name"),"${recorded} of ${size} recorded","choose",i)
+    }
+}
+
+priv fn dialog_pair(mut ui:Ui,label:str,value:str) {
+    ui_open(mut ui,"span","")
+    ui_text(mut ui,label)
+    ui_label(mut ui,"b","",value)
+    ui_end(mut ui)
+}
+
+priv fn dialog_schedule(mut ui:Ui,report:std.json.DocNode) {
+    ui_label(mut ui,"p","","Open-plan zones are approximate. The upper floor includes low areas under the main roof. Select a room to inspect its dimensions.")
+    for level in 0..2 {
+        let upper=level==1
+        let rooms=report.get(if upper {"upper"} else {"rooms"}).unwrap_or(report)
+        ui_open(mut ui,"div","")
+        ui_label(mut ui,"h4","",if upper {"Upper floor · A102"} else {"Ground floor · A101"})
+        ui_open(mut ui,"div","diff")
+        for i in 0..rooms.len() {
+            let room=rooms.at(i).unwrap_or(rooms)
+            ui_button(mut ui,"roomRow",if upper {"upper"} else {"lower"})
+            ui_prop(mut ui,"arg",rev_id(room))
+            dialog_pair(mut ui,coord_string(room,"name"),panel_room(room,false))
+            ui_end(mut ui)
+        }
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+}
+
+priv fn dialog_ranges(mut ui:Ui,fields:std.json.DocNode) {
+    ui_label(mut ui,"p","","This parametric template supports the ranges below. Limits describe the template, not legal requirements. The 3D view is an illustrative cutaway.")
+    ui_open(mut ui,"div","diff")
+    for key in ["width","depth","split","hall","porch","pitch","rise","risers","tread"] {
+        let row=fields.get(key).unwrap_or(fields)
+        let unit=json_cell(row,1)
+        let range=measure_range(std.bytes.of_str(key).view_of())
+        let lo=code_number(range[0])
+        let hi=code_number(range[1])
+        dialog_pair(mut ui,json_cell(row,0),"${lo}–${hi} ${unit}")
+    }
+    ui_end(mut ui)
+}
+
+priv fn dialog_changed(a:std.json.DocNode,b:std.json.DocNode,key:str) -> bool {
+    if a.get(key) is .Some(left) {
+        if b.get(key) is .Some(right) {return !rev_same(left,right)}
+        return true
+    }
+    b.get(key).is_some()
+}
+
+priv fn dialog_scalar(row:std.json.DocNode,key:str) -> str {
+    let value=row.get(key).unwrap_or(row)
+    if value.as_f64() is .Some(n) {return code_number(n)}
+    if value.as_str() is .Some(label) {return label}
+    if std.bytes.eq(value.raw_bytes(),b"true") {return "true"}
+    if std.bytes.eq(value.raw_bytes(),b"false") {return "false"}
+    "—"
+}
+
+priv fn dialog_change(row:std.json.DocNode) -> str {
+    let before=dialog_scalar(row,"before")
+    let after=dialog_scalar(row,"after")
+    "${before} → ${after}"
+}
+
+priv fn dialog_status(changed:bool) -> str {
+    if changed {"Changed"} else {"Unchanged"}
+}
+
+// Compare validated snapshots encoded together so object order and text
+// escaping match the history wire. A missing record differs from any record.
+priv fn dialog_compare(mut ui:Ui,root:std.json.DocNode) {
+    let old=root.get("old").unwrap_or(root)
+    let draft=root.get("draft").unwrap_or(root)
+    let first=old.get("work").unwrap_or(old)
+    let second=draft.get("work").unwrap_or(draft)
+    let tasks=root.get("tasks").unwrap_or(root)
+    let earlier=old.get("records").unwrap_or(old)
+    let current=draft.get("records").unwrap_or(draft)
+    let rows=root.get("diffs").unwrap_or(root)
+    let fields=root.get("fields").unwrap_or(root)
+    let rev=panel_int(root,"rev")
+    let edits=0u64
+    for i in 0..tasks.len() {
+        if dialog_changed(earlier,current,json_cell(tasks,i)) {edits+=1}
+    }
+    let brief=false
+    for field in ["name","location","jurisdiction","notes"] {
+        if dialog_changed(old,draft,field) {brief=true}
+    }
+    let lot=dialog_changed(old.get("p").unwrap_or(old),draft.get("p").unwrap_or(draft),"points")
+    ui_label(mut ui,"p","","Revision ${rev} → current draft")
+    ui_open(mut ui,"div","diff")
+    for i in 0..rows.len() {
+        let row=rows.at(i).unwrap_or(rows)
+        let field=fields.get(coord_string(row,"key")).unwrap_or(fields)
+        dialog_pair(mut ui,json_cell(field,0),dialog_change(row))
+    }
+    dialog_pair(mut ui,"Brief or location",dialog_status(brief))
+    dialog_pair(mut ui,"Site polygon",dialog_status(lot))
+    for key in ["model","engineering","code","field"] {
+        dialog_pair(mut ui,key,dialog_status(dialog_changed(first,second,key)))
+    }
+    dialog_pair(mut ui,"Evidence edits","${edits}")
+    dialog_pair(mut ui,"Failed checks",dialog_change(root))
+    ui_end(mut ui)
+    ui_button(mut ui,"textlink","earlier")
+    ui_text(mut ui,"Download earlier sheets")
+    ui_slot(mut ui,"download")
+    ui_end(mut ui)
+    ui_label(mut ui,"p","","Restoring keeps the latest drawing register and field history. Recheck links and measurements.")
+    dialog_actions(mut ui,root,"Restore as draft",false)
+}
+
+priv fn dialog_failure(mut ui:Ui,checks:std.json.DocNode) {
+    for i in 0..checks.len() {
+        let row=checks.at(i).unwrap_or(checks)
+        if coord_string(row,"state")!="fail" {continue}
+        let name=coord_string(row,"title")
+        let detail=coord_string(row,"detail")
+        ui_label(mut ui,"p","warn","${name} · ${detail}")
+    }
+}
+
+// BF-AGENT. Preserve underlying IDs, affected properties and each changed
+// verdict. A proposed object is never applied by the preview itself.
+priv fn dialog_objects(mut ui:Ui,row:std.json.DocNode) {
+    let kind=coord_string(row,"kind")
+    let id=rev_id(row)
+    let fields=row.get("properties").unwrap_or(row)
+    let text=std.bytes.Bytes.new()
+    text.push_str(coord_string(row,"action"))
+    text.push_byte(32)
+    for j in 0..fields.len() {
+        let property=fields.at(j).unwrap_or(fields)
+        if j>0 {text.push_str(", ")}
+        text.push_str(coord_string(property,"key"))
+        text.push_byte(32)
+        text.push_str(dialog_change(property))
+    }
+    dialog_pair(mut ui,"${kind} / ${id}",text.to_str() ?? "")
+}
+
+priv fn dialog_proposal(mut ui:Ui,root:std.json.DocNode,replace:bool) {
+    let rows=root.get("changes").unwrap_or(root)
+    let effects=root.get("effects").unwrap_or(root)
+    if replace {
+        let failed=panel_int(root,"after")
+        ui_label(mut ui,"p","","Import replaces building geometry in this draft. The concept becomes a reference. Check room labels, assemblies, loads, placement and evidence against the new geometry.")
+        ui_label(mut ui,"h4","","${rows.len()} changed objects · ${failed} failures")
+    } else {
+        ui_label(mut ui,"p","","Compare this proposal with your working draft.")
+    }
+    ui_open(mut ui,"div","diff")
+    for i in 0..rows.len() {
+        let row=rows.at(i).unwrap_or(rows)
+        if replace {dialog_objects(mut ui,row)}
+        else {
+            let label=coord_string(row,"key")
+            let unit=coord_string(row,"unit")
+            let change=dialog_change(row)
+            dialog_pair(mut ui,"${label} ","${change} ${unit}")
+        }
+    }
+    if !replace {dialog_pair(mut ui,"Failed checks",dialog_change(root))}
+    ui_end(mut ui)
+    if !replace {
+        for i in 0..effects.len() {
+            let row=effects.at(i).unwrap_or(effects)
+            let id=rev_id(row)
+            let change=dialog_change(row)
+            ui_label(mut ui,"p","","${id} · ${change}")
+        }
+    }
+    dialog_failure(mut ui,root.get("checks").unwrap_or(root))
+    if !replace {
+        ui_label(mut ui,"p","","Unresolved checks remain open. Recheck all affected evidence before relying on it.")
+    }
+    dialog_actions(mut ui,root,if replace {"Replace in draft"} else {"Apply to draft"},false)
+}
+
+priv fn dialog_check(mut ui:Ui,root:std.json.DocNode) {
+    let finding=root.get("finding").unwrap_or(root)
+    let id=rev_id(finding)
+    let state=coord_string(finding,"state")
+    let basis=coord_string(finding,"evidenceDesign")
+    ui_label(mut ui,"span","state ${state}","${state} · ${id}")
+    ui_label(mut ui,"h2","",coord_string(finding,"title"))
+    ui_label(mut ui,"p","",coord_string(finding,"detail"))
+    if coord_string(finding,"url")!="" {ui_slot(mut ui,"source")}
+    else {ui_label(mut ui,"small","",coord_string(finding,"ref"))}
+    ui_open(mut ui,"p","")
+    panel_action(mut ui,"textlink","standards","","","Review standards & evidence")
+    ui_end(mut ui)
+    if basis!="" && basis!=coord_string(root,"hash") {
+        ui_label(mut ui,"p","notice","Earlier design record. Recheck all measurements before using them.")
+    }
+    let task=coord_string(finding,"task")
+    let patch=finding.get("patch").unwrap_or(finding)
+    if task!="" {
+        ui_open(mut ui,"div","actions")
+        panel_action(mut ui,"primary","task",task,"","Edit measurements")
+        ui_end(mut ui)
+    } else if !nav_flag(root,"custom") && patch.get("risers").is_some() {
+        let old=panel_int(root,"risers")
+        let count=panel_int(patch,"risers")
+        let rise=panel_num(root,"rise")
+        let tread=panel_num(root,"tread")
+        let height=panel_fixed(stair(rise,count.to_i32(),tread,0),4,true)
+        let before=panel_feet(panel_num(root,"run"))
+        let after=panel_feet(stair(rise,count.to_i32(),tread,1))
+        ui_open(mut ui,"div","diff")
+        dialog_pair(mut ui,"Risers ","${old} → ${count}")
+        dialog_pair(mut ui,"New rise per step ","${height}″")
+        dialog_pair(mut ui,"Stair run ","${before} → ${after}")
+        ui_end(mut ui)
+        ui_label(mut ui,"p","","Adjusts the drawings and reruns all checks. Existing evidence will require review.")
+        dialog_actions(mut ui,root,"Apply to draft",false)
+    } else {
+        ui_open(mut ui,"div","actions")
+        panel_action(mut ui,"primary","inspect","","","Inspect drawing")
+        ui_end(mut ui)
+    }
+}
+
+priv fn dialog_link(mut ui:Ui,url:str,label:str) {
+    ui_open(mut ui,"p","")
+    ui_open(mut ui,"a","textlink")
+    ui_prop(mut ui,"target","_blank")
+    ui_prop(mut ui,"rel","noopener")
+    ui_prop(mut ui,"href",url)
+    ui_text(mut ui,label)
+    ui_slot(mut ui,"arrow")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn dialog_kit(mut ui:Ui,agent:bool) {
+    ui_open(mut ui,"a",if agent {"outline"} else {"textlink"})
+    ui_prop(mut ui,"href","/fieldwork-kit.zip")
+    ui_flag(mut ui,"download",true)
+    if agent {ui_slot(mut ui,"code")}
+    ui_text(mut ui,if agent {"CLI & source"} else {"Get the verification source"})
+    if !agent {ui_slot(mut ui,"download")}
+    ui_end(mut ui)
+}
+
+priv fn dialog_help(mut ui:Ui,policy:str) {
+    ui_label(mut ui,"p","","Start with the farmhouse concept or edit individual objects in Building. Open Project tools for drawings, engineering studies, plan review and the field log. Use it to study dimensions, compare revisions and collect project evidence. The sample is inspired by the Bloodfloor Studio elevation study.")
+    ui_label(mut ui,"p","","The program screens selected Indiana rules for a new, straight residential stair and flat-ceiling rooms, simple lot containment, user-supplied setbacks, and selected reported survey, grade and upper escape-window measurements. They do not cover every exception or certify a survey, engineering design, permit or occupancy.")
+    ui_label(mut ui,"p","","Manual and missing items stay visible. Consult the relevant authority and qualified professionals. The drawing set must remain preliminary.")
+    ui_slot(mut ui,"register")
+    dialog_link(mut ui,"/modern-farmhouse-study.pdf","20-sheet study · PDF")
+    dialog_link(mut ui,"/modern-farmhouse-gallery.html","Bloodfloor Studio gallery sample")
+    ui_label(mut ui,"p","","Blood 0.0.27 · ${policy}")
+    dialog_kit(mut ui,false)
+}
+
+priv fn dialog_inspiration(mut ui:Ui) {
+    studio_image(mut ui,"/house.svg","Farmhouse elevation study","reference")
+    ui_label(mut ui,"p","","Bloodfloor Studio · Modern Farmhouse. This elevation study guides exterior style. All modeled dimensions are design assumptions.")
+    ui_button(mut ui,"primary","select")
+    ui_number(mut ui,"arg",2)
+    ui_text(mut ui,"View front elevation")
+    ui_end(mut ui)
+    dialog_link(mut ui,"/modern-farmhouse.html","Open sample concept set")
+}
+
+priv fn dialog_blank(value:str) -> bool {
+    let (_,trimmed)=coord_length(value)
+    trimmed==0
+}
+
+priv fn dialog_input(mut ui:Ui,root:std.json.DocNode,mode:str) {
+    let text=coord_string(root,"text")
+    let agent=mode=="agent"
+    let parcel=mode=="parcel"
+    if agent {
+        ui_label(mut ui,"p","","Give an agent the model and review JSON. Paste its parameter changes here to preview the effects. Use changes for template dimensions or placement. Use objects for edits to building components. Object edits detach the building from the template. The input includes parcel geometry, building specs and check results. Proposals cannot change parcel boundaries, setbacks, evidence or rules.")
+        ui_open(mut ui,"div","row")
+        studio_slot_button(mut ui,"outline","input","download","Agent input",false)
+        dialog_kit(mut ui,true)
+        ui_end(mut ui)
+        ui_label(mut ui,"h4","","Proposed changes")
+    } else if parcel {
+        ui_label(mut ui,"p","","Paste a single GeoJSON polygon in longitude and latitude, or local [x,y] points in feet. Local X runs east and Y south. Use a simple boundary with up to 500 vertices and no holes.")
+        ui_slot(mut ui,"picker")
+    } else {
+        ui_label(mut ui,"p","","Load a building/1 model from another design or an AI draft. The lot, project brief, engineering cases and register stay in place. Use local inches, east-positive X, south-positive Y and elevations above your floor datum.")
+        ui_open(mut ui,"div","row")
+        ui_slot(mut ui,"picker")
+        ui_button(mut ui,"textlink","definitions")
+        ui_text(mut ui,"Field definitions")
+        ui_slot(mut ui,"download")
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+    ui_open(mut ui,"textarea","control code")
+    ui_flag(mut ui,"spellCheck",false)
+    ui_prop(mut ui,"aria-label","JSON input")
+    ui_prop(mut ui,"value",text)
+    ui_prop(mut ui,"change","text")
+    ui_end(mut ui)
+    if agent {
+        ui_label(mut ui,"p","","Lengths in inches. Lot dimensions, offsets, elevations and setbacks in feet. Pitch is rise per 12. Use the same project and revision.")
+    } else if parcel {
+        ui_label(mut ui,"p","","The import uses a local bounding origin. Geographic conversion is approximate. Existing setbacks and placement will reset. Retain the original survey separately.")
+    }
+    let button=if agent {"Check proposal"} else if parcel {"Import boundary"} else {"Validate and compare"}
+    dialog_actions(mut ui,root,button,!agent && dialog_blank(text))
+}

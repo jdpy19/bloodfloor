@@ -1,0 +1,221 @@
+namespace fieldwork
+
+// BF-DRAW / ISO 129-1 / ISO 19650-4. All six views, their standalone
+// SVG sheets and the portable viewer use the same calibrated view boxes.
+// The public interchange has no fields for private records or attachments.
+priv const PAPER_WARNING:str="CONCEPT · NOT FOR CONSTRUCTION"
+priv const PAPER_NS:str="http://www.w3.org/2000/svg"
+
+priv struct PaperTitle {name:str,revision:str,date:str,condensed:bool}
+priv struct PaperSheet {id:str,name:str,subject:str}
+
+priv fn paper_sheet(i:u64) -> PaperSheet {
+    let codes=["A101","C101","A201","A301","A901","A102"]
+    let names=["Floor plan","Site plan","Front elevation","Stair section","Cutaway","Upper floor"]
+    let subjects=[
+        "Ground floor · Exterior dimensions include wall thickness",
+        "Local feet · Concept boundary only · Not a survey",
+        "South face · Illustrative materials and openings",
+        "Unfolded stair profile · Verify clearances and structure",
+        "Axonometric view · Roof and upper floor omitted",
+        "Upper floor · Nominal height guides exclude finishes and dormers"
+    ]
+    PaperSheet{id:codes[i].clone(),name:names[i].clone(),subject:subjects[i].clone()}
+}
+
+priv fn paper_text(items:std.json.DocNode,n:u64) -> str {
+    items.at(n).unwrap_or(items).as_str().unwrap_or("")
+}
+
+priv fn paper_escape(s:str) -> str {
+    let out=std.bytes.Bytes.new()
+    fmt_escape(mut out,s)
+    out.into_str_lossy()
+}
+
+priv fn paper_revision(s:str) -> str {
+    if s.len()==0 || s.len()>16 {return "Draft"}
+    let bytes:[u8]=s
+    for c in bytes {if !cp_digit(c) {return "Draft"}}
+    "Rev. $s"
+}
+
+priv fn paper_title(meta:std.json.DocNode) -> PaperTitle {
+    let name=paper_text(meta,0)
+    let n:u64=0
+    let bytes:[u8]=name
+    for c in bytes {if c<128 || c>=192 {n+=1}}
+    let title=if n==0 {"Untitled"} else {paper_escape(name)}
+    PaperTitle{name:title,revision:paper_revision(paper_text(meta,1)),date:paper_escape(paper_text(meta,2)),condensed:n>58}
+}
+
+priv fn paper_line(mut out:std.bytes.Bytes,x:u64,y:u64,end_x:u64,end_y:u64) {
+    out.push_str("<line x1=\"$x\" y1=\"$y\" x2=\"$end_x\" y2=\"$end_y\" stroke=\"#172b42\" stroke-width=\"1\"/>")
+}
+
+priv fn paper_label(mut out:std.bytes.Bytes,x:u64,y:u64,body:str,size:u64,weight:u64,extra:str) {
+    out.push_str("<text x=\"$x\" y=\"$y\" font-size=\"$size\" font-weight=\"$weight\" $extra>$body</text>")
+}
+
+priv fn paper_frame(mut out:std.bytes.Bytes,t:PaperTitle,s:PaperSheet,scaled:bool) {
+    let scale=if scaled {"¼″ = 1′ 0″   /   1:48"} else {"FIT TO SHEET   /   NOT TO SCALE"}
+    let fit=if t.condensed {"textLength=\"950\" lengthAdjust=\"spacingAndGlyphs\""} else {""}
+    let indent="\n    "
+    out.push_str("<g fill=\"#172b42\" font-family=\"Arial,sans-serif\">")
+    out.push_str(indent)
+    out.push_str("<rect x=\"24\" y=\"24\" width=\"1680\" height=\"1104\" fill=\"none\" stroke=\"#172b42\" stroke-width=\"1.6\"/>")
+    out.push_str(indent)
+    paper_line(mut out,24,89,1704,89)
+    paper_line(mut out,24,1035,1704,1035)
+    out.push_str(indent)
+    paper_label(mut out,50,64,t.name,24,600,fit)
+    out.push_str(indent)
+    paper_label(mut out,1680,64,PAPER_WARNING,21,700,"text-anchor=\"end\" fill=\"#9d4029\"")
+    out.push_str(indent)
+    paper_line(mut out,193,1035,193,1128)
+    paper_label(mut out,49,1095,s.id,36,700,"")
+    out.push_str(indent)
+    paper_label(mut out,220,1075,s.name,24,700,"")
+    paper_label(mut out,220,1103,s.subject,14,400,"")
+    out.push_str(indent)
+    paper_line(mut out,730,1035,730,1128)
+    paper_label(mut out,754,1074,t.revision,17,600,"")
+    paper_label(mut out,754,1102,"Exported ${t.date}",14,400,"")
+    out.push_str(indent)
+    paper_line(mut out,970,1035,970,1128)
+    paper_label(mut out,994,1074,scale,17,600,"")
+    out.push_str(indent)
+    paper_label(mut out,994,1102,"Print at 100% on 36 × 24 in paper. Check the bar.",14,400,"")
+    out.push_str(indent)
+    paper_line(mut out,1400,1035,1400,1128)
+    paper_label(mut out,1456,1059,"PRINT CHECK",12,600,"")
+    out.push_str(indent)
+    for i in 0..4u64 {
+        let fill=if i%2==1 {"white"} else {"#172b42"}
+        out.push_str("<rect x=\"${1456+i*48}\" y=\"1070\" width=\"48\" height=\"10\" stroke=\"#172b42\" fill=\"$fill\"/>")
+    }
+    paper_line(mut out,1456,1065,1456,1086)
+    paper_line(mut out,1648,1065,1648,1086)
+    out.push_str(indent)
+    paper_label(mut out,1456,1104,"0",14,400,"")
+    paper_label(mut out,1648,1104,"4 in",14,500,"text-anchor=\"end\"")
+    out.push_str("\n  </g>")
+}
+
+priv fn paper_json(mut out:std.bytes.Bytes,s:PaperSheet,view:[f64],svg:str) {
+    out.push_str("{\"id\":\"${s.id}\",\"name\":\"${s.name}\",\"svg\":")
+    out.push_str(std.json.encode(svg))
+    svg_slots(mut out,b",\"view\":[@,@,@,@]}",view)
+}
+
+priv fn paper_svg(mut out:std.bytes.Bytes,t:PaperTitle,s:PaperSheet,view:[f64],layout:[f64],svg:[u8]) {
+    out.push_str("<svg xmlns=\"$PAPER_NS\" width=\"36in\" height=\"24in\" viewBox=\"0 0 1728 1152\" role=\"img\">\n")
+    out.push_str("    <title>${t.name} · ${s.id} · ${s.name} · ${t.revision} · $PAPER_WARNING</title>\n")
+    out.push_str("    <rect width=\"1728\" height=\"1152\" fill=\"white\"/>\n")
+    svg_slots(mut out,b"    <svg x=\"@\" y=\"@\" width=\"@\" height=\"@\" viewBox=\"",layout)
+    svg_slots(mut out,b"@ @ @ @\">",view)
+    out.push_bytes(svg)
+    out.push_str("</svg>\n    ")
+    paper_frame(mut out,t,s,layout[4]!=0.0)
+    out.push_str("\n  </svg>")
+}
+
+priv fn paper_article(mut out:std.bytes.Bytes,t:PaperTitle,s:PaperSheet,view:[f64],layout:[f64],svg:[u8]) {
+    out.push_str("<article aria-label=\"${s.id} · ${s.name}\" tabindex=\"0\" style=\"")
+    svg_slots(mut out,b"--x:@in;--y:@in;--w:@in;--h:@in\">\n",layout[5..])
+    out.push_str("      <svg class=\"figure\" xmlns=\"$PAPER_NS\" role=\"img\" viewBox=\"")
+    svg_slots(mut out,b"@ @ @ @\">",view)
+    out.push_str("<title>${s.name}</title>")
+    out.push_bytes(svg)
+    out.push_str("</svg>\n      <svg class=\"paper\" xmlns=\"$PAPER_NS\" viewBox=\"0 0 1728 1152\">")
+    paper_frame(mut out,t,s,layout[4]!=0.0)
+    out.push_str("</svg>\n    </article>")
+}
+
+priv fn paper_header(mut out:std.bytes.Bytes,t:PaperTitle,css:[u8],order:[u64]) {
+    out.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\n")
+    out.push_str("    <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
+    out.push_str("    <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n")
+    out.push_str("    <title>${t.name} · ${t.revision} · Concept drawings</title>\n    <style>")
+    out.push_bytes(css)
+    out.push_str("</style></head><body>\n")
+    out.push_str("    <header><div><h1>${t.name}</h1><small>${t.revision} · ${t.date}</small><div class=\"warning\">$PAPER_WARNING</div></div>\n")
+    out.push_str("    <button id=\"print\" title=\"Print all six sheets on 36 × 24 inch paper at 100%\">Print set</button></header>\n")
+    out.push_str("    <nav aria-label=\"Drawing controls\">\n")
+    out.push_str("      <div class=\"actions\"><button id=\"prev\" aria-label=\"Previous sheet\">Prev</button>\n")
+    out.push_str("        <select id=\"view\" aria-label=\"Drawing\">")
+    for i in order {
+        let s=paper_sheet(i)
+        out.push_str("<option>${s.id} · ${s.name}</option>")
+    }
+    out.push_str("</select>\n        <button id=\"next\" aria-label=\"Next sheet\">Next</button></div>\n")
+    out.push_str("      <div class=\"tools\"><button id=\"out\" aria-label=\"Zoom out\">−</button><output id=\"amount\">100%</output>\n")
+    out.push_str("        <button id=\"in\" aria-label=\"Zoom in\">+</button><button id=\"fit\">Fit</button></div>\n")
+    out.push_str("    </nav>\n    <noscript>Enable JavaScript for zoom and navigation. All six sheets are shown below.</noscript>\n    <main>")
+}
+
+priv fn paper_footer(mut out:std.bytes.Bytes,controls:[u8]) {
+    out.push_str("</main><footer><span id=\"count\" aria-live=\"polite\"></span><span>Pinch or scroll to zoom. Drag to pan.</span>\n")
+    out.push_str("      <span>Print 36 × 24 in at 100%. Check the 4 in bar.</span></footer>\n    <script>")
+    out.push_bytes(controls)
+    out.push_str("</script></body></html>")
+}
+
+// Modes -2 and -1 return JSON views and a portable HTML set respectively.
+// Nonnegative modes export just one SVG. Browser code and styles are trusted
+// immutable host assets on separate channels, never project metadata.
+@export("paper_set")
+pub fn paper_set(p:[f64],raw:[u8],css:[u8],controls:[u8],mode:i32,mut dst:[u8]) -> i32 {
+    if p.len()<19 || p.len()>1019 || p.len()%2==0 || mode< -2 || mode>5 {return -1}
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..}=>return -1}
+    let title=paper_title(doc.root())
+    let views:[f64;13]=[0.0;13]
+    paper_views(p[0],p[1],p[9],p[18],mut views)
+    let site=[p[11],p[12],p[13],p[14],p[0],p[1],p[9],p[15],p[16],p[17]]
+    let plan=[p[0],p[1],p[2],p[3],p[4],p[5],p[6],1.0,1.0,p[9],p[10]]
+    let order:[u64;6]=[0,5,1,2,3,4]
+    let out=std.bytes.Bytes.with_capacity(131072)
+    if mode== -2 {out.push_byte(91)}
+    if mode== -1 {paper_header(mut out,title,css,order)}
+    for i in 0..6u64 {
+        let kind=if mode== -1 {order[i]} else {i}
+        if mode>=0 && kind.to_i32()!=mode {continue}
+        let s=paper_sheet(kind)
+        let at=match kind {0=>4u64,5=>8u64,_=>0u64}
+        let view=[views[at],views[at+1],views[at+2],views[at+3]]
+        let xml=std.bytes.Bytes.new()
+        let capacity:u64=65536
+        loop {
+            xml.resize(capacity,0)
+            let size=match kind {
+                0|5=>svg_plan(plan,kind==5,mut xml.slice_mut(0,capacity)),
+                1=>svg_plot(site,p[19..],mut view,mut xml.slice_mut(0,capacity)),
+                2|3=>svg_profile(p[..11],kind==3,mut xml.slice_mut(0,capacity)),
+                _=>svg_axon(p[..10],views[12].to_i32(),mut xml.slice_mut(0,capacity))
+            }
+            if size<1 || size>1048576 {return -1}
+            if size.to_u64()<=capacity {xml.truncate(size.to_u64()-1);break}
+            if capacity!=65536 {return -1}
+            capacity=size.to_u64()
+        }
+        if mode== -2 {
+            if i>0 {out.push_byte(44)}
+            paper_json(mut out,s,view,xml.into_str_lossy())
+        } else {
+            let layout:[f64;9]=[0.0;9]
+            paper_layout(kind.to_i32(),view[2],view[3],p[0],p[1],p[9],mut layout)
+            if mode== -1 {paper_article(mut out,title,s,view,layout,xml)}
+            else {paper_svg(mut out,title,s,view,layout,xml)}
+        }
+    }
+    if mode== -2 {out.push_byte(93)}
+    if mode== -1 {paper_footer(mut out,controls)}
+    fmt_finish(out,mut dst)
+}
+
+test "BF-DRAW revision values are digit-only and trusted labels escape markup" {
+    assert paper_revision("017")=="Rev. 017"
+    assert paper_revision("4<")=="Draft"
+    assert paper_revision("12345678901234567")=="Draft"
+    assert paper_escape("A&B <C>")=="A&amp;B &lt;C&gt;"
+}

@@ -2,8 +2,7 @@ namespace fieldwork
 
 // BF-TRACE, BF-FIELD. ISO 19650-4 exchange context. The first missing or
 // superseded reference excludes a drawing from the current packet.
-@export("record_plan")
-pub fn record_plan(has_ref: i32, has_page: i32, superseded: i32, current: i32) -> i32 {
+priv fn record_plan(has_ref: i32, has_page: i32, superseded: i32, current: i32) -> i32 {
     if has_ref == 0 { return 0 }
     if has_page == 0 { return 1 }
     if superseded != 0 { return 2 }
@@ -15,6 +14,10 @@ pub fn record_plan(has_ref: i32, has_page: i32, superseded: i32, current: i32) -
 // Each PDF may supersede only a current, distinct predecessor.
 @export("record_replacement")
 pub fn record_replacement(known: bool, superseded: bool, previous: i32, issued: i32, identical: bool) -> i32 {
+    checked_record_replacement(known, superseded, previous, issued, identical)
+}
+
+priv fn checked_record_replacement(known: bool, superseded: bool, previous: i32, issued: i32, identical: bool) -> i32 {
     if !known || superseded || previous > issued { return 1 }
     if identical { return 2 }
     0
@@ -25,6 +28,12 @@ pub fn record_replacement(known: bool, superseded: bool, previous: i32, issued: 
 // A negative category denotes a ticket that needs no attached document.
 @export("record_closure")
 pub fn record_closure(closed: bool, category: i32, reference_chars: i32, attached: bool,
+                      linked: bool, indexed: bool, current: bool, issued: i32, logged: i32,
+                      superseded: bool, appending: bool) -> i32 {
+    checked_record_closure(closed, category, reference_chars, attached, linked, indexed, current, issued, logged, superseded, appending)
+}
+
+priv fn checked_record_closure(closed: bool, category: i32, reference_chars: i32, attached: bool,
                       linked: bool, indexed: bool, current: bool, issued: i32, logged: i32,
                       superseded: bool, appending: bool) -> i32 {
     if linked {
@@ -47,14 +56,16 @@ pub fn record_document(closures: i32) -> i32 {
 // BF-HISTORY and BF-FIELD. Evidence and review results remain independent.
 @export("record_milestone")
 pub fn record_milestone(present: i32, hold: i32, current: i32) -> i32 {
+    record_state(present,hold,current)
+}
+priv fn record_state(present:i32,hold:i32,current:i32) -> i32 {
     if present == 0 { return 0 }
     if hold != 0 { return 1 }
     if current == 0 { return 2 }
     3
 }
 
-@export("record_next")
-pub fn record_next(states: [f64]) -> i32 {
+priv fn record_next(states: [f64]) -> i32 {
     let todo: i32 = -1
     let stale: i32 = -1
     for i in 0..states.len() {

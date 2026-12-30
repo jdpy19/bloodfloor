@@ -1,0 +1,148 @@
+namespace fieldwork
+
+// BF-DRAW / BF-CAD / BF-ENGINE. Text exchange reports the full UTF-8
+// capacity including its terminator. On a short buffer no prefix escapes.
+priv fn fmt_finish(out:std.bytes.Bytes,mut dst:[u8]) -> i32 {
+    let n=out.len()
+    if n>=2147483647 {return -1}
+    if dst.len()>n {
+        if std.slice.copy_bytes(mut dst[..n],out.view_of())!=n {return -1}
+        dst[n]=0
+    }
+    (n+1).to_i32()
+}
+
+priv fn fmt_digits(mut out:std.bytes.Bytes,x:u64,width:u64) {
+    let n=x
+    let digits:[u8;20]=[48;20]
+    let i:u64=20
+    while n>0 {
+        i-=1
+        digits[i]=(48+n%10).to_u8()
+        n/=10
+    }
+    out.push_bytes(digits[std.num.min(i,20-width)..])
+}
+
+priv fn fmt_uint(mut out:std.bytes.Bytes,x:u64) {fmt_digits(mut out,x,1)}
+
+// Blood supplies the shortest round-trip decimal. Apply ECMAScript's
+// plain/scientific boundaries, including loss of the sign of zero.
+priv fn fmt_number(mut out:std.bytes.Bytes,x:f64) {
+    if x==0.0 {out.push_byte(48);return}
+    if x.is_nan() {out.push_str("NaN");return}
+    if x<0.0 {out.push_byte(45)}
+    let a=std.f64.abs(x)
+    if !a.is_finite() {out.push_str("Infinity");return}
+    if a<9007199254740992.0 && std.f64.floor(a)==a {fmt_uint(mut out,a.to_u64());return}
+    let raw=std.bytes.Bytes.new()
+    raw.push_str(std.json.encode(a))
+    let s=raw.view_of()
+    let e=std.bytes.find_byte(s,0,s.len(),101)
+    if e==s.len() {
+        let end=if e>1 && s[e-2]==46 && s[e-1]==48 {e-2} else {e}
+        out.push_bytes(s[..end])
+        return
+    }
+    if a<0.000001 || a>=1e21 {out.push_bytes(s);return}
+    let exponent:u64=0
+    let start=if s[e+1]==45 || s[e+1]==43 {e+2} else {e+1}
+    for i in start..s.len() {exponent=exponent*10+s[i].to_u64()-48}
+    if s[e+1]==45 {
+        out.push_str("0.")
+        for i in 1..exponent {out.push_byte(48)}
+        for i in 0..e {if s[i]!=46 {out.push_byte(s[i])}}
+    } else {
+        let count:u64=0
+        for i in 0..e {
+            if s[i]==46 {continue}
+            if count==exponent+1 {out.push_byte(46)}
+            out.push_byte(s[i])
+            count+=1
+        }
+        while count<=exponent {out.push_byte(48);count+=1}
+    }
+}
+
+// ECMA-262 Number.prototype.toFixed for the 0..10 places used by
+// drawings, worksheets and IFC. Round the exact binary64 fraction to
+// the nearest decimal integer, ties away from zero. Multiplying the
+// original number by 10^places would instead round twice.
+priv fn fmt_fixed(mut out:std.bytes.Bytes,x:f64,places:u64,trim:bool) {
+    let a=std.f64.abs(x)
+    if !a.is_finite() || a>=1e21 {fmt_number(mut out,x);return}
+    let integer=std.f64.floor(a)
+    let scale:u64=1
+    let fives:u64=1
+    for i in 0..places {scale*=10;fives*=5}
+    let bits=(a-integer).to_bits()
+    let exp=bits>>52u64
+    let mantissa=(bits & 0xfffffffffffffu64) | 0x10000000000000u64
+    // For a fraction below one, at least 43 bits are discarded.
+    // Keep the high limbs of the 53-bit significand times 5^places.
+    let high=(mantissa>>32u64)*fives+(((mantissa & 0xffffffffu64)*fives)>>32u64)
+    let shift=1043u64-exp-places
+    let fraction=if shift>64 {0u64} else {((high>>(shift-1))+1)/2}
+    if fraction==scale {integer+=1.0;fraction=0}
+    if x<0.0 && (!trim || integer!=0.0 || fraction!=0) {out.push_byte(45)}
+    if integer<9007199254740992.0 {fmt_uint(mut out,integer.to_u64())}
+    else {
+        let low=integer%1000000000.0
+        fmt_uint(mut out,geom_round((integer-low)/1000000000.0).to_u64())
+        fmt_digits(mut out,low.to_u64(),9)
+    }
+    let width=places
+    if trim {
+        while width>0 && fraction%10==0 {fraction/=10;width-=1}
+    }
+    if width>0 {out.push_byte(46);fmt_digits(mut out,fraction,width)}
+}
+
+// XML and HTML quoted-attribute and text escaping. Input is valid UTF-8
+// from TextEncoder or a parsed JSON string. Replace illegal controls,
+// direction overrides and noncharacters without removing legal astral text.
+priv fn fmt_escape(mut out:std.bytes.Bytes,raw:[u8]) {
+    let i:u64=0
+    while i<raw.len() {
+        let c=raw[i]
+        if c==38 {out.push_str("&amp;")}
+        else if c==60 {out.push_str("&lt;")}
+        else if c==62 {out.push_str("&gt;")}
+        else if c==34 {out.push_str("&quot;")}
+        else if c==39 {out.push_str("&#39;")}
+        else if c==127 || (c<32 && c!=9 && c!=10 && c!=13) {out.push_byte(32)}
+        else if c==194 && i+1<raw.len() && raw[i+1]<=159 {out.push_byte(32);i+=1}
+        else if i+2<raw.len() && (
+            (c==226 && raw[i+1]==128 && raw[i+2]>=170 && raw[i+2]<=174) ||
+            (c==226 && raw[i+1]==129 && raw[i+2]>=166 && raw[i+2]<=169) ||
+            (c==239 && raw[i+1]==191 && raw[i+2]>=190)) {out.push_byte(32);i+=2}
+        else {out.push_byte(c)}
+        i+=1
+    }
+}
+
+@export("fmt_markup")
+pub fn fmt_markup(raw:[u8],mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.with_capacity(raw.len())
+    fmt_escape(mut out,raw)
+    fmt_finish(out,mut dst)
+}
+
+test "BF-DRAW exact fixed and shortest decimals, signs and exponent thresholds" {
+    let out=std.bytes.Bytes.new()
+    fmt_number(mut out,0.000001)
+    fmt_number(mut out,1e-7)
+    fmt_number(mut out,1e21)
+    assert std.bytes.eq(out.view_of(),b"0.0000011e-71e+21")
+    out.clear()
+    fmt_fixed(mut out,1.005,2,false)
+    fmt_fixed(mut out,-0.0001,3,false)
+    fmt_fixed(mut out,-0.0001,3,true)
+    fmt_fixed(mut out,0.125,2,false)
+    assert std.bytes.eq(out.view_of(),b"1.00-0.00000.13")
+    out.clear()
+    fmt_fixed(mut out,9223372036854775808.0,0,true)
+    assert std.bytes.eq(out.view_of(),b"9223372036854775808")
+    let dst:[u8;4]=[0;4]
+    assert fmt_finish(out,mut dst)==20 && dst[0]==0
+}

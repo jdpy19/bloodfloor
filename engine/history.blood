@@ -5,6 +5,11 @@ namespace fieldwork
 @export("history_sequence")
 pub fn history_sequence(seq: i32, id: f64, ticket: f64, known: bool, same_kind: bool,
                         same_title: bool, chronological: bool) -> i32 {
+    checked_history_sequence(seq, id, ticket, known, same_kind, same_title, chronological)
+}
+
+priv fn checked_history_sequence(seq: i32, id: f64, ticket: f64, known: bool, same_kind: bool,
+                        same_title: bool, chronological: bool) -> i32 {
     if id != seq.to_f64() || !(ticket >= 1.0 && ticket <= id) || ticket.to_i32().to_f64() != ticket { return 1 }
     if ticket == id { return 0 }
     if !known || !same_kind || !same_title || !chronological { return 2 }
@@ -69,8 +74,7 @@ pub fn history_rows(rows: [f64], today: i32, mut out: [f64]) -> i32 {
 // Emit positions into the original display lists, preserving their order.
 // Header: next, outstanding, blocked, stale, failed, pending.
 // Ranges: stage counts, blocked/stale positions, failed/pending positions.
-@export("history_progress")
-pub fn history_progress(states: [f64], counts: [f64], checks: [f64], mut out: [f64]) -> i32 {
+priv fn history_progress(states: [f64], counts: [f64], checks: [f64], mut out: [f64]) -> i32 {
     let blocked = 6 + counts.len()
     let stale = blocked + states.len()
     let failed = stale + states.len()

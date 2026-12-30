@@ -1,0 +1,563 @@
+namespace fieldwork
+
+// BF-TRACE / BF-UI. Only runtime controls determine the destination,
+// ranking and disclosure. Checked project text never names a tag or action.
+priv fn ws_action(mut ui:Ui,classes:str,click:str,arg:str,text:str,icon:str) {
+    ui_button(mut ui,classes,click)
+    if arg!="" {ui_prop(mut ui,"arg",arg)}
+    if icon!="" {ui_slot(mut ui,icon)}
+    ui_text(mut ui,text)
+    ui_end(mut ui)
+}
+
+priv fn ws_link(mut ui:Ui,url:str,text:str) {
+    if !std.bytes.starts_with(std.bytes.of_str(url).view_of(),b"https://") {
+        ui_label(mut ui,"small","",text)
+        return
+    }
+    ui_open(mut ui,"a","textlink")
+    ui_prop(mut ui,"target","_blank")
+    ui_prop(mut ui,"rel","noopener noreferrer")
+    ui_prop(mut ui,"href",url)
+    ui_text(mut ui,text)
+    ui_slot(mut ui,"external")
+    ui_end(mut ui)
+}
+
+priv fn ws_status(state:str) -> str {
+    match state {
+        "pass" => "Passed",
+        "fail" => "Failed",
+        "unknown" => "Missing data",
+        "review" => "Manual review",
+        "unimplemented" => "Outside scope",
+        _ => state.clone()
+    }
+}
+
+priv fn ws_rank(state:str) -> u64 {
+    match state {
+        "fail" => 1, "unknown" => 2, "review" => 3, "unimplemented" => 4, "pass" => 5, _ => 0
+    }
+}
+
+priv fn ws_item(mut ui:Ui,row:std.json.DocNode,destinations:std.json.DocNode,go:bool) {
+    let state=eng_text(row,"state")
+    ui_open(mut ui,"div","wsItem")
+    ui_open(mut ui,"div","")
+    ui_label(mut ui,"span","wsStatus $state",ws_status(state))
+    ui_text(mut ui," ")
+    ui_label(mut ui,"small","",rev_id(row))
+    ui_end(mut ui)
+    ui_open(mut ui,"div","")
+    ui_label(mut ui,"b","",eng_text(row,"title"))
+    ui_label(mut ui,"p","",eng_text(row,"detail"))
+    let url=eng_text(row,"url")
+    let reference=eng_text(row,"ref")
+    ws_link(mut ui,url,if url!="" && reference=="" {"Source"} else {reference.clone()})
+    ui_end(mut ui)
+    if go {
+        let doc=eng_text(row,"category")!=""
+        let area=if doc {"code"} else {eng_text(row,"area")}
+        ui_button(mut ui,"textlink","go")
+        ui_prop(mut ui,"arg",area)
+        ui_text(mut ui,if doc {"Document links"} else {eng_text(destinations,area)})
+        ui_slot(mut ui,"next")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn ws_header(mut ui:Ui) {
+    ui_open(mut ui,"div","wsHead")
+    ui_open(mut ui,"div","")
+    ui_label(mut ui,"h2","","Project review")
+    ui_label(mut ui,"p","","Check design assumptions, coordinate drawings and track evidence as work advances.")
+    ui_end(mut ui)
+    ui_open(mut ui,"div","wsRow")
+    ws_action(mut ui,"outline","open","standards","Standards","book")
+    ws_action(mut ui,"outline","open","overview","Stage records","book")
+    ws_action(mut ui,"outline","report","","Report","download")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn ws_gates(mut ui:Ui,gates:std.json.DocNode,labels:std.json.DocNode,selected:i64,mut blockers:Map<str,bool>) {
+    ui_open(mut ui,"div","wsGates")
+    for i in 0..gates.len() {
+        let row=gates.at(i).unwrap_or(gates)
+        let active=selected==i.to_i64()
+        let checks=row.get("blockers").unwrap_or(row)
+        let missing=row.get("missing").unwrap_or(row)
+        ui_button(mut ui,if active {"active"} else {""},"gate")
+        ui_flag(mut ui,"aria-pressed",active)
+        ui_prop(mut ui,"arg",if active {""} else {"$i"})
+        ui_open(mut ui,"span","")
+        ui_text(mut ui,"0${i+1} ")
+        ui_slot(mut ui,"right")
+        ui_end(mut ui)
+        ui_label(mut ui,"strong","",eng_text(row,"name"))
+        ui_label(mut ui,"span","","${checks.len()} open checks")
+        ui_label(mut ui,"span","","${missing.len()} records needed")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    if selected<0 {return}
+    let row=gates.at(selected.to_u64()).unwrap_or(gates)
+    let checks=row.get("blockers").unwrap_or(row)
+    let it=checks.elems()
+    while it.next(checks) is .Some(id) {blockers.insert(id.as_str().unwrap_or(""),true)}
+    let name=eng_text(row,"name")
+    ui_open(mut ui,"div","wsBox")
+    ui_open(mut ui,"div","wsHead")
+    ui_label(mut ui,"h3","","$name · Missing or unresolved records")
+    ws_action(mut ui,"textlink","all","","Show all stages","")
+    ui_end(mut ui)
+    ui_open(mut ui,"div","wsRow")
+    let missing=row.get("missing").unwrap_or(row)
+    let records=missing.elems()
+    while records.next(missing) is .Some(record) {
+        let id=record.as_str().unwrap_or("")
+        ui_button(mut ui,"outline","record")
+        ui_prop(mut ui,"arg",id)
+        ui_text(mut ui,eng_text(labels,id))
+        ui_slot(mut ui,"next")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn ws_contains(row:std.json.DocNode,term:str) -> bool {
+    if term=="" {return true}
+    let id=rev_id(row)
+    let title=eng_text(row,"title")
+    let reference=eng_text(row,"ref")
+    let detail=eng_text(row,"detail")
+    std.text.contains(std.text.lower("$id $title $reference $detail"),term)
+}
+
+// The six lists hold source ordinals. Each severity retains source order.
+// Counts intentionally reflect gate and discipline before applying the
+// user's free-text or status filter, so alternatives remain discoverable.
+priv fn ws_findings(mut ui:Ui,root:std.json.DocNode,checks:std.json.DocNode,blockers:Map<str,bool>,scoped:bool) {
+    let area=eng_text(root,"area")
+    let filter=eng_text(root,"filter")
+    let query=eng_text(root,"q")
+    let term=std.text.lower(std.text.trim(query))
+    let destinations=root.get("destinations").unwrap_or(root)
+    let ordered=Vec.new<Vec<u64>>()
+    for rank in 0u64..6u64 {ordered.push(Vec.new<u64>())}
+    let seen=Map.new<str,bool>()
+    let areas=Vec.new<str>()
+    let counts=[0u64;6]
+    let count=0u64
+    let it=checks.elems()
+    let i=0u64
+    while it.next(checks) is .Some(item) {
+        let index=i
+        i+=1
+        let section=eng_text(item,"area")
+        if seen.lookup(section).is_none() {
+            seen.insert(section.clone(),true)
+            areas.push(section.clone())
+        }
+        if scoped && blockers.lookup(rev_id(item)).is_none() {continue}
+        if area!="" && section!=area {continue}
+        let state=eng_text(item,"state")
+        let rank=ws_rank(state)
+        counts[rank]+=1
+        if filter!="" && filter!=state {continue}
+        if !ws_contains(item,term) {continue}
+        ordered[rank].push(index)
+        count+=1
+    }
+    ui_open(mut ui,"div","wsBox")
+    ui_open(mut ui,"div","wsHead")
+    ui_label(mut ui,"h3","","Findings · $count")
+    ui_open(mut ui,"div","wsRow")
+    ws_control(mut ui,"input","query",query)
+    ui_prop(mut ui,"aria-label","Search findings")
+    ui_prop(mut ui,"type","search")
+    ui_prop(mut ui,"placeholder","Search findings")
+    ui_end(mut ui)
+    ws_control(mut ui,"select","area",area)
+    ui_prop(mut ui,"aria-label","Discipline")
+    ui_option(mut ui,"","All disciplines")
+    for section in areas {ui_option(mut ui,section,eng_text(destinations,section))}
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","wsRow")
+    for state in ["pass","fail","unknown","review","unimplemented"] {
+        let active=filter==state
+        ui_button(mut ui,"wsStatus $state","filter")
+        ui_flag(mut ui,"aria-pressed",active)
+        ui_prop(mut ui,"arg",if active {""} else {state.clone()})
+        ui_text(mut ui,"${ws_status(state)} · ${counts[ws_rank(state)]}")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    for group in ordered {
+        for index in group {ws_item(mut ui,checks.at(index).unwrap_or(checks),destinations,true)}
+    }
+    if count==0 {ui_label(mut ui,"p","","No matching findings. Clear a filter to see more.")}
+    ui_end(mut ui)
+}
+
+@export("worksheet_view")
+pub fn worksheet_view(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let gates=root.get("gates").unwrap_or(root)
+    let checks=root.get("checks").unwrap_or(root)
+    let selected=root.get("gate").unwrap_or(root).as_i64().unwrap_or(-1)
+    if !checks.is_array() || !gates.is_array() || selected< -1 || selected>=gates.len().to_i64() {return -1}
+    let blockers=Map.new<str,bool>()
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    ws_header(mut ui)
+    ws_gates(mut ui,gates,root.get("labels").unwrap_or(root),selected,mut blockers)
+    ws_findings(mut ui,root,checks,blockers,selected>=0)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+priv fn ws_navigation(mut ui:Ui,root:std.json.DocNode,tab:str,locked:bool) {
+    let destinations=root.get("destinations").unwrap_or(root)
+    ui_open(mut ui,"div","wsBand")
+    ui_open(mut ui,"nav","")
+    let sections=destinations.fields()
+    while sections.next(destinations) is .Some(section) {
+        let key=section.key_str()
+        ui_button(mut ui,"","go")
+        ui_prop(mut ui,"arg",key)
+        ui_flag(mut ui,"disabled",locked)
+        if key==tab {ui_prop(mut ui,"aria-current","page")}
+        if key=="concept" {ui_slot(mut ui,"left")}
+        ui_text(mut ui,section.value.as_str().unwrap_or(""))
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn ws_revision(mut ui:Ui,root:std.json.DocNode,locked:bool) {
+    ui_open(mut ui,"div","wsBar")
+    ui_open(mut ui,"span","")
+    ui_slot(mut ui,"alert")
+    ui_text(mut ui,"Preliminary · No construction release")
+    ui_end(mut ui)
+    ui_open(mut ui,"div","wsRow")
+    let version=root.get("rev").unwrap_or(root).as_u64().unwrap_or(0)
+    let state=if nav_flag(root,"dirty") {"Unsaved changes"} else if version>0 {"Rev. $version"} else {"Sample"}
+    let prefix=eng_text(root,"prefix")
+    ui_label(mut ui,"small","","$state · $prefix")
+    for action in ["history","agent"] {
+        ui_button(mut ui,"textlink",action)
+        ui_flag(mut ui,"disabled",locked)
+        ui_slot(mut ui,action)
+        ui_text(mut ui,if action=="history" {"History"} else {"AI workspace"})
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+@export("workspace_view")
+pub fn workspace_view(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let tab=eng_text(root,"tab")
+    let locked=nav_flag(root,"locked")
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    ws_navigation(mut ui,root,tab,locked)
+    ui_open(mut ui,"div","wsContent")
+    ws_revision(mut ui,root,locked)
+    match tab {
+        "overview" => ui_slot(mut ui,"overview"),
+        "code" => ui_slot(mut ui,"code"),
+        "model" => {
+            ui_open(mut ui,"div","wsHint")
+            if nav_flag(root,"custom") {
+                ui_label(mut ui,"span","","Edited building · Concept dimensions are frozen. Use these sheets for this draft.")
+                ws_action(mut ui,"textlink","reset","","Reset to concept","")
+            } else {
+                ui_label(mut ui,"span","","Linked to the concept. Your first object edit creates an independent building model. Site placement stays linked.")
+            }
+            ui_end(mut ui)
+            ui_slot(mut ui,"model")
+        },
+        "engineering" | "civil" => ui_slot(mut ui,"engineering"),
+        "plans" | "field" | "reviews" => {
+            if tab=="field" {ui_slot(mut ui,"asbuilt")}
+            if tab=="reviews" {ui_slot(mut ui,"exchange")}
+            ui_slot(mut ui,"field")
+        },
+        _ => return -1
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+@export("reading_view")
+pub fn reading_view(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let except=nav_flag(root,"except")
+    let reference=eng_text(root,"reference")
+    let ui=ui_new()
+    ui_open(mut ui,"form","wsReading")
+    ui_prop(mut ui,"submit","submit")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Measurement (in)")
+    ws_control(mut ui,"input","measure",ws_value(root.get("value").unwrap_or(root)))
+    ui_prop(mut ui,"type","number")
+    ui_flag(mut ui,"required",!except)
+    ui_prop(mut ui,"step","any")
+    ui_prop(mut ui,"min","0")
+    ui_prop(mut ui,"max","10000")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ws_reference(mut ui,"Sheet, detail or field reference",reference)
+    ui_open(mut ui,"label","")
+    ui_open(mut ui,"input","")
+    ui_prop(mut ui,"type","checkbox")
+    ui_prop(mut ui,"change","exception")
+    ui_flag(mut ui,"checked",except)
+    ui_end(mut ui)
+    ui_text(mut ui," Exception / N/A")
+    ui_end(mut ui)
+    let disabled=!nav_flag(root,"design") || std.utf16.utf8_to_utf16(std.text.trim(reference)).len()<2
+    ws_save(mut ui,nav_flag(root,"previous"),disabled,"Record","Recheck")
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+priv fn ws_authority(mut ui:Ui,root:std.json.DocNode,checks:std.json.DocNode) {
+    let city=eng_text(root,"jurisdiction")
+    let refs=root.get("references").unwrap_or(root)
+    let reviewed=eng_text(root,"reviewed")
+    ui_open(mut ui,"div","wsHead")
+    ui_open(mut ui,"div","")
+    ui_label(mut ui,"h2","","Indiana residential review")
+    ui_label(mut ui,"p","","Selected 2020 Indiana Residential Code provisions · Sources checked $reviewed. Confirm local authority and applicable amendments.")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","wsBox")
+    ui_open(mut ui,"div","wsInputs")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Permitting office")
+    ws_control(mut ui,"select","jurisdiction",city)
+    for name in ["Unconfirmed","City of Noblesville","Hamilton County","Other"] {ui_option(mut ui,name,name)}
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Project scope")
+    ws_control(mut ui,"select","scope",eng_text(root,"scope"))
+    ui_option(mut ui,"unconfirmed","Unconfirmed")
+    ui_option(mut ui,"new","New detached single-family house")
+    ui_option(mut ui,"other","Other · manual review")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Governing date")
+    ws_control(mut ui,"input","date",eng_text(root,"asOf"))
+    ui_prop(mut ui,"type","date")
+    ui_prop(mut ui,"max",eng_text(root,"today"))
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ws_item(mut ui,checks.at(0).unwrap_or(checks),root,false)
+    ui_open(mut ui,"div","wsRow")
+    ws_link(mut ui,eng_text(refs,"amendments"),"Indiana amendments")
+    ws_link(mut ui,eng_text(refs,"model"),"Base code")
+    if verified_office(std.bytes.of_str(city).view_of())==1 {ws_link(mut ui,eng_text(refs,"inspections"),"Inspection guide")}
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn ws_dimensions(mut ui:Ui,root:std.json.DocNode,checks:std.json.DocNode) {
+    let entries=root.get("entries").unwrap_or(root)
+    let selected=eng_text(root,"selected")
+    ui_open(mut ui,"div","wsBox")
+    ui_label(mut ui,"h3","","Finished dimensions")
+    ui_label(mut ui,"p","","Record clearances from the reviewed sheet or field measurement. Mark exceptions and unused rail configurations for review.")
+    ws_control(mut ui,"select","pick",selected)
+    ui_prop(mut ui,"aria-label","Measurement")
+    let it=entries.elems()
+    let name=""
+    let code=""
+    while it.next(entries) is .Some(entry) {
+        let key=eng_text(entry,"key")
+        let title=eng_text(entry,"title")
+        let reference=eng_text(entry,"ref")
+        ui_option(mut ui,key,"$title · $reference")
+        if selected==key {name=title.clone();code=reference.clone()}
+    }
+    ui_end(mut ui)
+    let items=checks.elems()
+    let found=false
+    while items.next(checks) is .Some(item) {
+        if eng_text(item,"input")!=selected {continue}
+        ws_item(mut ui,item,root,false)
+        found=true
+        break
+    }
+    if !found {
+        ui_open(mut ui,"div","wsItem")
+        ui_open(mut ui,"div","")
+        ui_label(mut ui,"span","wsStatus review",ws_status("review"))
+        ui_text(mut ui," ")
+        ui_label(mut ui,"small","",code)
+        ui_end(mut ui)
+        ui_open(mut ui,"div","")
+        ui_label(mut ui,"b","",name)
+        ui_label(mut ui,"p","","The alternate handrail arrangement is recorded. Use only the applicable configuration.")
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+    ui_slot(mut ui,"reading")
+    ui_end(mut ui)
+}
+
+// Edition and basis flags do not change the stored link. They identify
+// sheets requiring review when a replacement exists or the design changed.
+priv fn ws_sheets(mut ui:Ui,plans:std.json.DocNode) {
+    ui_option(mut ui,"","No linked sheet")
+    let it=plans.elems()
+    while it.next(plans) is .Some(plan) {
+        let id=rev_id(plan)
+        let note=if !nav_flag(plan,"current") || nav_retired(plans,id) {" (recheck)"} else {""}
+        let title=eng_text(plan,"title")
+        let edition=eng_text(plan,"edition")
+        let pages=plan.get("pages").unwrap_or(plan)
+        let sheets=pages.elems()
+        while sheets.next(pages) is .Some(sheet) {
+            let page=nav_page(sheet)
+            let code=eng_text(sheet,"code")
+            ui_option(mut ui,"$id#$page","$title · $edition · $code · p. $page$note")
+        }
+    }
+}
+
+priv fn ws_documents(mut ui:Ui,root:std.json.DocNode,checks:std.json.DocNode) {
+    let office=root.get("office").unwrap_or(root)
+    ui_open(mut ui,"div","wsBox")
+    ui_open(mut ui,"div","wsHead")
+    ui_label(mut ui,"h3","","Submittal index")
+    ui_button(mut ui,"outline","plans")
+    ui_text(mut ui,"Open plan room")
+    ui_slot(mut ui,"right")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    if eng_text(office,"link")=="" {
+        ui_label(mut ui,"p","","Select a supported permitting office for the residential checklist.")
+        ui_end(mut ui)
+        return
+    }
+    ui_open(mut ui,"p","")
+    ui_text(mut ui,eng_text(office,"note"))
+    ui_text(mut ui," ")
+    ws_link(mut ui,eng_text(office,"link"),"Office checklist")
+    ui_end(mut ui)
+    let docs=root.get("documents").unwrap_or(root)
+    let plans=root.get("plans").unwrap_or(root)
+    let it=checks.elems()
+    while it.next(checks) is .Some(row) {
+        let key=eng_text(row,"category")
+        if key=="" {continue}
+        let title=eng_text(row,"title")
+        let qualification=if nav_flag(row,"conditional") {" · If applicable"} else {""}
+        let value=""
+        if docs.get(key) is .Some(doc) {
+            let id=eng_text(doc,"set")
+            value="$id#${nav_page(doc)}"
+        }
+        ui_open(mut ui,"div","wsDoc")
+        ui_open(mut ui,"div","")
+        ui_label(mut ui,"b","","$title$qualification")
+        ui_label(mut ui,"p","",eng_text(row,"detail"))
+        ui_end(mut ui)
+        ws_control(mut ui,"select","document",value)
+        ui_prop(mut ui,"aria-label",title)
+        ui_prop(mut ui,"arg",key)
+        ws_sheets(mut ui,plans)
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+@export("code_view")
+pub fn code_view(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let checks=root.get("checks").unwrap_or(root)
+    let entries=root.get("entries").unwrap_or(root)
+    let plans=root.get("plans").unwrap_or(root)
+    if !checks.is_array() || checks.len()==0 || !entries.is_array() || entries.len()==0 || !plans.is_array() {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    ws_authority(mut ui,root,checks)
+    ws_dimensions(mut ui,root,checks)
+    ui_slot(mut ui,"zones")
+    ws_documents(mut ui,root,checks)
+    ui_slot(mut ui,"permit")
+    ui_open(mut ui,"div","wsBox")
+    ui_label(mut ui,"h3","","Dimensional findings")
+    let it=checks.elems()
+    let first=true
+    while it.next(checks) is .Some(check) {
+        if first {first=false;continue}
+        if eng_text(check,"category")=="" {ws_item(mut ui,check,root,false)}
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+@export("exchange_view")
+pub fn exchange_view(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let disabled=nav_flag(root,"dirty") || !nav_flag(root,"saved") || !nav_flag(root,"design")
+    let ui=ui_new()
+    ui_open(mut ui,"details","wsBox wsExchange")
+    ui_label(mut ui,"summary","","Exchange a review with a consultant")
+    ui_label(mut ui,"p","","Save this revision first. Send the downloaded HTML and the matching drawings separately. The request includes design findings and measurements. It omits attachments, log entries and reviewer names. Confirm the sender independently.")
+    ui_open(mut ui,"div","wsRow")
+    ui_button(mut ui,"outline","request")
+    ui_flag(mut ui,"disabled",disabled)
+    ui_slot(mut ui,"download")
+    ui_text(mut ui,"Request review")
+    ui_end(mut ui)
+    ui_open(mut ui,"label","outline file")
+    ui_slot(mut ui,"upload")
+    ui_text(mut ui,"Read comment")
+    ui_open(mut ui,"input","")
+    ui_flag(mut ui,"disabled",disabled)
+    ui_prop(mut ui,"type","file")
+    ui_prop(mut ui,"accept",".json")
+    ui_prop(mut ui,"change","read")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ws_error(mut ui,eng_text(root,"error"))
+    if root.get("reply") is .Some(reply) {
+        if reply.is_object() {
+            ui_label(mut ui,"h4","",eng_text(reply,"title"))
+            let author=eng_text(reply,"author")
+            let note=eng_text(reply,"note")
+            ui_label(mut ui,"p","","$author · $note")
+            ui_button(mut ui,"primary","commit")
+            ui_flag(mut ui,"disabled",disabled)
+            ui_text(mut ui,"Add as open review")
+            ui_end(mut ui)
+        }
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

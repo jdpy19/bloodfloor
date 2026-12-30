@@ -1,0 +1,131 @@
+namespace fieldwork
+
+// BF-MODEL. One ID namespace spans every collection. Drafts may refer
+// only to the first available host, level and assembly. A missing wall
+// or second floor stays blank and must be resolved before commit.
+priv fn draft_ref(model:std.json.DocNode,collection:str,position:u64) -> str {
+    if model.get(collection) is .Some(rows) {
+        if rows.at(position) is .Some(row) { return rev_id(row) }
+    }
+    ""
+}
+
+priv fn draft_prefix(kind:str) -> str {
+    if kind=="levels" {return "L"}
+    if kind=="assemblies" {return "A"}
+    if kind=="floors" {return "F"}
+    if kind=="walls" {return "W"}
+    if kind=="openings" {return "O"}
+    if kind=="roofs" {return "R"}
+    if kind=="stairs" {return "ST"}
+    if kind=="members" {return "M"}
+    if kind=="footings" {return "B"}
+    if kind=="spaces" {return "Z"}
+    ""
+}
+
+priv fn draft_id(model:std.json.DocNode,prefix:str) -> str {
+    let index=Map.new<str,u64>()
+    let groups=["levels","assemblies","floors","walls","openings","roofs","stairs","members","footings","spaces"]
+    for key in groups {
+        if model.get(key) is .Some(rows) {
+            if !rows.is_array() {return ""}
+            let items=rows.elems()
+            while items.next(rows) is .Some(row) {
+                let id=rev_id(row)
+                if id=="" || index.lookup(id).is_some() {return ""}
+                index.insert(id,1u64)
+            }
+        } else {return ""}
+    }
+    let n=1u64
+    while index.lookup("${prefix}${n}").is_some() {n+=1}
+    "${prefix}${n}"
+}
+
+priv fn draft_named(mut out:std.bytes.Bytes,id:str) {
+    out.push_str(",\"name\":\"New ${id}\"")
+}
+priv fn draft_link(mut out:std.bytes.Bytes,key:str,id:str) {
+    out.push_str(",\"${key}\":")
+    out.push_str(std.json.encode(id))
+}
+priv fn draft_plate(mut out:std.bytes.Bytes) {
+    out.push_str(",\"x\":12,\"y\":12,\"w\":120,\"d\":120")
+}
+priv fn draft_line(mut out:std.bytes.Bytes) {
+    out.push_str(",\"x\":12,\"y\":12,\"axis\":\"X\",\"length\":120")
+}
+
+// BF-TRACE. The suggestions are editable defaults in inches. Never
+// assume an engineered member size, a bearing designation or a product.
+priv fn draft_shape(mut out:std.bytes.Bytes,model:std.json.DocNode,kind:str,id:str) {
+    if kind=="levels" {
+        draft_named(mut out,id)
+        out.push_str(",\"z\":0,\"height\":96")
+        return
+    }
+    if kind=="assemblies" {
+        draft_named(mut out,id)
+        out.push_str(",\"thickness\":6,\"spec\":\"Specification pending\"")
+        return
+    }
+    if kind=="openings" {
+        draft_link(mut out,"host",draft_ref(model,"walls",0))
+        out.push_str(",\"type\":\"Window\",\"offset\":12,\"w\":120,\"h\":80,\"sill\":30,\"detail\":\"Product pending\"")
+        return
+    }
+    draft_link(mut out,"level",draft_ref(model,"levels",0))
+    if kind=="floors" || kind=="spaces" {
+        draft_named(mut out,id)
+        draft_plate(mut out)
+        if kind=="spaces" {return}
+        out.push_str(",\"use\":\"Enclosed\"")
+    } else if kind=="walls" {
+        draft_line(mut out)
+        out.push_str(",\"side\":\"Interior\",\"support\":\"Undetermined\"")
+    } else if kind=="roofs" {
+        draft_plate(mut out)
+        out.push_str(",\"shape\":\"Gable X\",\"pitch\":6,\"knee\":96")
+    } else if kind=="stairs" {
+        draft_link(mut out,"to",draft_ref(model,"levels",1))
+        out.push_str(",\"x\":12,\"y\":12,\"dir\":\"North\",\"width\":42,\"risers\":16,\"tread\":10")
+        return
+    } else {
+        draft_line(mut out)
+        if kind=="members" {
+            out.push_str(",\"type\":\"Joist\",\"z\":0,\"count\":1,\"spacing\":16")
+        } else {out.push_str(",\"base\":null")}
+        out.push_str(",\"width\":null,\"depth\":null,\"spec\":\"Specification pending\"")
+        return
+    }
+    draft_link(mut out,"assembly",draft_ref(model,"assemblies",0))
+}
+
+@export("studio_draft")
+pub fn studio_draft(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=2 {return -1}
+    let model=root.at(0).unwrap_or(root)
+    let kind=root.at(1).unwrap_or(root).as_str().unwrap_or("")
+    let prefix=draft_prefix(kind)
+    if prefix=="" {return -1}
+    let id=draft_id(model,prefix)
+    if id=="" {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"id\":\"${id}\"")
+    draft_shape(mut out,model,kind,id)
+    out.push_str("}")
+    fmt_finish(out,mut dst)
+}
+
+test "draft identifiers are unique across walls and openings" {
+    let out=[0u8;256]
+    let doc=b"[{\"levels\":[],\"assemblies\":[],\"floors\":[],\"walls\":[{\"id\":\"O1\"}],\"openings\":[],\"roofs\":[],\"stairs\":[],\"members\":[],\"footings\":[],\"spaces\":[]},\"openings\"]"
+    let n=studio_draft(doc,mut out)
+    assert n>1 && std.bytes.starts_with(out,b"{\"id\":\"O2\",\"host\":\"O1\"")
+    assert studio_draft(doc,mut out[..0])==n
+    assert studio_draft(b"[]",mut out)==-1
+    assert studio_draft(b"[{},\"spaces\"]",mut out)==-1
+}

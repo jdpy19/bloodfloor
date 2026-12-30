@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {engineeringReport,seedEngineering,addEngineeringRow,validateEngineering} from './domain/engineering.js';
+import {engineeringDraft,engineeringPanel,editEngineeringRow,engineeringSchema,formatEngineeringValue,engineeringReport,seedEngineering,addEngineeringRow,validateEngineering} from './domain/engineering.js';
 const params={width:720,depth:480,porch:72,lotW:240,lotD:360,x:84,y:90,points:[]};
 const fresh=()=>seedEngineering(params);
 function add(k,patch,d=fresh()){
@@ -233,4 +233,79 @@ test('Beam deflection decisions preserve both sides of a one-bit limit',()=>{
       assert.equal(check(report,'B1-'+load.toUpperCase()),['pass','pass','fail'][i]);
     }
   }
+});
+
+test('Blood formats worksheet labels as grouped 5-place decimals, preserving small negative signs',()=>{
+  for(const value of [0,-0,1.005,-0.00000001,0.000015,1234567.891231,2**36,1.124e21,Number.MAX_VALUE]){
+    const expected=Number(value.toFixed(5)).toLocaleString('en-US',{maximumFractionDigits:5});
+    assert.equal(formatEngineeringValue(value),expected);
+  }
+});
+
+test('BF-ENGINE editor and native workbook use identical limits for every numeric column',()=>{
+  for(const [name,{fields}] of Object.entries(engineeringSchema)){
+    const data=name==='boundary'?fresh():addEngineeringRow(fresh(),name);
+    const row=name==='boundary'?data.boundary:data[name][0];
+    for(const [key,f] of Object.entries(fields)){
+      if(f.text)continue;
+      for(const value of [f.lo,f.hi]){
+        assert.equal(f.accepts(value),1);
+        row[key]=value;
+        assert.equal(validateEngineering(data),data);
+      }
+      for(const value of [f.lo-1,f.hi+1,NaN,Infinity]){
+        assert.equal(f.accepts(value),0);
+        row[key]=value;
+        assert.throws(()=>validateEngineering(data));
+      }
+      row[key]=null;
+    }
+  }
+  const full=add('beams',{id:'B999999'});
+  assert.throws(()=>addEngineeringRow(full,'beams'),/Invalid or repeated ID/);
+  assert.throws(()=>validateEngineering(add('power',{name:'🏡'.repeat(81)})));
+  assert.throws(()=>validateEngineering(add('disturbance',{kind:'Not an option'})));
+  assert.equal(run(add('power',{name:'\ufeff'})).results.E1.state,'unknown');
+});
+
+test('Engineering editor keeps missing values distinct from measurements and labels',()=>{
+  for(const raw of ['+.00005','-.5E+2','1.','-0','-0e+5','1.e-3','  03.1  ','5e-324','1.0000000000000002']){
+    assert.equal(engineeringDraft(raw,false),Number(raw));
+  }
+  assert.equal(engineeringDraft('  ',false),null);
+  assert.equal(engineeringDraft('  M1  ',true),'M1');
+  assert.equal(engineeringDraft('  ',true),'');
+  for(const raw of ['12ft','1/2','2e','+','..2','0b10','0x0A','e2','NaN','1E-','+2e1e2']){
+    assert.ok(Number.isNaN(engineeringDraft(raw,false)),raw);
+  }
+  const d=addEngineeringRow(fresh(),'beams');
+  for(const value of [Infinity,NaN,undefined,{},[]]){
+    assert.throws(()=>editEngineeringRow(d,'beams','B1','edit','span',value));
+  }
+});
+test('Worksheet transitions retain graph dependencies and do not write to a fallback case',()=>{
+  const one=addEngineeringRow(fresh(),'beams');
+  delete one.beams[0].member;
+  const d=addEngineeringRow(one,'beams');
+  assert.equal(engineeringPanel(d,'civil','beams','B1').section,'boundary');
+  assert.equal(engineeringPanel(d,'engineering','beams','B99').row.id,'B1');
+  assert.equal(engineeringPanel(d,'engineering','beams','B2').row.id,'B2');
+  assert.equal(engineeringPanel(d,'engineering','thermal','').row,null);
+  assert.throws(()=>editEngineeringRow(d,'beams','B99','discard'));
+  assert.throws(()=>editEngineeringRow(d,'boundary','P1','discard'));
+  assert.throws(()=>editEngineeringRow(d,'beams','B1','edit','id','B3'));
+  assert.throws(()=>editEngineeringRow(d,'beams','B1','invalid'));
+  const ref=editEngineeringRow(d,'beams','B2','edit','from','B1');
+  assert.equal(ref.beams[1].from,'B1');
+  assert.equal(d.beams[1].from,'');
+  assert.equal(Object.hasOwn(ref.beams[0],'member'),false);
+  assert.throws(()=>editEngineeringRow(ref,'beams','B1','discard'),/Unknown upstream beam/);
+  assert.throws(()=>editEngineeringRow(ref,'beams','B1','edit','from','B2'),/transfer load to itself/);
+  const linked=editEngineeringRow(ref,'beams','B1','edit','member','M2');
+  assert.equal(linked.beams[0].member,'M2');
+  const changed=editEngineeringRow(linked,'beams','B2','edit','point',-0);
+  assert.equal(changed.beams[1].point,-0);
+  assert.equal(editEngineeringRow(changed,'beams','B1','edit','point',0).beams[1].point,-0);
+  assert.equal(editEngineeringRow(changed,'beams','B2','discard').beams.length,1);
+  assert.equal(editEngineeringRow(changed,'boundary','P1','edit','east',-0).boundary.east,-0);
 });

@@ -1,0 +1,238 @@
+namespace fieldwork
+
+// BF-TRACE. Resolve permit references against a snapshot of the PDF index.
+// The coordinates returned here are positions in the original arrays. A
+// document name, an unindexed page or a stale edition is never substituted.
+priv fn permit_sequence(plans:std.json.DocNode,id:str) -> u64 {
+    if id=="" {return 0}
+    for i in 0..plans.len() {
+        if rev_id(plans.at(i).unwrap_or(plans))==id {return i+1}
+    }
+    0
+}
+
+priv fn permit_choices(types:std.json.DocNode,documents:std.json.DocNode,plans:std.json.DocNode,
+                       mut links:Vec<f64>) -> bool {
+    for i in 0..types.len() {
+        let key=json_cell(types,i)
+        if key=="" {return false}
+        if documents.get(key) is .Some(ref) {
+            let set=permit_sequence(plans,coord_string(ref,"set"))
+            links.push(if set==0 {-1.0f64} else {set.to_f64()})
+            links.push(eng_cell(ref,"page"))
+        } else {
+            links.push(0.0)
+            links.push(0.0)
+        }
+    }
+    true
+}
+
+priv fn permit_index_plans(plans:std.json.DocNode,design:str,mut sets:Vec<f64>,mut pages:Vec<f64>) -> bool {
+    for i in 0..plans.len() {
+        let plan=plans.at(i).unwrap_or(plans)
+        let rows=plan.get("pages").unwrap_or(plan)
+        if !rows.is_array() || rev_id(plan)=="" {return false}
+        let current=design!="" && coord_string(plan,"basis")==design
+        sets.push(if current {1.0f64} else {0.0f64})
+        sets.push(permit_sequence(plans,coord_string(plan,"replaces")).to_f64())
+        let page=rows.elems()
+        while page.next(rows) is .Some(number) {
+            pages.push((i+1).to_f64())
+            pages.push(number.as_f64().unwrap_or(std.f64.NAN))
+        }
+    }
+    true
+}
+
+priv fn permit_entry(mut out:std.bytes.Bytes,key:str,categories:std.json.DocNode,row:[f64],pages:[f64],plans:std.json.DocNode) -> bool {
+    let category=if row[6]!=0.0 {"Scaled site plan"} else {coord_string(categories,key)}
+    if category=="" {return false}
+    out.push_str("{\"key\":")
+    out.push_str(std.json.encode(key))
+    out.push_str(",\"category\":")
+    out.push_str(std.json.encode(category))
+    out.push_str(",\"file\":")
+    fmt_uint(mut out,row[0].to_u64())
+    out.push_str(",\"include\":")
+    fmt_uint(mut out,row[1].to_u64())
+    if row[2]!=0.0 {
+        let index=2*(row[2].to_u64()-1)
+        if index+1>=pages.len() {return false}
+        let set=pages[index].to_u64()
+        let plan=plans.at(set-1).unwrap_or(plans)
+        let items=plan.get("pages").unwrap_or(plan)
+        let ordinal=items.len()
+        for i in 0..items.len() {
+            if items.at(i).unwrap_or(items).as_f64().unwrap_or(-1.0)==pages[index+1] {
+                ordinal=i
+                break
+            }
+        }
+        if ordinal==items.len() {return false}
+        out.push_str(",\"sheet\":{\"set\":${set},\"page\":${ordinal}}")
+    }
+    out.push_str(",\"status\":")
+    fmt_uint(mut out,row[3].to_u64())
+    out.push_str(",\"state\":")
+    out.push_str(std.json.encode(code_verdict(row[4].to_i32())))
+    out.push_str(",\"conditional\":")
+    out.push_str(std.json.encode(row[5]!=0.0))
+    out.push_byte(125)
+    true
+}
+
+@export("standard_documents")
+pub fn permit_documents(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let types=root.get("types").unwrap_or(root)
+    let plans=root.get("plans").unwrap_or(root)
+    let documents=root.get("documents").unwrap_or(root)
+    let categories=root.get("categories").unwrap_or(root)
+    if !types.is_array() || !plans.is_array() || !documents.is_object() || !categories.is_object() {return -1}
+    let jurisdiction=std.bytes.of_str(coord_string(root,"jurisdiction"))
+    let office=verified_office(jurisdiction.view_of())
+    if office==0 {return -1}
+    let checklist=rule_checklist(office,false)
+    let index=0u64
+    let start=0u64
+    for end in 0..checklist.len()+1 {
+        if end<checklist.len() && checklist[end]!=32 {continue}
+        if index>=types.len() || json_cell(types,index)!=std.text.from_utf8_lossy(checklist[start..end]) {return -1}
+        index+=1
+        start=end+1
+    }
+    if index!=types.len() {return -1}
+    let links=Vec.new<f64>()
+    let sets=Vec.new<f64>()
+    let pages=Vec.new<f64>()
+    if !permit_choices(types,documents,plans,mut links) {return -1}
+    if !permit_index_plans(plans,coord_string(root,"hash"),mut sets,mut pages) {return -1}
+    let result=Vec.new<f64>()
+    for i in 0..types.len()*7 {result.push(0.0)}
+    if standard_documents(jurisdiction.view_of(),links[..],sets[..],pages[..],mut result[..])<0 {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_byte(91)
+    for i in 0..types.len() {
+        if i>0 {out.push_byte(44)}
+        let offset=i*7
+        if !permit_entry(mut out,json_cell(types,i),categories,result[offset..offset+7],pages[..],plans) {return -1}
+    }
+    out.push_byte(93)
+    fmt_finish(out,mut dst)
+}
+
+// BF-ENGINE. Keep the requirement catalog and stair applicability together.
+// Only applicable measurements may enter the UI or the review report.
+priv fn review_entry(mut data:std.bytes.Bytes,field:std.json.DocNode,id:str) {
+    let suffix=if id=="" {""} else {".${id}"}
+    let label=if id=="" {""} else {" · ${id}"}
+    let key=json_cell(field,0)
+    let title=json_cell(field,1)
+    if data.len()>1 {data.push_byte(44)}
+    data.push_str("{\"key\":")
+    data.push_str(std.json.encode("${key}${suffix}"))
+    data.push_str(",\"title\":")
+    data.push_str(std.json.encode("${title}${label}"))
+    data.push_str(",\"lo\":")
+    data.push_bytes(field.at(2).unwrap_or(field).raw_bytes())
+    data.push_str(",\"hi\":")
+    data.push_bytes(field.at(3).unwrap_or(field).raw_bytes())
+    data.push_str(",\"ref\":")
+    data.push_bytes(field.at(4).unwrap_or(field).raw_bytes())
+    data.push_str(",\"detail\":")
+    data.push_bytes(field.at(5).unwrap_or(field).raw_bytes())
+    data.push_byte(125)
+}
+
+@export("standard_entries")
+pub fn standard_entries(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let fields=root.get("bounds").unwrap_or(root)
+    let stairs=root.get("stairs").unwrap_or(root)
+    if !fields.is_array() || !stairs.is_array() {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_byte(91)
+    for i in 0..fields.len() {
+        let field=fields.at(i).unwrap_or(fields)
+        if !field.is_array() || field.len()!=6 {return -1}
+        let key=std.bytes.of_str(json_cell(field,0))
+        if rule_requirement(key.view_of(),std.f64.NAN) {
+            review_entry(mut out,field,"")
+        } else {
+            for j in 0..stairs.len() {
+                let stair=stairs.at(j).unwrap_or(stairs)
+                if rule_requirement(key.view_of(),eng_cell(stair,"tread")) {review_entry(mut out,field,rev_id(stair))}
+            }
+        }
+    }
+    out.push_byte(93)
+    fmt_finish(out,mut dst)
+}
+
+// BF-MODEL. A missing room observation differs from a manual review.
+// Resolve room height from its level and exit candidacy from the host wall.
+// Every numeric value is read without converting it to display units.
+priv fn review_lookup(rows:std.json.DocNode,id:str) -> std.json.DocNode {
+    let iter=rows.elems()
+    while iter.next(rows) is .Some(item) {
+        if rev_id(item)==id {return item}
+    }
+    rows
+}
+
+priv fn review_room_inputs(spaces:std.json.DocNode,levels:std.json.DocNode,rooms:std.json.DocNode,
+                          hash:str,mut rows:Vec<f64>) -> bool {
+    let iter=spaces.elems()
+    while iter.next(spaces) is .Some(space) {
+        let level=review_lookup(levels,coord_string(space,"level"))
+        if !level.is_object() {return false}
+        let id=rev_id(space)
+        let reading=rooms.get(id).unwrap_or(rooms)
+        let active=rooms.get(id).is_some()
+        let kind=if active {coord_string(reading,"type")} else {""}
+        let status=if !active {0.0f64} else if kind=="manual" {1.0} else if kind=="flat" {2.0} else if kind=="bedroom" {3.0} else {-1.0}
+        let current=active && coord_string(reading,"basis")==hash
+        rows.push(status)
+        rows.push(if current {1.0f64} else {0.0f64})
+        rows.push(eng_cell(space,"w"))
+        rows.push(eng_cell(space,"d"))
+        rows.push(eng_cell(level,"height"))
+        let window=reading.get("window").unwrap_or(reading)
+        for i in 0..3 {
+            let value=if active && window.is_array() {
+                window.at(i).unwrap_or(window).as_f64().unwrap_or(std.f64.NAN)
+            } else {std.f64.NAN}
+            rows.push(value)
+        }
+    }
+    true
+}
+
+priv fn review_stair_inputs(flights:std.json.DocNode,levels:std.json.DocNode,mut stairs:Vec<f64>) -> bool {
+    let iter=flights.elems()
+    while iter.next(flights) is .Some(stair) {
+        let bottom=review_lookup(levels,coord_string(stair,"level"))
+        let top=review_lookup(levels,coord_string(stair,"to"))
+        if !bottom.is_object() || !top.is_object() {return false}
+        stairs.push(eng_cell(bottom,"z"))
+        stairs.push(eng_cell(top,"z"))
+        stairs.push(eng_cell(stair,"risers"))
+        stairs.push(eng_cell(stair,"tread"))
+        stairs.push(eng_cell(stair,"width"))
+    }
+    true
+}
+
+priv fn review_opening_inputs(doors:std.json.DocNode,walls:std.json.DocNode,mut openings:Vec<f64>) -> bool {
+    let iter=doors.elems()
+    while iter.next(doors) is .Some(opening) {
+        let host=review_lookup(walls,coord_string(opening,"host"))
+        if !host.is_object() {return false}
+        openings.push(if coord_string(opening,"type")=="Door" {1.0f64} else {0.0f64})
+        openings.push(if coord_string(host,"side")=="Interior" {1.0f64} else {0.0f64})
+    }
+    true
+}

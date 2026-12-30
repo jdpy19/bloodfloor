@@ -3,7 +3,7 @@
 // consumers can use the synchronous APIs directly from an extracted offline kit.
 let current;
 export function install(exports){
-  if(exports!==undefined&&(exports.engine_abi?.()!==6||exports.rule_release?.()!==0)){
+  if(exports!==undefined&&(exports.engine_abi?.()!==7||exports.rule_release?.()!==0)){
     throw Error('Please refresh the checking engine.');
   }
   current=exports;
@@ -64,4 +64,55 @@ export function outText(size,fn,e=blood()){
     if(status<0||!output.includes(0))throw Error('Invalid Blood text result.');
     return [status,new TextDecoder().decode(output.subarray(0,output.indexOf(0)))];
   },e,'response');
+}
+
+// Keep every input slice alive through one synchronous call, with unwinding
+// on both allocation and engine errors. No pointer escapes its transfer.
+export function vectors(rows,fn,e=blood()){
+  const next=(i,...args)=>i===rows.length?fn(...args):
+    vector(rows[i],(p,n)=>next(i+1,...args,p,n),e,i===0?'polygon':'measurements');
+  return next(0);
+}
+
+// BF-BLOOD. Native serializers return the required UTF-8 capacity including
+// the terminator. Retry once and reject inconsistent or malformed output.
+export function render(fn,size=16384,e=blood()){
+  const read=n=>transfer(Uint8Array,new Uint8Array(n),(p,m)=>{
+    const required=fn(p,m);
+    if(!Number.isSafeInteger(required)||required<1||required>64*1024*1024)throw Error('Invalid Blood output length.');
+    if(required>m)return required;
+    const buf=new Uint8Array(e.memory.buffer,p,required);
+    if(buf[required-1]!==0)throw Error('Invalid Blood terminator.');
+    return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(buf.subarray(0,-1));
+  },e,'response');
+  const first=read(size);
+  if(typeof first==='string')return first;
+  const second=read(first);
+  if(typeof second!=='string')throw Error('Unstable Blood output length.');
+  return second;
+}
+
+// BF-UI. The caller supplies an ABI name from source, never a project field.
+export function frame(name,input,size){
+  const e=blood();
+  return vector(input,(p,n)=>outVector(size,(q,m)=>{
+    if(e[name](p,n,q,m)!==0)throw Error('Invalid studio input.');
+  },e),e);
+}
+export function describe(name,data){
+  const e=blood();
+  return text(JSON.stringify(data),(p,n)=>render((q,m)=>e[name](p,n,q,m)));
+}
+
+// BF-FILES. Borrow raw octets independently of the UTF-8 text adapter.
+// Detach a copy of the written prefix before freeing the Wasm allocation.
+export function bytes(value,fn,e=blood()){
+  return transfer(Uint8Array,value,fn,e,'binary input');
+}
+export function binary(size,fn,e=blood()){
+  return transfer(Uint8Array,new Uint8Array(size),(p,n)=>{
+    const length=fn(p,n);
+    if(!Number.isSafeInteger(length)||length<0||length>n)throw Error('Invalid Blood binary result.');
+    return new Uint8Array(e.memory.buffer,p,length).slice();
+  },e,'binary output');
 }

@@ -8,6 +8,10 @@ namespace fieldwork
 // edges explicitly. Reconstructing them from widths can round twice.
 @export("draw_bounds")
 pub fn draw_bounds(rows:[f64],points:bool,mut out:[f64]) -> bool {
+    dm_bounds(rows,points,mut out)
+}
+
+priv fn dm_bounds(rows:[f64],points:bool,mut out:[f64]) -> bool {
     if rows.len()%4!=0 || out.len()!=6 {return false}
     let left=std.f64.INFINITY
     let top=std.f64.INFINITY
@@ -32,8 +36,7 @@ pub fn draw_bounds(rows:[f64],points:bool,mut out:[f64]) -> bool {
 }
 
 // Lower rows carry level + base offset, upper rows level + eave + rise.
-@export("draw_heights")
-pub fn draw_heights(rows:[f64],first:f64,mut out:[f64]) -> bool {
+priv fn draw_heights(rows:[f64],first:f64,mut out:[f64]) -> bool {
     if rows.len()%4!=0 || out.len()!=2 {return false}
     let low=first
     let high= -std.f64.INFINITY
@@ -47,8 +50,7 @@ pub fn draw_heights(rows:[f64],first:f64,mut out:[f64]) -> bool {
     true
 }
 
-@export("draw_scale")
-pub fn draw_scale(w:f64,d:f64,mut out:[f64]) -> bool {
+priv fn draw_scale(w:f64,d:f64,mut out:[f64]) -> bool {
     if out.len()!=2 || !w.is_finite() || !d.is_finite() {return false}
     // 36 x 24 at 48 drawing units per printed inch. Large framing banks
     // can exceed every standard scale. Retain all members on the sheet.
@@ -64,33 +66,24 @@ pub fn draw_scale(w:f64,d:f64,mut out:[f64]) -> bool {
     true
 }
 
-@export("draw_axis")
-pub fn draw_axis(p:f64,origin:f64,span:f64,k:f64,vertical:bool) -> f64 {
-    draw_position(p,origin,span,k,vertical)
-}
-
 priv fn draw_position(p:f64,origin:f64,span:f64,k:f64,vertical:bool) -> f64 {
     let center=if vertical {561.0} else {864.0}
     center+(p-origin-span/2.0)*k
 }
 
-@export("draw_mid")
-pub fn draw_mid(a:f64,d:f64) -> f64 { a+d/2.0 }
+priv fn draw_mid(a:f64,d:f64) -> f64 { a+d/2.0 }
 
-@export("draw_schedule")
-pub fn draw_schedule(width:f64,length:f64,heading:bool) -> f64 {
+priv fn draw_schedule(width:f64,length:f64,heading:bool) -> f64 {
     std.num.min(if heading {16.0} else {17.0},(width-26.0)/std.num.max(1.0,length*0.67))
 }
 
-@export("draw_room")
-pub fn draw_room(w:f64,h:f64,k:f64,length:f64) -> i32 {
+priv fn draw_room(w:f64,h:f64,k:f64,length:f64) -> i32 {
     let width=k*w
     let depth=k*h
     if width<length*8.0+75.0 || depth<40.0 {0} else if width>125.0 && depth>48.0 {2} else {1}
 }
 
-@export("draw_room_size")
-pub fn draw_room_size(w:f64,d:f64,length:f64) -> f64 {
+priv fn draw_room_size(w:f64,d:f64,length:f64) -> f64 {
     std.num.max(0.125,std.num.min(7.0,std.num.min(w/(length+2.0),d/3.0)))
 }
 
@@ -103,8 +96,7 @@ priv fn draw_segment(mut out:[f64],i:u64,x:f64,y:f64,X:f64,Y:f64) {
 
 // Label anchor and the five strokes of a dimension. Rotate the whole
 // group for the perpendicular direction so tick and text offsets agree.
-@export("draw_dimension")
-pub fn draw_dimension(x:f64,y:f64,length:f64,k:f64,mut out:[f64]) -> bool {
+priv fn draw_dimension(x:f64,y:f64,length:f64,k:f64,mut out:[f64]) -> bool {
     if out.len()!=22 {return false}
     let width=length*k
     let end=x+width
@@ -121,8 +113,7 @@ pub fn draw_dimension(x:f64,y:f64,length:f64,k:f64,mut out:[f64]) -> bool {
 // For each sorted opening emit the solid before it, and finish with
 // the tail. Overlapping apertures remove their union. Keep the raw
 // adjacent intervals for the existing drafting label convention.
-@export("draw_wall")
-pub fn draw_wall(holes:[f64],x:f64,y:f64,vertical:bool,length:f64,t:f64,k:f64,mut out:[f64]) -> bool {
+priv fn draw_wall(holes:[f64],x:f64,y:f64,vertical:bool,length:f64,t:f64,k:f64,mut out:[f64]) -> bool {
     if holes.len()%2!=0 || out.len()!=7+2*holes.len() {return false}
     let from=0.0
     let raw=0.0
@@ -152,8 +143,7 @@ pub fn draw_wall(holes:[f64],x:f64,y:f64,vertical:bool,length:f64,t:f64,k:f64,mu
 
 // Glazing and jamb lines in local inches. SVG retains its original
 // centerline datum, with plot-space offsets independent of scale.
-@export("draw_opening")
-pub fn draw_opening(v:[f64],vertical:bool,west:bool,north:bool,mut out:[f64]) -> bool {
+priv fn draw_opening(v:[f64],vertical:bool,west:bool,north:bool,mut out:[f64]) -> bool {
     if v.len()!=7 || out.len()!=22 {return false}
     let r=ge_read(v,0)
     let x=draw_mid(r.x,r.w)
@@ -187,8 +177,7 @@ pub fn draw_opening(v:[f64],vertical:bool,west:bool,north:bool,mut out:[f64]) ->
 
 // Centerline and ridge axes in plan. The text offset is in model units
 // for R12. Flat roofs retain a label but no ridge.
-@export("draw_ridge")
-pub fn draw_ridge(v:[f64],vertical:bool,mut out:[f64]) -> bool {
+priv fn draw_ridge(v:[f64],vertical:bool,mut out:[f64]) -> bool {
     if v.len()!=4 || out.len()!=6 {return false}
     let r=ge_read(v,0)
     let x=draw_mid(r.x,r.w)
@@ -200,8 +189,7 @@ pub fn draw_ridge(v:[f64],vertical:bool,mut out:[f64]) -> bool {
     true
 }
 
-@export("draw_member")
-pub fn draw_member(v:[f64],vertical:bool,mut out:[f64]) -> bool {
+priv fn draw_member(v:[f64],vertical:bool,mut out:[f64]) -> bool {
     if v.len()!=4 || out.len()!=6 {return false}
     let r=ge_read(v,0)
     draw_segment(mut out,0,r.x,r.y,r.x+r.w,r.y+r.d)
@@ -212,8 +200,7 @@ pub fn draw_member(v:[f64],vertical:bool,mut out:[f64]) -> bool {
 
 // Shared tread lines and label anchors. The lower floor and upper floor
 // use the same plan coordinates and differ only in the direction legend.
-@export("draw_stairs")
-pub fn draw_stairs(v:[f64],vertical:bool,tread:f64,mut out:[f64]) -> bool {
+priv fn draw_stairs(v:[f64],vertical:bool,tread:f64,mut out:[f64]) -> bool {
     if v.len()!=4 || out.len()<4 || out.len()%4!=0 {return false}
     let r=ge_read(v,0)
     let x=draw_mid(r.x,r.w)
@@ -236,8 +223,7 @@ priv fn draw_origin(x:f64,w:f64,flip:bool) -> f64 {
     if flip {-x-w} else {x}
 }
 
-@export("draw_projection")
-pub fn draw_projection(v:[f64],along:bool,flip:bool,low:f64,high:f64,mut out:[f64]) -> bool {
+priv fn draw_projection(v:[f64],along:bool,flip:bool,low:f64,high:f64,mut out:[f64]) -> bool {
     if v.len()!=4 || out.len()!=4 {return false}
     let span=if along {v[2]} else {v[3]}
     out[0]=draw_origin(if along {v[0]} else {v[1]},span,flip)
@@ -252,8 +238,7 @@ priv fn draw_y(view:[f64],y:f64) -> f64 { draw_position(y,view[1],view[3],view[4
 
 // Wall heights in elevations use the difference of two plotted datums.
 // Section cuts use the scaled model height. Preserve that rounding order.
-@export("draw_face")
-pub fn draw_face(view:[f64],origin:f64,length:f64,flip:bool,level:f64,above:f64,height:f64,section:bool,mut out:[f64]) -> bool {
+priv fn draw_face(view:[f64],origin:f64,length:f64,flip:bool,level:f64,above:f64,height:f64,section:bool,mut out:[f64]) -> bool {
     if view.len()!=5 || out.len()!=4 {return false}
     let top=if above.is_finite() {above} else {level+height}
     let y=draw_y(view,-top)
@@ -262,8 +247,7 @@ pub fn draw_face(view:[f64],origin:f64,length:f64,flip:bool,level:f64,above:f64,
     true
 }
 
-@export("draw_window")
-pub fn draw_window(view:[f64],origin:f64,length:f64,flip:bool,z:f64,sill:f64,h:f64,offset:f64,width:f64,mut out:[f64]) -> bool {
+priv fn draw_window(view:[f64],origin:f64,length:f64,flip:bool,z:f64,sill:f64,h:f64,offset:f64,width:f64,mut out:[f64]) -> bool {
     if view.len()!=5 || out.len()!=15 {return false}
     let k=view[4]
     let u=if flip {length-offset-width} else {offset}
@@ -284,8 +268,7 @@ pub fn draw_window(view:[f64],origin:f64,length:f64,flip:bool,z:f64,sill:f64,h:f
 
 // Roof profiles retain a local eave datum. Subtract the pitch rise from
 // the datum before scaling in section, after scaling in elevation.
-@export("draw_roof")
-pub fn draw_roof(view:[f64],box:[f64],along:bool,flip:bool,section:bool,z:f64,knee:f64,pitch:f64,shape:i32,cut:f64,mut out:[f64]) -> bool {
+priv fn draw_roof(view:[f64],box:[f64],along:bool,flip:bool,section:bool,z:f64,knee:f64,pitch:f64,shape:i32,cut:f64,mut out:[f64]) -> bool {
     if view.len()!=5 || box.len()!=4 || out.len()!=8 {return false}
     let r=ge_read(box,0)
     let origin=if along {r.x} else {r.y}
@@ -304,14 +287,12 @@ pub fn draw_roof(view:[f64],box:[f64],along:bool,flip:bool,section:bool,z:f64,kn
     true
 }
 
-@export("draw_intersects")
-pub fn draw_intersects(a:f64,width:f64,cut:f64) -> bool { a<=cut && a+width>=cut }
+priv fn draw_intersects(a:f64,width:f64,cut:f64) -> bool { a<=cut && a+width>=cut }
 
 // Subtract stair voids from a cut through a plate. At most one new
 // interval can be created by each void. Keep intervals in ascending order
 // even when the stairs arrive unsorted, overlap or span the whole plate.
-@export("draw_plate")
-pub fn draw_plate(view:[f64],holes:[f64],x:f64,width:f64,z:f64,depth:f64,porch:bool,mut out:[f64]) -> i32 {
+priv fn draw_plate(view:[f64],holes:[f64],x:f64,width:f64,z:f64,depth:f64,porch:bool,mut out:[f64]) -> i32 {
     if view.len()!=5 || holes.len()%2!=0 || out.len()!=6+holes.len() {return -1}
     let n:u64=6
     out[4]=x

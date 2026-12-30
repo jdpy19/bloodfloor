@@ -1,0 +1,214 @@
+namespace fieldwork
+
+// BF-UI. Process a navigation command against one current state. Batched
+// events, including loading a revision followed by selecting a sheet, see
+// their predecessor's result. The route carries no draft or credentials.
+priv struct StudioRoute {
+    tab:str,
+    stage:u64,
+    sheet:u64,
+    part:str,
+    panel:str,
+    sidebar:bool,
+    tools:bool,
+    dialog:str
+}
+
+priv fn route_reset(custom:bool) -> StudioRoute {
+    StudioRoute {
+        tab:if custom {"model"} else {"concept"},
+        stage:2,
+        sheet:0,
+        part:"",
+        panel:"model",
+        sidebar:false,
+        tools:false,
+        dialog:""
+    }
+}
+
+priv fn route_caption(dialog:str) -> str {
+    match dialog {
+        "standards" => "Standards & evidence",
+        "intake" => "Import a building",
+        "replace" => "Review building import",
+        "trace" => "Measure a plan image",
+        "projects" => "Projects",
+        "save" => "Save revision",
+        "new" => "New project",
+        "brief" => "Project brief",
+        "check" => "Review finding",
+        "overview" => "Project record",
+        "task" => "Document evidence",
+        "agent" => "AI workspace",
+        "patch" => "Review proposal",
+        "export" => "Export project",
+        "parcel" => "Import lot boundary",
+        "history" => "Revision history",
+        "compare" => "Compare revisions",
+        "ranges" => "Template limits",
+        "schedule" => "Room schedule",
+        "discard" => "Unsaved changes",
+        "help" => "About Fieldwork",
+        "inspiration" => "Design reference",
+        _ => ""
+    }
+}
+
+priv fn route_panel(value:str) -> bool {
+    value=="model" || value=="stage" || value=="checks"
+}
+
+priv fn route_decode(node:std.json.DocNode) -> StudioRoute {
+    if node.len()==0 {return route_reset(false)}
+    StudioRoute {
+        tab:coord_string(node,"tab"),
+        stage:panel_int(node,"stage"),
+        sheet:panel_int(node,"sheet"),
+        part:coord_string(node,"part"),
+        panel:coord_string(node,"panel"),
+        sidebar:nav_flag(node,"sidebar"),
+        tools:nav_flag(node,"showTools"),
+        dialog:coord_string(node,"dialog")
+    }
+}
+
+priv fn route_encode(s:StudioRoute,mut dst:[u8]) -> i32 {
+    let caption=route_caption(s.dialog)
+    if s.dialog!="" && caption=="" {return -1}
+    if s.stage>=8 || s.sheet>=6 || !route_panel(s.panel) {return -1}
+    let result=std.bytes.Bytes.new()
+    result.push_str("{\"tab\":")
+    result.push_str(std.json.encode(s.tab))
+    result.push_str(",\"stage\":${s.stage},\"sheet\":${s.sheet}")
+    result.push_str(",\"part\":")
+    result.push_str(std.json.encode(s.part))
+    result.push_str(",\"panel\":")
+    result.push_str(std.json.encode(s.panel))
+    result.push_str(",\"sidebar\":")
+    result.push_str(std.json.encode(s.sidebar))
+    result.push_str(",\"showTools\":")
+    result.push_str(std.json.encode(s.tools))
+    result.push_str(",\"dialog\":")
+    if s.dialog=="" {result.push_str("null")}
+    else {result.push_str(std.json.encode(s.dialog))}
+    result.push_str(",\"caption\":")
+    result.push_str(std.json.encode(caption))
+    result.push_byte(125)
+    fmt_finish(result,mut dst)
+}
+
+priv fn route_sheet(mut route:StudioRoute,sheet:u64) {
+    route.sheet=sheet
+    route.part=""
+    route.panel="model"
+    route.stage=if sheet==1 {1} else {2}
+}
+
+priv fn route_stage(mut route:StudioRoute,stage:u64) {
+    route.tab="concept"
+    route.stage=stage
+    route.sidebar=false
+    route.tools=true
+    route.panel="stage"
+    route.part=""
+    route.sheet=studio_stage_sheet(stage.to_i32()).to_u64()
+}
+
+priv fn route_destination(tabs:std.json.DocNode,name:str) -> bool {
+    tabs.is_object() && tabs.get(name).is_some()
+}
+
+@export("studio_route")
+pub fn studio_route(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let previous=root.get("state").unwrap_or(root)
+    let event=coord_string(root,"event")
+    let value=root.get("value").unwrap_or(root)
+    let tabs=root.get("destinations").unwrap_or(root)
+    if !previous.is_object() || !tabs.is_object() {return -1}
+    let route=route_decode(previous)
+    let name=value.as_str().unwrap_or("")
+    if event=="reset" {
+        route=route_reset(value.as_bool().unwrap_or(false))
+    } else if event=="go" || event=="tab" {
+        if route_destination(tabs,name) {
+            route.tab=name
+            if event=="go" {
+                route.sidebar=false
+                route.tools=false
+            }
+        }
+    } else if event=="stage" {
+        let stage=value.as_u64().unwrap_or(8)
+        if stage>=8 {return -1}
+        route_stage(mut route,stage)
+    } else if event=="sheet" {
+        route_sheet(mut route,value.as_u64().unwrap_or(6))
+    } else if event=="panel" {
+        route.tools=true
+        route.panel=name
+    } else if event=="part" {
+        route.part=name.clone()
+        if name!="" {
+            route.panel="model"
+            route.tools=true
+        }
+    } else if event=="inspect" {
+        route.sheet=value.get("sheet").unwrap_or(value).as_u64().unwrap_or(6)
+        route.part=coord_string(value,"part")
+        route.dialog="check"
+        route.sidebar=false
+    } else if event=="open" {
+        if route_caption(name)=="" {return -1}
+        route.dialog=name
+        route.sidebar=false
+    } else if event=="close" {
+        route.dialog=""
+    } else if event=="menu" {
+        route.sidebar=value.as_bool().unwrap_or(false)
+    } else if event=="collapse" {
+        route.tools=false
+    } else if event=="escape" {
+        route.sidebar=false
+        route.tools=false
+        route.part=""
+    } else {return -1}
+    if !route_destination(tabs,route.tab) {return -1}
+    route_encode(route,mut dst)
+}
+
+// BF-ACCESS. An external link can select only a project in the owner's
+// list or the built-in sample. Never interpolate arbitrary query text into
+// a revision request. Keep the default when the requested view is unknown.
+@export("studio_link")
+pub fn studio_link(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let projects=root.get("projects").unwrap_or(root)
+    let sheets=root.get("sheets").unwrap_or(root)
+    let tabs=root.get("destinations").unwrap_or(root)
+    if !projects.is_array() || !sheets.is_array() || sheets.len()!=6 || !tabs.is_object() {return -1}
+    let requested=coord_string(root,"project")
+    let tag=coord_string(root,"sheet")
+    let tab=coord_string(root,"view")
+    let id=json_cell(projects,0)
+    if requested=="sample" {id=requested}
+    else {
+        for i in 0..projects.len() {
+            if json_cell(projects,i)==requested {id=requested;break}
+        }
+    }
+    let selected = -1i32
+    for i in 0..sheets.len() {
+        if json_cell(sheets,i)==tag {selected=i.to_i32();break}
+    }
+    let data=std.bytes.Bytes.new()
+    data.push_str("{\"id\":")
+    data.push_str(std.json.encode(id))
+    data.push_str(",\"view\":")
+    data.push_str(std.json.encode(if route_destination(tabs,tab) {tab} else {""}))
+    data.push_str(",\"sheet\":${selected}}")
+    fmt_finish(data,mut dst)
+}

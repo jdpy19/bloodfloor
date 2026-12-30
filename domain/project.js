@@ -1,5 +1,5 @@
-import {blood,text,vector,revisionDiff} from './blood.js';
-import {dateOK,fieldDay as projectDay,validateAttachment} from './field.js';
+import {blood,text,vector,vectors,revisionDiff} from './blood.js';
+import {fieldDay as projectDay} from './field.js';
 import {designExtension,validateCoord,codeVersion} from './contract.js';
 // Public interchange contract. Inputs contain decisions and observations, never verdicts.
 export const version='fieldwork/1';
@@ -26,10 +26,13 @@ export const fields=Object.fromEntries(Object.entries(labels).map(([key,[label,u
 export const optional=['front','rear','side','accuracy','startZ','endZ','run'];
 export const defaults={width:720,depth:480,split:240,hall:96,rise:126,risers:15,tread:10,porch:72,wall:6,pitch:9,height:108,lotW:240,lotD:360,x:84,y:90,front:null,rear:null,side:null,accuracy:null,startZ:null,endZ:null,run:null,points:[]};
 export const designFields=Object.fromEntries(Object.entries(fields).filter(([k])=>!['lotW','lotD','accuracy','front','rear','side','startZ','endZ','run'].includes(k)));
+const observedField=(kind,i,label)=>Object.defineProperties([label,null,null],{
+  1:{get:()=>blood().project_observation(kind,i,false)},2:{get:()=>blood().project_observation(kind,i,true)}
+});
 export const observations={
-  boundary:{label:'Survey precision',help:'Use a surveyor’s reported relative positional accuracy for one pair of points on a single-family residential lot. Leave blank for a parent tract, another use or unknown survey class. Never infer this from the parcel sketch.',values:{distance:['Point distance (ft)',0.001,100000],error:['Relative positional accuracy (ft)',0,1000]}},
-  civil:{label:'Foundation drainage',help:'Use one unobstructed 10 ft transect across pervious soil. Record elevations on one datum, starting at the foundation and moving directly away. Leave blank for paving, barriers, swales or alternative designs.',values:{wall:['At wall (ft)',-1000,20000],out:['10 ft away (ft)',-1000,20000]}},
-  access:{label:'Upper bedroom escape windows',help:'Use the rectangular net clear opening in normal operation for one new above-grade-floor escape window per room. Measure sill height from the finished floor. Leave other cases blank. All values are in inches.',values:Object.fromEntries([2,3].flatMap(i=>[['w'+i,['Bedroom '+i+' · Clear width',0.01,200]],['h'+i,['Clear height',0.01,200]],['s'+i,['Sill height',0,200]]]))}
+  boundary:{label:'Survey precision',help:'Use a surveyor’s reported relative positional accuracy for one pair of points on a single-family residential lot. Leave blank for a parent tract, another use or unknown survey class. Never infer this from the parcel sketch.',values:{distance:observedField(0,0,'Point distance (ft)'),error:observedField(0,1,'Relative positional accuracy (ft)')}},
+  civil:{label:'Foundation drainage',help:'Use one unobstructed 10 ft transect across pervious soil. Record elevations on one datum, starting at the foundation and moving directly away. Leave blank for paving, barriers, swales or alternative designs.',values:{wall:observedField(1,0,'At wall (ft)'),out:observedField(1,1,'10 ft away (ft)')}},
+  access:{label:'Upper bedroom escape windows',help:'Use the rectangular net clear opening in normal operation for one new above-grade-floor escape window per room. Measure sill height from the finished floor. Leave other cases blank. All values are in inches.',values:Object.fromEntries([2,3].flatMap(i=>[['w'+i,observedField(2,0,'Bedroom '+i+' · Clear width')],['h'+i,observedField(2,1,'Clear height')],['s'+i,observedField(2,2,'Sill height')]]))}
 };
 export const tasks='brief reference scope boundary zoning utilities siteplan layout drawings access structure civil mep energy application release permit sitework foundation framing changes rough final corrections asbuilt occupancy turnover'.split(' ');
 export function starter(name='Modern Farmhouse',sample=true){
@@ -40,21 +43,22 @@ const obj=v=>v&&typeof v==='object'&&!Array.isArray(v)&&[null,Object.prototype].
 function exact(v,keys) {
   assert(obj(v)&&Object.keys(v).every(k=>keys.includes(k))&&keys.every(k=>Object.hasOwn(v,k)),'Unexpected or missing field');
 }
-const str=(v,max,min=0)=>typeof v==='string'&&v.length<=max&&v.trim().length>=min;
+const characters=(v,min=0)=>typeof v==='string'&&v.trim().length>=min?v.length:-1;
+const numeric=n=>Number.isFinite(n)?n:Infinity;
+const string=v=>typeof v==='string'?v:'';
 export function checkInputs(p){
   exact(p,Object.keys(defaults));
-  for(const [key,[label]] of Object.entries(fields)){
-    const n=p[key]; if(n===null&&optional.includes(key))continue;
-    const status=text(key,(ptr,len)=>blood().measure_step(ptr,len,Number.isFinite(n)?n:NaN));
-    if(!status)throw Error(label+' must be between '+fields[key][2]+' and '+fields[key][3]);
-    if(status===2)throw Error(key==='tread'?'Use quarter inches for tread depth':key==='risers'?'Use whole risers':'Use whole inches or whole pitch values for '+label);
-  }
-  assert(Number.isFinite(p.wall)&&Number.isFinite(p.height)&&blood().measure_template(p.wall,p.height),'This template uses 6-inch exterior walls and a 108-inch clear ceiling');
-  const a=p.points;
-  assert(Array.isArray(a)&&(!a.length||a.length>=3)&&a.length<=500,'Use a simple polygon with 3–500 vertices');
-  if(a.length){
-    assert(a.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(n=>Number.isFinite(n)&&blood().within_bounds(n,0,20000))),'Invalid lot vertex');
-    assert(vector(a.flat(),(ptr,len)=>blood().measure_extents(ptr,len,p.lotW,p.lotD)),'Parcel extents do not match');
+  const keys=Object.keys(fields),points=p.points;
+  assert(Array.isArray(points)&&points.length<=500,'Use a simple polygon with 3–500 vertices');
+  const scalars=[...keys,'wall','height'].map(k=>p[k]===null?NaN:numeric(p[k]));
+  const vertices=points.flatMap(pt=>Array.isArray(pt)&&pt.length===2?[numeric(pt[0]),numeric(pt[1])]:[NaN,NaN]);
+  const status=vectors([scalars,vertices],blood().project_inputs);
+  if(status<0)throw Error(['','This template uses 6-inch exterior walls and a 108-inch clear ceiling',
+    'Use a simple polygon with 3–500 vertices','Invalid lot vertex','Parcel extents do not match'][-status]);
+  if(status){
+    const key=keys[(status-1)%20],[label,,min,max]=fields[key];
+    if(status<=20)throw Error(label+' must be between '+min+' and '+max);
+    throw Error(key==='tread'?'Use quarter inches for tread depth':key==='risers'?'Use whole risers':'Use whole inches or whole pitch values for '+label);
   }
   return p;
 }
@@ -62,57 +66,43 @@ export function validate(d) {
   const has=Object.hasOwn(d??{},'work');
   exact(d,[...Object.keys(starter()),...(has?['work']:[])]);
   if(has)validateCoord(d.work);
-  assert(d.version===version&&str(d.name,90,1)&&str(d.location,180)&&str(d.notes,5000)&&typeof d.sample==='boolean','Check project format, name and notes');
-  assert(['Unconfirmed','City of Noblesville','Hamilton County','Other'].includes(d.jurisdiction),'Invalid jurisdiction');
+  const lengths=[characters(d.name,1),characters(d.location),characters(d.notes)];
+  const error=text(string(d.jurisdiction),(a,n)=>vector(lengths,(p,m)=>
+    blood().project_header(a,n,p,m,d.version===version&&typeof d.sample==='boolean')));
+  assert(!error,['','Check project format, name and notes','Invalid jurisdiction'][error]);
   checkInputs(d.p);
   assert(obj(d.records),'Missing record collection');
-  // Reject a backup that assigns conflicting names, sizes or hashes to a
-  // stored file before any attempt to fetch the linked evidence.
-  const attachments=new Map();
-  if(has)for(const row of [...d.work.field.plans,...d.work.field.events]){
-    if(row.file)attachments.set(row.file.id,row.file);
+  // Preserve unknowns. JSON must not convert an invalid measurement or
+  // missing property into a valid null reading, date or attachment.
+  const files=has?[...d.work.field.plans,...d.work.field.events].map(r=>r.file).filter(Boolean):[];
+  const packet=JSON.stringify([d.records,files,tasks],function(k,v){
+    // Flight arrays accept only finite values. Let Blood diagnose a
+    // missing or malformed tread rather than discarding the whole record.
+    if(Array.isArray(this)&&typeof v==='number'&&!Number.isFinite(v))return null;
+    assert(this[k]===v&&(v===null||typeof v==='boolean'||typeof v==='string'||Number.isFinite(v)||
+      Array.isArray(v)||obj(v)),'Unexpected or missing field');
+    return v;
+  });
+  const today=Number(projectDay().replaceAll('-',''));
+  const issue=text(packet,(p,n)=>blood().project_evidence(p,n,today));
+  if(issue>=16){
+    const [label,min,max]=Object.values(observations).flatMap(o=>Object.values(o.values))[issue-16];
+    throw Error(label+' must be between '+min+' and '+max);
   }
-  for(const [key,r] of Object.entries(d.records)){
-    assert(tasks.includes(key),'Unrecognized evidence milestone');
-    const observed=key==='final'&&Object.hasOwn(r??{},'readings');
-    const hasValues=Object.hasOwn(observations,key)&&Object.hasOwn(r??{},'values');
-    if(hasValues){
-      const config=observations[key].values;
-      exact(r.values,Object.keys(config));
-      for(const [k,[label,min,max]] of Object.entries(config)){
-        const n=r.values[k];
-        assert(n===null||(Number.isFinite(n)&&blood().within_bounds(n,min,max)),label+' must be between '+min+' and '+max);
-      }
-    }
-    exact(r,['note','by','date','file','basis',...(observed?['readings']:[]),...(hasValues?['values']:[]),...(Object.hasOwn(r??{},'blocked')?['blocked']:[])]);
-    assert(!Object.hasOwn(r,'blocked')||typeof r.blocked==='boolean','Invalid record status');
-    if(observed){
-      exact(r.readings,['risers','treads']);
-      const {risers,treads}=r.readings;
-      assert([risers,treads].every(a=>Array.isArray(a)&&a.length<=30&&a.every(Number.isFinite))&&
-        vector(risers,(a,n)=>vector(treads,(b,m)=>blood().measure_flight(a,n,b,m))),'Use 2–30 positive riser heights and one fewer tread depths, all in inches.');
-    }
-    assert(str(r.note,2400,3)&&str(r.by,120,1)&&dateOK(r.date)&&r.date<=projectDay(),'Provide a reference, responsible person and valid date');
-    assert(typeof r.basis==='string'&&/^[a-f0-9]{64}$/.test(r.basis),'Invalid evidence revision');
-    if(r.file!==null){
-      validateAttachment(r.file);
-      const old=attachments.get(r.file.id);
-      assert(!old||Object.keys(r.file).every(k=>old[k]===r.file[k]),'Conflicting file references.');
-      attachments.set(r.file.id,r.file);
-    }
-  }
+  assert(!issue,['','Unrecognized evidence milestone','Unexpected or missing field','Invalid record status',
+    'Provide a reference, responsible person and valid date','Invalid evidence revision',
+    'Use 2–30 positive riser heights and one fewer tread depths, all in inches.',
+    'Unexpected or missing plan or field property.','Check the uploaded document, type, size and digest.',
+    'Conflicting file references.'][issue]);
   return d;
 }
 export function propose(d,patch){
   validate(d);
   assert(obj(patch)&&Object.keys(patch).length>0,'Supply at least one parameter');
-  let locked=false;
-  for(const k of Object.keys(patch)){
-    const status=text(k,(p,n)=>blood().revision_parameter(p,n,!!d.work?.model,patch[k]!==d.p[k]));
-    assert(status,'Cannot change '+k+' in an agent proposal');
-    if(status===2)locked=true;
-  }
-  if(locked)throw Error('This project uses an edited building. Propose object changes in the building model.');
+  const changes=Object.keys(patch).map(k=>[k,+(patch[k]!==d.p[k])]);
+  const status=text(JSON.stringify(changes),(p,n)=>blood().project_patch(p,n,!!d.work?.model));
+  if(status>0)throw Error('Cannot change '+changes[status-1][0]+' in an agent proposal');
+  assert(status===0,'This project uses an edited building. Propose object changes in the building model.');
   return validate(structuredClone({...d,p:{...d.p,...patch}}));
 }
 const dimensions=d=>Object.fromEntries(Object.keys(fields).map(k=>[k,d.p[k]]));

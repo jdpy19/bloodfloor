@@ -1,0 +1,114 @@
+namespace fieldwork
+
+// BF-UI. A view is a tree of [tag, properties, ...children]. The only
+// dynamic leaf type is text. No HTML strings, scripts, executable event
+// bodies, or serialized application objects travel to the host renderer.
+// A slot names a host component registered at its call site, e.g. the
+// file picker or local image. Actions likewise address local callbacks.
+priv struct Ui {
+    data:std.bytes.Bytes,
+    depth:u64,
+    attributes:bool,
+    valid:bool
+}
+
+priv fn ui_new() -> Ui {
+    Ui {data:std.bytes.Bytes.new(),depth:0,attributes:false,valid:true}
+}
+
+priv fn ui_content(mut ui:Ui) {
+    if ui.attributes {
+        ui.data.push_byte(125)
+        ui.attributes=false
+    }
+}
+
+priv fn ui_open(mut ui:Ui,tag:str,classes:str) {
+    ui_content(mut ui)
+    if ui.depth>0 {ui.data.push_byte(44)}
+    else if ui.data.len()>0 {ui.valid=false}
+    ui.data.push_str("[")
+    ui.data.push_str(std.json.encode(tag))
+    ui.data.push_str(",{\"className\":")
+    ui.data.push_str(std.json.encode(classes))
+    ui.attributes=true
+    ui.depth+=1
+}
+
+priv fn ui_key(mut ui:Ui,name:str) {
+    if !ui.attributes {ui.valid=false}
+    ui.data.push_byte(44)
+    ui.data.push_str(std.json.encode(name))
+    ui.data.push_byte(58)
+}
+
+priv fn ui_prop(mut ui:Ui,name:str,value:str) {
+    ui_key(mut ui,name)
+    ui.data.push_str(std.json.encode(value))
+}
+
+priv fn ui_flag(mut ui:Ui,name:str,flag:bool) {
+    ui_key(mut ui,name)
+    ui.data.push_str(if flag {"true"} else {"false"})
+}
+
+priv fn ui_number(mut ui:Ui,name:str,n:u64) {
+    ui_key(mut ui,name)
+    fmt_uint(mut ui.data,n)
+}
+
+priv fn ui_text(mut ui:Ui,content:str) {
+    ui_content(mut ui)
+    ui.data.push_byte(44)
+    ui.data.push_str(std.json.encode(content))
+}
+
+priv fn ui_end(mut ui:Ui) {
+    if ui.depth==0 {ui.valid=false;return}
+    ui_content(mut ui)
+    ui.data.push_byte(93)
+    ui.depth-=1
+}
+
+priv fn ui_label(mut ui:Ui,tag:str,classes:str,content:str) {
+    ui_open(mut ui,tag,classes)
+    ui_text(mut ui,content)
+    ui_end(mut ui)
+}
+
+priv fn ui_slot(mut ui:Ui,name:str) {
+    ui_open(mut ui,"slot","")
+    ui_prop(mut ui,"name",name)
+    ui_end(mut ui)
+}
+
+priv fn ui_button(mut ui:Ui,classes:str,action:str) {
+    ui_open(mut ui,"button",classes)
+    ui_prop(mut ui,"type","button")
+    ui_prop(mut ui,"click",action)
+}
+
+priv fn ui_option(mut ui:Ui,value:str,label:str) {
+    ui_open(mut ui,"option","")
+    ui_prop(mut ui,"value",value)
+    ui_text(mut ui,label)
+    ui_end(mut ui)
+}
+
+priv fn ui_finish(mut_view:Ui,mut dst:[u8]) -> i32 {
+    if !mut_view.valid || mut_view.attributes || mut_view.depth!=0 || mut_view.data.len()==0 {return -1}
+    fmt_finish(mut_view.data,mut dst)
+}
+
+test "mismatched view boundaries and properties after child content are refused" {
+    let ui=ui_new()
+    let out=[0u8;64]
+    ui_open(mut ui,"div","")
+    ui_text(mut ui,"<b>")
+    ui_prop(mut ui,"id","late")
+    ui_end(mut ui)
+    assert ui_finish(ui,mut out)<0
+    let empty=ui_new()
+    ui_end(mut empty)
+    assert ui_finish(empty,mut out)<0
+}

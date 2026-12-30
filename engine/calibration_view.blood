@@ -1,0 +1,232 @@
+namespace fieldwork
+
+// BF-MODEL, BF-UI. A reference segment can calibrate just one chosen
+// template dimension. Keep the guide, editable limits and apply action
+// in the same view that reports the measurement. Image bytes stay local.
+priv fn cal_marker(i:u64) -> str {
+    let ids=["A","B","C","D"]
+    ids[i].clone()
+}
+
+priv fn cal_advice(kind:u64,lo:u64,hi:u64) -> str {
+    match kind {
+        0 => "Choose two distinct points for A and B.",
+        1 => "Choose two distinct points for C and D.",
+        2 => "Enter a positive reference length.",
+        3 => "Place both pairs inside the image.",
+        4 => "Template range is ${lo}–${hi} inches.",
+        5 => "This matches the current plan.",
+        _ => "Rounded to the nearest inch."
+    }
+}
+
+priv fn cal_guide(field:str) -> str {
+    if field=="width" {return "Measure the exterior from the west wall to the east wall."}
+    if field=="depth" {return "Measure the north and south outside faces, excluding the porch."}
+    if field=="porch" {return "Measure from the south wall to the outer edge of the porch."}
+    "Measure from the west exterior face to the first partition centerline."
+}
+
+priv fn cal_intro(mut ui:Ui,file:bool,image:bool,error:str) {
+    ui_open(mut ui,"p","calIntro")
+    ui_text(mut ui,"Use a flat, uniformly scaled plan with a verified dimension. ")
+    ui_label(mut ui,"strong","","Perspective photos and AI images cannot establish scale.")
+    ui_end(mut ui)
+    ui_slot(mut ui,"picker")
+    ui_open(mut ui,"div","row")
+    ui_button(mut ui,"outline","choose")
+    ui_text(mut ui,if file {"Replace image"} else {"Choose image"})
+    ui_end(mut ui)
+    if file {
+        ui_button(mut ui,"plain","remove")
+        ui_text(mut ui,"Remove")
+        ui_end(mut ui)
+    } else {ui_label(mut ui,"small","","PNG, JPEG or WebP")}
+    ui_end(mut ui)
+    ui_label(mut ui,"small","calPrivate","The image stays on this device. Only the dimension you apply enters the project.")
+    if error!="" {
+        ui_open(mut ui,"p","calError")
+        ui_prop(mut ui,"role","alert")
+        ui_text(mut ui,error)
+        ui_end(mut ui)
+    } else if file && !image {
+        ui_open(mut ui,"p","")
+        ui_prop(mut ui,"role","status")
+        ui_text(mut ui,"Opening image…")
+        ui_end(mut ui)
+    }
+}
+
+priv fn cal_number(mut ui:Ui,name:str,value:str) {
+    ui_open(mut ui,"input","control")
+    ui_prop(mut ui,"type","number")
+    ui_prop(mut ui,"step","any")
+    ui_prop(mut ui,"min","0")
+    ui_prop(mut ui,"inputMode","decimal")
+    ui_prop(mut ui,"value",value)
+    ui_prop(mut ui,"change",name)
+}
+
+priv fn cal_controls(mut ui:Ui,header:std.json.DocNode,labels:std.json.DocNode) {
+    let inches=header.get("unit").unwrap_or(header).as_u64().unwrap_or(1)==1
+    let target=coord_string(header,"target")
+    ui_open(mut ui,"div","calPair")
+    ui_open(mut ui,"label","formLabel")
+    ui_text(mut ui,"Known A–B length")
+    cal_number(mut ui,"reference",coord_string(header,"known"))
+    ui_prop(mut ui,"placeholder",if inches {"e.g. 120"} else {"e.g. 10"})
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"label","formLabel")
+    ui_text(mut ui,"Reference unit")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"value",if inches {"1"} else {"12"})
+    ui_prop(mut ui,"change","unit")
+    ui_option(mut ui,"1","Inches")
+    ui_option(mut ui,"12","Feet")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"label","formLabel")
+    ui_text(mut ui,"Measure C–D")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"change","target")
+    ui_prop(mut ui,"value",target)
+    for field in ["width","depth","porch","split"] {
+        ui_option(mut ui,field,coord_string(labels,field))
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_label(mut ui,"small","",cal_guide(target))
+}
+
+priv fn cal_markers(mut ui:Ui,active:u64,values:std.json.DocNode) {
+    ui_open(mut ui,"div","row calActions")
+    ui_open(mut ui,"div","calMarkers")
+    ui_prop(mut ui,"role","group")
+    ui_prop(mut ui,"aria-label","Choose a point to place")
+    for i in 0..4u64 {
+        let marker=cal_marker(i)
+        ui_button(mut ui,if i<2 {"outline calFirst"} else {"outline calSecond"},"activate")
+        ui_number(mut ui,"arg",i)
+        ui_prop(mut ui,"aria-label","Place point ${marker}")
+        ui_flag(mut ui,"aria-pressed",i==active)
+        let placed=values.at(7+i).unwrap_or(values).as_u64().unwrap_or(0)==1
+        ui_text(mut ui,if placed {"${marker} ✓"} else {marker})
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_button(mut ui,"plain","reset")
+    ui_text(mut ui,"Reset")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    let tone=if active<2 {"calStep calFirst"} else if active<4 {"calStep calSecond"} else {"calStep"}
+    ui_open(mut ui,"div",tone)
+    ui_prop(mut ui,"role","status")
+    if active<4 {
+        let marker=cal_marker(active)
+        let action=if active<2 {"known length"} else {"new measurement"}
+        ui_text(mut ui,"Tap ${marker} · ${action}")
+    } else {ui_text(mut ui,"Select a point above to reposition it.")}
+    ui_end(mut ui)
+}
+
+priv fn cal_points(mut ui:Ui,points:std.json.DocNode,w:u64,h:u64,zoom:u64) {
+    ui_slot(mut ui,"image")
+    ui_open(mut ui,"div","row calZoom")
+    ui_label(mut ui,"small","","${w} × ${h} px")
+    ui_open(mut ui,"div","")
+    for scale in [1u64,2,4] {
+        ui_button(mut ui,"plain","zoom")
+        ui_number(mut ui,"arg",scale)
+        ui_flag(mut ui,"aria-pressed",zoom==scale)
+        ui_text(mut ui,"${scale}×")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"details","calPoints")
+    ui_label(mut ui,"summary","","Enter or refine pixel coordinates")
+    ui_label(mut ui,"small","","Origin at top left. X increases right, Y down.")
+    for i in 0..4u64 {
+        let marker=cal_marker(i)
+        let pair=points.at(i).unwrap_or(points)
+        ui_open(mut ui,"div","")
+        ui_label(mut ui,"strong",if i<2 {"calFirst"} else {"calSecond"},marker.clone())
+        for k in 0..2u64 {
+            let axis=if k==0 {"X"} else {"Y"}
+            let cell=pair.at(k).unwrap_or(pair)
+            let value=if cell.as_u64() is .Some(n) {"${n}"} else {cell.as_str().unwrap_or("")}
+            cal_number(mut ui,"point",value)
+            ui_number(mut ui,"arg",2*i+k)
+            ui_number(mut ui,"max",if k==0 {w} else {h})
+            ui_prop(mut ui,"aria-label","${marker} ${axis} pixels")
+            ui_prop(mut ui,"placeholder",axis)
+            ui_end(mut ui)
+        }
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn cal_length(n:u64) -> str {"${n/12}′ ${n%12}″"}
+
+priv fn cal_result(mut ui:Ui,info:std.json.DocNode,title:str,values:std.json.DocNode) {
+    let result=values.at(3).unwrap_or(values).as_f64().unwrap_or(std.f64.NAN)
+    let rounded=values.at(4).unwrap_or(values).as_u64().unwrap_or(0)
+    let reason=values.at(6).unwrap_or(values).as_u64().unwrap_or(3)
+    let current=info.get("current").unwrap_or(info).as_u64().unwrap_or(0)
+    let low=info.get("lo").unwrap_or(info).as_u64().unwrap_or(0)
+    let high=info.get("hi").unwrap_or(info).as_u64().unwrap_or(0)
+    let allowed=reason==5 || reason==6
+    ui_open(mut ui,"div",if allowed {"calResult calValid"} else {"calResult"})
+    ui_prop(mut ui,"aria-live","polite")
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"strong","",title)
+    ui_label(mut ui,"small","","Current ${cal_length(current)}")
+    ui_end(mut ui)
+    if result.is_finite() {
+        let raw=std.bytes.Bytes.new()
+        fmt_fixed(mut raw,result,2,false)
+        let label=raw.to_str() ?? ""
+        let extra=if allowed {" · ${cal_length(rounded)}"} else {""}
+        ui_label(mut ui,"strong","","${label}″${extra}")
+    }
+    ui_label(mut ui,"small",if result.is_finite() && !allowed {"calError"} else {""},cal_advice(reason,low,high))
+    ui_end(mut ui)
+    ui_open(mut ui,"div","actions calApply")
+    ui_button(mut ui,"primary","apply")
+    ui_flag(mut ui,"disabled",reason!=6)
+    ui_text(mut ui,if reason==6 {"Apply ${rounded}″"} else {"Apply measurement"})
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+@export("calibration_view")
+pub fn calibration_view(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_object() {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    let w=root.get("w").unwrap_or(root).as_u64().unwrap_or(0)
+    let h=root.get("h").unwrap_or(root).as_u64().unwrap_or(0)
+    let image=w>0 && h>0
+    cal_intro(mut ui,nav_flag(root,"file"),image,coord_string(root,"error"))
+    if image {
+        let labels=root.get("labels").unwrap_or(root)
+        let points=root.get("points").unwrap_or(root)
+        let values=root.get("values").unwrap_or(root)
+        if !values.is_array() || values.len()!=19 || !points.is_array() || points.len()!=4 {return -1}
+        let active=root.get("active").unwrap_or(root).as_u64().unwrap_or(4)
+        let zoom=root.get("zoom").unwrap_or(root).as_u64().unwrap_or(1)
+        let field=coord_string(root,"target")
+        if field!="width" && field!="depth" && field!="split" && field!="porch" {return -1}
+        cal_controls(mut ui,root,labels)
+        cal_markers(mut ui,active,values)
+        cal_points(mut ui,points,w,h,zoom)
+        cal_result(mut ui,root,coord_string(labels,field),values)
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

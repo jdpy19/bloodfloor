@@ -1,0 +1,196 @@
+namespace fieldwork
+
+// BF-UI / BF-TRACE. Bound inputs share the project field limits. A missing
+// reading remains a blank control. Never substitute a zero measurement.
+priv fn task_control(mut ui:Ui,key:str,label:str,value:str,max:u64,date:str,placeholder:str,multi:bool) {
+    ui_open(mut ui,"label","formLabel")
+    ui_text(mut ui,label)
+    ui_open(mut ui,if multi {"textarea"} else {"input"},if key=="note" {"control short"} else {"control"})
+    if date!="" {
+        ui_prop(mut ui,"type","date")
+        ui_prop(mut ui,"max",date)
+    } else if !multi {ui_prop(mut ui,"type","text")}
+    ui_prop(mut ui,"change",if key=="summary" {"text"} else {"edit"})
+    ui_prop(mut ui,"arg",key)
+    ui_prop(mut ui,"value",value)
+    ui_number(mut ui,"maxLength",max)
+    if placeholder!="" {ui_prop(mut ui,"placeholder",placeholder)}
+    if key=="summary" {ui_flag(mut ui,"autoFocus",true)}
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn task_brief(mut ui:Ui,root:std.json.DocNode,create:bool) {
+    let form=root.get("form").unwrap_or(root)
+    let name=coord_string(form,"name")
+    task_control(mut ui,"name","Project name",name,90,"","",false)
+    task_control(mut ui,"location","Site or location",coord_string(form,"location"),180,"","",false)
+    if create {
+        ui_label(mut ui,"p","","The starting layout is conceptual. Confirm all dimensions and site assumptions.")
+        dialog_actions(mut ui,root,"Create draft",dialog_blank(name))
+        return
+    }
+    ui_open(mut ui,"label","formLabel")
+    ui_text(mut ui,"Review jurisdiction")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"change","edit")
+    ui_prop(mut ui,"arg","jurisdiction")
+    ui_prop(mut ui,"value",coord_string(form,"jurisdiction"))
+    for authority in ["Unconfirmed","City of Noblesville","Hamilton County","Other"] {
+        ui_option(mut ui,authority,authority)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_label(mut ui,"p","","Checks use selected Indiana rules for a new residence. Confirm the applicable code and jurisdiction with the relevant authority.")
+    task_control(mut ui,"notes","Brief, constraints and goals",coord_string(form,"notes"),5000,"","",true)
+    dialog_actions(mut ui,root,"Update brief",false)
+}
+
+priv fn task_save(mut ui:Ui,root:std.json.DocNode) {
+    let summary=root.get("summary").unwrap_or(root)
+    let name=coord_string(root,"name")
+    let revision=panel_int(root,"rev")+1
+    let text=coord_string(root,"text")
+    let failed=panel_int(summary,"fail")
+    let passed=panel_int(summary,"pass")
+    let count=panel_int(root,"total")
+    if count<failed || count-failed<passed {ui.valid=false;return}
+    let unresolved=count-failed-passed
+    let discrepancies=panel_int(root,"discrepancies")
+    ui_label(mut ui,"p","","${name} · Revision ${revision}")
+    task_control(mut ui,"summary","Change summary",text,160,"","Describe the change",false)
+    ui_label(mut ui,"p","","Failed checks · ${failed} / Manual or unresolved · ${unresolved} / Field discrepancies · ${discrepancies}. Saves retain the model and evidence history. This never issues a construction approval.")
+    dialog_actions(mut ui,root,"Save revision",dialog_blank(text))
+}
+
+priv fn task_observations(mut ui:Ui,group:std.json.DocNode,form:std.json.DocNode) {
+    let schema=group.get("values").unwrap_or(group)
+    let values=form.get("values").unwrap_or(form)
+    ui_label(mut ui,"h4","",coord_string(group,"label"))
+    ui_label(mut ui,"p","",coord_string(group,"help"))
+    ui_open(mut ui,"div","observe")
+    let fields=schema.fields()
+    while fields.next(schema) is .Some(item) {
+        let key=item.key_str()
+        let field=item.value
+        ui_open(mut ui,"label","formLabel")
+        ui_text(mut ui,json_cell(field,0))
+        ui_open(mut ui,"input","control")
+        ui_prop(mut ui,"type","number")
+        ui_prop(mut ui,"step","any")
+        ui_prop(mut ui,"min",code_number(field.at(1).unwrap_or(field).as_f64().unwrap_or(0.0)))
+        ui_prop(mut ui,"max",code_number(field.at(2).unwrap_or(field).as_f64().unwrap_or(0.0)))
+        ui_prop(mut ui,"placeholder","Unknown")
+        ui_prop(mut ui,"change","observe")
+        ui_prop(mut ui,"arg",key)
+        let value=values.get(key).unwrap_or(values)
+        ui_prop(mut ui,"value",if value.as_f64() is .Some(n) {code_number(n)} else {""})
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn task_flight(mut ui:Ui,root:std.json.DocNode) {
+    let count=panel_int(root,"risers")
+    if count<1 {ui.valid=false;return}
+    let measures=root.get("measures").unwrap_or(root)
+    ui_label(mut ui,"h4","","Optional stair measurements")
+    ui_label(mut ui,"p","","Report one full straight flight, bottom to top. Enter decimal inches separated by commas. The design has ${count} risers and ${count-1} treads. Leave both blank if unknown.")
+    for field in ["risers","treads"] {
+        ui_open(mut ui,"label","formLabel")
+        ui_text(mut ui,if field=="risers" {"Measured riser heights"} else {"Measured tread depths"})
+        ui_open(mut ui,"textarea","control short")
+        ui_prop(mut ui,"value",coord_string(measures,field))
+        ui_number(mut ui,"maxLength",500)
+        ui_prop(mut ui,"change","measure")
+        ui_prop(mut ui,"arg",field)
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+}
+
+// BF-FILES. A selected file is local until recording succeeds. Only expose
+// a download for a validated local file identifier from a saved record.
+priv fn task_file(mut ui:Ui,root:std.json.DocNode,form:std.json.DocNode) {
+    let upload=coord_string(root,"upload")
+    let file=form.get("file").unwrap_or(form)
+    let id=rev_id(file)
+    if upload=="" && id!="" {
+        if !service_uuid(std.bytes.of_str(id).view_of()) {ui.valid=false;return}
+        ui_open(mut ui,"a","textlink")
+        ui_flag(mut ui,"download",true)
+        ui_prop(mut ui,"href","/api/files?id=${id}")
+        ui_text(mut ui,coord_string(file,"name"))
+        ui_slot(mut ui,"download")
+        ui_end(mut ui)
+    }
+    if upload!="" {panel_action(mut ui,"plain","clear","","","Clear selected file")}
+    else if id!="" {panel_action(mut ui,"plain","detach","","","Detach file from draft")}
+    ui_label(mut ui,"p","",if upload!="" {upload} else {"Optional JPG, PNG, WebP or PDF up to 12 MB."})
+    ui_slot(mut ui,"picker")
+    ui_label(mut ui,"p","","Recording uploads the file to private storage. It stays there even if you discard this draft or detach it later.")
+}
+
+priv fn task_evidence(mut ui:Ui,root:std.json.DocNode) {
+    let task=root.get("task").unwrap_or(root)
+    let form=root.get("form").unwrap_or(root)
+    let note=coord_string(form,"note")
+    let author=coord_string(form,"by")
+    ui_label(mut ui,"span","caps",coord_string(task,"role"))
+    ui_label(mut ui,"h2","",coord_string(task,"title"))
+    ui_label(mut ui,"p","",coord_string(task,"detail"))
+    if coord_string(task,"url")!="" {ui_slot(mut ui,"source")}
+    if form.get("basis").is_some() && coord_string(form,"basis")!=coord_string(root,"hash") {
+        ui_label(mut ui,"p","notice","The design changed. Recheck the record against this revision before confirming.")
+    }
+    ui_open(mut ui,"label","formLabel")
+    ui_text(mut ui,"Status")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"value",if nav_flag(form,"blocked") {"issue"} else {"recorded"})
+    ui_prop(mut ui,"change","status")
+    ui_option(mut ui,"recorded","On file")
+    ui_option(mut ui,"issue","Open issue · Follow up")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    task_control(mut ui,"note","Record or reference",note,2400,"","Record number, scope, decision or unresolved items",true)
+    ui_open(mut ui,"div","row two")
+    task_control(mut ui,"by","Responsible person",author,120,"","",false)
+    task_control(mut ui,"date","Evidence date",coord_string(form,"date"),120,coord_string(root,"today"),"",false)
+    ui_end(mut ui)
+    if root.get("observations") is .Some(group) {task_observations(mut ui,group,form)}
+    if rev_id(task)=="final" && !nav_flag(root,"custom") {task_flight(mut ui,root)}
+    task_file(mut ui,root,form)
+    dialog_actions(mut ui,root,"Record evidence",dialog_blank(author) || dialog_blank(note))
+}
+
+@export("studio_dialog")
+pub fn studio_dialog(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let mode=coord_string(root,"dialog")
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    if mode=="new" || mode=="brief" {task_brief(mut ui,root,mode=="new")}
+    else if mode=="save" {task_save(mut ui,root)}
+    else if mode=="task" {task_evidence(mut ui,root)}
+    else if mode=="discard" {
+        ui_label(mut ui,"p","","Opening another project will discard this draft. Export a backup or save it first.")
+        panel_action(mut ui,"textlink","dialog","save","","Save this draft")
+        dialog_actions(mut ui,root,"Discard changes",false)
+    } else if mode=="projects" {dialog_projects(mut ui,root.get("rows").unwrap_or(root))}
+    else if mode=="history" {dialog_history(mut ui,root)}
+    else if mode=="overview" {dialog_record(mut ui,root.get("log").unwrap_or(root))}
+    else if mode=="export" {dialog_export(mut ui,root)}
+    else if mode=="compare" {dialog_compare(mut ui,root)}
+    else if mode=="schedule" {dialog_schedule(mut ui,root)}
+    else if mode=="ranges" {dialog_ranges(mut ui,root.get("fields").unwrap_or(root))}
+    else if mode=="check" {dialog_check(mut ui,root)}
+    else if mode=="help" {dialog_help(mut ui,coord_string(root,"policy"))}
+    else if mode=="inspiration" {dialog_inspiration(mut ui)}
+    else if mode=="agent" || mode=="intake" || mode=="parcel" {dialog_input(mut ui,root,mode)}
+    else if mode=="patch" || mode=="replace" {dialog_proposal(mut ui,root,mode=="replace")}
+    else {return -1}
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

@@ -1,0 +1,305 @@
+namespace fieldwork
+
+// BF-AGENT. Stable command numbers are also serializer selectors in
+// work-cli.mjs. Reduced packets cannot claim access to withheld evidence.
+priv fn command_name(kind:i32) -> str {
+    match kind {
+        1 => "standards review", 2 => "model validate", 3 => "codes verify",
+        4 => "structural analyze", 5 => "systems analyze", 6 => "civil analyze",
+        7 => "clashes detect", 8 => "proposal create", 9 => "drawings generate",
+        10 => "permit review", 11 => "release check", 12 => "field export",
+        13 => "drawings dxf", 14 => "drawings gallery",
+        _ => ""
+    }
+}
+
+@export("cli_commands")
+pub fn cli_commands(mut out:[u8]) -> i32 {
+    let names = std.bytes.Bytes.new()
+    for i in 1i32..15i32 {
+        if i > 1 { names.push_str("\n") }
+        names.push_str(command_name(i))
+    }
+    seed_result(names.view_of(),mut out)
+}
+
+// argc excludes the first word. -1 is a direct API call with a resolved
+// command, and enforces caller scope before computing any private report.
+@export("cli_route")
+pub fn cli_route(action:[u8], argc:i32, agent:bool) -> i32 {
+    command_route(action,argc,agent)
+}
+
+priv fn command_route(action:[u8],argc:i32,agent:bool) -> i32 {
+    for i in 1i32..15i32 {
+        if std.bytes.eq(action,std.bytes.of_str(command_name(i)).view_of()) {
+            if agent && !(i == 2 || i == 7 || i == 8 || i == 9 || i == 13 || i == 14) { return -1 }
+            let expected = if i == 8 { 3i32 } else { 2i32 }
+            if argc != -1 && argc != expected { return 0 }
+            return i
+        }
+    }
+    if argc == 1 && std.bytes.eq(action,b"verify") { return 20 }
+    if argc == 2 && std.bytes.eq(action,b"propose") { return 21 }
+    if argc == 2 && std.bytes.eq(action,b"export html") { return 22 }
+    if argc == 3 && std.bytes.eq(action,b"export svg") { return 23 }
+    if argc == 2 && std.bytes.eq(action,b"export dxf") { return 24 }
+    if argc == 2 && std.bytes.eq(action,b"export ifc") { return 25 }
+    0
+}
+
+// The dispatcher asks for one of three proposal shapes. A complete
+// envelope must retain the project's exact revision identity.
+@export("cli_edit")
+pub fn cli_edit(changes:bool,objects:bool,fields:i32,legacy:bool,current:bool) -> i32 {
+    if legacy {
+        if !changes {return 3}
+        return if current {4} else {-3}
+    }
+    if !changes && !objects { return 0 }
+    if changes && objects { return -1 }
+    if fields==1 {1} else if current {2} else {-2}
+}
+
+priv fn command_hex(bytes:[u8], uuid:bool) -> bool {
+    let size = if uuid { 36u64 } else { 64u64 }
+    if bytes.len() != size { return false }
+    for i in 0..size {
+        let ch = bytes[i]
+        if uuid && (i == 8 || i == 13 || i == 18 || i == 23) {
+            if ch != 45 { return false }
+        } else if !((ch >= 48 && ch <= 57) || (ch >= 97 && ch <= 102) || (uuid && ch >= 65 && ch <= 70)) {
+            return false
+        }
+    }
+    true
+}
+
+// The two leading tokens are command names. Input filenames and inline
+// private documents never need to enter the parser. A command must be
+// well-formed before the host opens any file or reads stdin.
+priv fn command_request(first:[u8],second:[u8],argc:i32,options:[f64]) -> i32 {
+    if options.len()!=5 {return 0}
+    for flag in options[..4] {if !review_index(flag,1.0) {return 0}}
+    if options[0]==1.0 || std.bytes.eq(first,b"help") {return 30}
+    if options[1]!=options[2] {return -2}
+    if argc==0 && std.bytes.eq(first,b"sample") && options[1]==0.0 && options[3]==0.0 {return 31}
+    if argc<1 || argc>3 || first.len()>20 {return 0}
+    let action=std.bytes.Bytes.new()
+    action.push_bytes(first)
+    if !std.bytes.eq(first,b"verify") && !std.bytes.eq(first,b"propose") {
+        if second.len()>20 {return 0}
+        action.push_byte(32)
+        action.push_bytes(second)
+    }
+    let kind=command_route(action.view_of(),argc,false)
+    if kind==0 {return 0}
+    if !review_index(options[4],1.0) {return -3}
+    kind
+}
+
+// File locations are a property of the grammar. Only the host reads the
+// selected files and parses options using the Node argument parser.
+@export("cli_request")
+pub fn cli_request(first:[u8],second:[u8],argc:i32,flags:[f64],mut dst:[u8]) -> i32 {
+    let kind=command_request(first,second,argc,flags)
+    let out=std.bytes.Bytes.new()
+    let index=if kind==20 || kind==21 {0i32} else {1i32}
+    let error=match kind {
+        -2 => "Use --project and --base together",
+        -3 => "Only one JSON stream may use stdin",
+        _ => ""
+    }
+    out.push_str("{\"kind\":$kind,\"index\":$index,\"error\":\"$error\"}")
+    fmt_finish(out,mut dst)
+}
+
+// Edited buildings always use the coordinated proposal path. Legacy
+// concept exports are valid only for an unedited template. Verify calls
+// with a work record need all disciplines, even on a template building.
+priv fn command_mode(kind:i32,work:i32) -> i32 {
+    if work<0 || work>2 {return 0}
+    if kind>=1 && kind<=14 {return kind}
+    if kind==20 {return if work==0 {20} else {26}}
+    if kind==21 {return if work==2 {8} else {21}}
+    if kind>=22 && kind<=25 && work!=2 {return kind}
+    0
+}
+
+@export("cli_mode")
+pub fn cli_mode(kind:i32,has_work:bool,edited:bool,mut dst:[u8]) -> i32 {
+    let work=if edited {2} else if has_work {1} else {0}
+    let mode=command_mode(kind,work)
+    let command=command_name(mode)
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"allowed\":${mode!=0},\"command\":\"$command\",\"edit\":${mode==8},\"coordinated\":${mode==26}}")
+    fmt_finish(out,mut dst)
+}
+
+priv fn command_revision(raw:[u8],base:f64) -> bool {
+    if raw.len()==0 {return false}
+    let value=0u64
+    for c in raw {
+        if c<48 || c>57 {return false}
+        value=value*10+c.to_u64()-48
+        if value>9007199254740991 {return false}
+    }
+    value.to_f64()==base
+}
+
+// null for both optional arguments means no explicit target override.
+// Never accept a numeric string in a reduced packet's revision slot.
+@export("cli_identity")
+pub fn cli_identity(packet:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return 1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=6 {return 1}
+    let project=eng_label(root,0)
+    let label=std.bytes.of_str(project)
+    if !std.text.eq_ignore_ascii_case(project,"sample") && !command_hex(label.view_of(),true) {return 1}
+    let base=root.at(1).unwrap_or(root).as_f64().unwrap_or(std.f64.NAN)
+    if !review_index(base,9007199254740991.0) {return 2}
+    if !command_hex(std.bytes.of_str(eng_label(root,2)).view_of(),false) {return 3}
+    if !root.at(3).unwrap_or(root).as_bool().unwrap_or(false) {return 4}
+    if !root.at(4).unwrap_or(root).is_null() || !root.at(5).unwrap_or(root).is_null() {
+        if eng_label(root,4)!=project || !command_revision(std.bytes.of_str(eng_label(root,5)).view_of(),base) {return 5}
+    }
+    0
+}
+
+test "BF-AGENT request parsing keeps private inputs out of selection and blocks stale template exports" {
+    let flags=[0.0f64;5]
+    assert command_request(b"sample",[],0,flags)==31
+    assert command_request(b"help",[],0,flags)==30
+    assert command_request(b"verify",[],1,flags)==20
+    assert command_request(b"drawings",b"gallery",2,flags)==14
+    flags[1]=1.0
+    assert command_request(b"verify",[],1,flags)==-2
+    flags[2]=1.0
+    flags[4]=2.0
+    assert command_request(b"proposal",b"create",3,flags)==-3
+    assert command_mode(20,0)==20 && command_mode(20,1)==26
+    assert command_mode(21,2)==8 && command_mode(23,2)==0
+    assert command_revision(b"000123",123.0)
+    assert !command_revision(b"1.0",1.0) && !command_revision(b"9007199254740992",0.0)
+}
+
+test "CLI reduced packets never select private commands and proposals retain revision identity" {
+    assert cli_route(b"model validate",-1,true) == 2
+    assert cli_route(b"standards review",-1,true) == -1
+    assert cli_route(b"proposal create",2,false) == 0
+    assert cli_route(b"proposal create",3,false) == 8
+    assert cli_route(b"export svg",3,false) == 23
+    assert cli_edit(true,true,2,false,false)== -1
+    assert cli_edit(true,false,4,false,false)== -2
+    assert cli_edit(true,false,4,true,false)== -3
+    assert cli_edit(true,false,4,true,true)==4
+    assert cli_edit(false,true,1,false,false)==1
+}
+
+// BF-AGENT. Keep help and dispatch in the same command table. The help
+// order preserves the documented workflow, independently of wire numbers.
+@export("cli_help")
+pub fn cli_help(full:bool,mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.new()
+    if full {out.push_str("Fieldwork · local design review · Node 22+\n")}
+    let order:[i32;14]=[1,2,3,4,5,6,7,8,9,13,14,10,11,12]
+    for i in order {
+        let args=match i {
+            1 | 3 => "house.json [--strict]",
+            8 => "agent-input.json '{\"objects\":[{\"collection\":\"levels\",\"id\":\"L1\",\"changes\":{\"name\":\"Entry\"}}]}' > patch.json",
+            9 => "house.json > model.html",
+            12 => "house.json > private-field.html",
+            13 => "house.json > model.dxf",
+            14 => "house.json > gallery.html",
+            _ => "house.json"
+        }
+        out.push_str("  node cli.mjs ${command_name(i)} ${args}\n")
+    }
+    out.push_str("\nModel, clashes, drawings and proposals also accept reduced Agent input.\n")
+    out.push_str("For other new commands supply a trusted private project backup.\n")
+    out.push_str("Agent identity is echoed, not independently verified. Check proposals in Studio.\n")
+    out.push_str("Proposal input can be parameter edits, {\"changes\":{...}}, {\"objects\":[...]},\n")
+    out.push_str("or a complete proposal with project, base and design. Diff goes to stderr.\n")
+    out.push_str("JSON checks return 1 for conflicts. --strict returns 1 for any unresolved check\n")
+    out.push_str("in scope. Release stays nonzero while authorization or records are outstanding.\n")
+    out.push_str("HTML exports are preliminary. Keep field data private and originals separate.")
+    if full {
+        out.push_str("\n\nLegacy concept commands\n")
+        out.push_str("  node cli.mjs sample > house.json\n")
+        out.push_str("  node cli.mjs verify house.json [--strict]\n")
+        out.push_str("  node cli.mjs propose agent-input.json '{\"risers\":16}' > patch.json\n")
+        out.push_str("  node cli.mjs propose house.json changes.json [--project UUID --base N]\n")
+        out.push_str("  node cli.mjs export html house.json > drawings.html\n")
+        out.push_str("  node cli.mjs export svg house.json A101 > A101.svg\n")
+        out.push_str("  node cli.mjs export dxf house.json > plan.dxf\n")
+        out.push_str("  node cli.mjs export ifc house.json > house.ifc\n\n")
+        out.push_str("Supply a project backup or Agent input. Use - for one JSON stream on stdin.\n")
+        out.push_str("Agent input retains project, revision and draft identity but omits private records.\n")
+        out.push_str("A raw backup defaults to sample revision 0. Use Agent input to target a saved draft.\n")
+        out.push_str("Propose accepts parameter changes or a proposal to recheck against the input.\n")
+        out.push_str("Exit 1 for failed verify checks or any unresolved check with --strict.\n")
+        out.push_str("Exit 2 for invalid input or a mismatched proposal. No files are changed.")
+    }
+    fmt_finish(out,mut dst)
+}
+
+// Only these fields of an evaluated report can leave the scoped command.
+// A calculation needs a selected finding with the same worksheet key.
+// Copy verified JSON tokens intact to preserve binary64 round trips.
+priv fn command_copy(mut out:std.bytes.Bytes,node:std.json.DocNode,field:str,name:str) {
+    if node.get(field) is .Some(value) {
+        out.push_str(",\"${name}\":")
+        out.push_bytes(value.raw_bytes())
+    }
+}
+
+// BF-AGENT. The host canonicalizes both models with the same field order.
+// An omitted flag means the template. Only an explicit edited-model claim
+// can select a submitted model, and the host must validate it on import.
+@export("cli_agent")
+pub fn cli_agent(packet:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    if !root.is_object() {return -1}
+    let edited=false
+    if root.get("custom") is .Some(flag) {
+        if !flag.is_bool() {return -1}
+        edited=flag.as_bool().unwrap_or(false)
+    }
+    if edited {
+        return if root.get("present").unwrap_or(root).as_bool().unwrap_or(false) {1} else {-2}
+    }
+    if root.get("building") is .Some(building) {
+        if !rev_same(building,root.get("template").unwrap_or(root)) {return -3}
+    }
+    0
+}
+
+// Resolve the actual paper catalog without drawing every view just to
+// identify one requested sheet. The same order drives the error message.
+@export("cli_sheet")
+pub fn cli_sheet(raw:[u8],mut dst:[u8]) -> i32 {
+    let name=std.bytes.to_str(raw) ?? ""
+    let out=std.bytes.Bytes.new()
+    let index= -1i32
+    let list=std.bytes.Bytes.new()
+    for i in 0u64..6u64 {
+        let code=paper_sheet(i).id
+        if std.text.eq_ignore_ascii_case(code,name) {index=i.to_i32()}
+        if i!=0 {list.push_str(", ")}
+        list.push_str(code)
+    }
+    out.push_str("{\"index\":$index,\"choices\":\"")
+    out.push_bytes(list.view_of())
+    out.push_str("\"}")
+    fmt_finish(out,mut dst)
+}
+
+test "agent data never silently substitutes a different custom model" {
+    assert cli_agent(b"{\"custom\":1}")== -1
+    assert cli_agent(b"{\"custom\":true,\"present\":false}")== -2
+    assert cli_agent(b"{\"custom\":true,\"present\":true}")==1
+    assert cli_agent(b"{\"building\":{},\"template\":{\"level\":1}}")== -3
+    assert cli_agent(b"{\"building\":{},\"template\":{}}")==0
+}

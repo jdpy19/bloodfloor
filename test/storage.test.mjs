@@ -46,7 +46,7 @@ test('managed mode cannot silently drop the scanner, principal or owner limits',
     {clamSocket:'/run/clamd',ownerMaxBytes:5000,maxBytes:11000});
   for(const v of ['','invalid','1.5','1e3','-1','0','01','7 '])
     assert.throws(()=>storageOptions({BLOODFLOOR_OWNER_BYTES:v}),/Invalid/);
-  for(const v of [0,-1,NaN,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>storage(':memory:',{ownerMaxBytes:v}),/Invalid/);
+  for(const v of [0,-1,NaN,'5000',Number.MAX_SAFE_INTEGER+1])assert.throws(()=>storage(':memory:',{ownerMaxBytes:v}),/Invalid/);
   assert.throws(()=>storage(':memory:',{maxBytes:1}),/exceeds/);
   for(const clamSocket of [undefined,'',null,'relative.sock','/null\0path','/'+('é'.repeat(55))])
     assert.throws(()=>storage(':memory:',{managed:true,clamSocket}),/CLAM_SOCKET/);

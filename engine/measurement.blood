@@ -124,8 +124,7 @@ test "decimal_inclusive_limits" {
 // BF-MODEL. RFC 7946 longitude, latitude. First-order WGS84 tangent plane,
 // positive Y south. This local approximation cannot establish legal boundaries.
 // The input is interleaved XY values followed by two slots for width and depth.
-@export("measure_parcel")
-pub fn measure_parcel(mut v: [f64], geographic: i32) -> i32 {
+priv fn measure_parcel(mut v: [f64], geographic: i32) -> i32 {
     if v.len() < 4 || v.len() > 1002 || v.len() % 2 != 0 { return -1 }
     let n = v.len() - 2
     if geographic != 0 {
@@ -195,6 +194,9 @@ pub fn measure_parcel(mut v: [f64], geographic: i32) -> i32 {
 
 @export("measure_extents")
 pub fn measure_extents(points: [f64], width: f64, depth: f64) -> i32 {
+    checked_measure_extents(points,width,depth)
+}
+priv fn checked_measure_extents(points: [f64], width: f64, depth: f64) -> i32 {
     if points.len() < 6 || points.len() % 2 != 0 { return 0 }
     for axis in 0..2u64 {
         let low = points[axis]
@@ -267,6 +269,9 @@ pub fn measure_field(key: [u8], column: i32) -> f64 {
 
 @export("measure_step")
 pub fn measure_step(key: [u8], n: f64) -> i32 {
+    checked_measure_step(key,n)
+}
+priv fn checked_measure_step(key: [u8], n: f64) -> i32 {
     let range = measure_range(key)
     if !std.f64.is_finite(n) || n < range[0] || n > range[1] { return 0 }
     let steps = n*range[3]
@@ -315,11 +320,17 @@ test "projection_wrap_and_invalid_extent" {
 // BF-MODEL. Input constraints of the template, independent of code minima.
 @export("measure_template")
 pub fn measure_template(wall: f64, clear: f64) -> bool {
+    checked_measure_template(wall,clear)
+}
+priv fn checked_measure_template(wall: f64, clear: f64) -> bool {
     wall == 6.0 && clear == 108.0
 }
 
 @export("measure_flight")
 pub fn measure_flight(risers: [f64], treads: [f64]) -> bool {
+    checked_measure_flight(risers,treads)
+}
+priv fn checked_measure_flight(risers: [f64], treads: [f64]) -> bool {
     if risers.len() < 2 || risers.len() > 30 || treads.len()+1 != risers.len() { return false }
     for i in 0..risers.len() {
         if !(risers[i] > 0.0 && risers[i] < 100.0) { return false }

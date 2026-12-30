@@ -1,0 +1,211 @@
+namespace fieldwork
+
+// BF-MODEL / BF-UI. Keep edits provisional until their entire candidate
+// passes the same geometry, type and reference contract as an import.
+// Compare the saved model bytes before each action, including removal.
+priv fn edit_kind(name:str) -> u64 {
+    for k in 0..10u64 {if model_group(k)==name {return k}}
+    10
+}
+
+priv fn edit_index(rows:std.json.DocNode,id:str) -> u64 {
+    for i in 0..rows.len() {if rev_id(rows.at(i).unwrap_or(rows))==id {return i}}
+    rows.len()
+}
+
+priv fn edit_state(mut out:std.bytes.Bytes,kind:str,id:str) {
+    out.push_str("{\"editor\":{\"kind\":")
+    out.push_str(std.json.encode(kind))
+    out.push_str(",\"id\":")
+    out.push_str(std.json.encode(id))
+}
+
+priv fn edit_selected(kind:str,id:str,mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.new()
+    edit_state(mut out,kind,id)
+    out.push_str("}}")
+    fmt_finish(out,mut dst)
+}
+
+priv fn edit_ignored(mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"ignored\":true}")
+    fmt_finish(out,mut dst)
+}
+
+priv fn edit_error(message:str,mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"error\":")
+    out.push_str(std.json.encode(message))
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+// Keep the original property order. Numeric strings remain drafts while
+// typing. At submit an empty dimension is null, never zero.
+priv fn edit_row(mut out:std.bytes.Bytes,row:std.json.DocNode,kind:u64,change:str,text:str,commit:bool) -> bool {
+    let fields=model_columns(kind)
+    let found=false
+    let comma=false
+    out.push_byte(123)
+    let properties=row.fields()
+    while properties.next(row) is .Some(item) {
+        let key=item.key_str()
+        if comma {out.push_byte(44)}
+        comma=true
+        out.push_str(std.json.encode(key))
+        out.push_byte(58)
+        if key==change {
+            out.push_str(std.json.encode(text))
+            found=true
+            continue
+        }
+        let value=item.value
+        let number=false
+        if commit && value.is_str() {
+            for field in fields {if field.key==key {number=field.kind>=0;break}}
+        }
+        if !number {out.push_bytes(value.raw_bytes());continue}
+        let raw=value.as_str().unwrap_or("")
+        if raw=="" {out.push_str("null");continue}
+        let n=cp_scalar(raw)
+        if !n.is_finite() {return false}
+        out.push_str(report_scalar(n))
+    }
+    out.push_byte(125)
+    commit || found
+}
+
+priv fn edit_commit(model:std.json.DocNode,k:u64,row:std.json.DocNode,remove:bool,mut dst:[u8]) -> i32 {
+    let target=rev_id(row)
+    let kind=model_group(k)
+    if target=="" {return -1}
+    let candidate=std.bytes.Bytes.new()
+    candidate.push_byte(123)
+    let comma=false
+    let groups=model.fields()
+    while groups.next(model) is .Some(field) {
+        let name=field.key_str()
+        if comma {candidate.push_byte(44)}
+        comma=true
+        candidate.push_str(std.json.encode(name))
+        candidate.push_byte(58)
+        if name!=kind {candidate.push_bytes(field.value.raw_bytes());continue}
+        let rows=field.value
+        let found=false
+        let more=false
+        candidate.push_byte(91)
+        let entries=rows.elems()
+        while entries.next(rows) is .Some(existing) {
+            let match_id=rev_id(existing)==target
+            if match_id {found=true}
+            if match_id && remove {continue}
+            if more {candidate.push_byte(44)}
+            more=true
+            if match_id {
+                if !edit_row(mut candidate,row,k,"","",true) {return edit_error("Check the fields for ${model_label(k)}.",mut dst)}
+            } else {candidate.push_bytes(existing.raw_bytes())}
+        }
+        if !found {
+            if remove {return -1}
+            if more {candidate.push_byte(44)}
+            if !edit_row(mut candidate,row,k,"","",true) {return edit_error("Check the fields for ${model_label(k)}.",mut dst)}
+        }
+        candidate.push_byte(93)
+    }
+    candidate.push_byte(125)
+    let doc=try {std.json.Doc.parse_bytes(candidate.view_of())?} catch {std.json.Bad{..}=>return -1}
+    let wire=Vec.new<f64>()
+    let ids=Vec.new<str>()
+    let reason=model_pack(doc.root(),mut wire,mut ids)
+    if reason!="" {return edit_error(reason,mut dst)}
+    let out=std.bytes.Bytes.new()
+    edit_state(mut out,kind,if remove {""} else {target})
+    out.push_str("},\"model\":")
+    out.push_bytes(candidate.view_of())
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+// Packet [model, editor state, action, argument, input text]. A form submit
+// never confirms deletion. A conflicting external update requires Cancel.
+@export("model_edit")
+pub fn model_edit(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let model=root.at(0).unwrap_or(root)
+    let state=root.at(1).unwrap_or(root)
+    let action=eng_label(root,2)
+    let arg=eng_label(root,3)
+    let kind=eng_text(state,"kind")
+    let id=eng_text(state,"id")
+    let k=edit_kind(kind)
+    if !root.is_array() || !model.is_object() || k>=10 {return -1}
+    let rows=model.get(kind).unwrap_or(model)
+    if !rows.is_array() {return -1}
+    let pos=edit_index(rows,id)
+    let saved=rows.at(if pos==rows.len() {0} else {pos}).unwrap_or(rows)
+    let draft=state.get("draft").unwrap_or(rows)
+    let deleting=nav_flag(state,"deleting")
+    let active=draft.is_object() || deleting
+    let basis=state.get("basis").unwrap_or(state)
+    let stale=active && !std.bytes.eq(model.raw_bytes(),basis.raw_bytes())
+    let row=if draft.is_object() {draft} else {saved}
+    let out=std.bytes.Bytes.new()
+    if action=="view" {
+        let adding=draft.is_object() && edit_index(rows,rev_id(draft))==rows.len()
+        out.push_str("{\"active\":$active,\"deleting\":$deleting,\"stale\":$stale,\"adding\":$adding,\"saved\":")
+        out.push_str(std.json.encode(rev_id(saved)))
+        out.push_str(",\"row\":")
+        if row.is_object() {out.push_bytes(row.raw_bytes())} else {out.push_str("null")}
+        out.push_byte(125)
+        return fmt_finish(out,mut dst)
+    }
+    if action=="cancel" {return edit_selected(kind,id,mut dst)}
+    if stale {return edit_ignored(mut dst)}
+    if action=="submit" {
+        if !draft.is_object() || deleting {return edit_ignored(mut dst)}
+        return edit_commit(model,k,draft,false,mut dst)
+    }
+    if action=="remove" {
+        if !deleting || draft.is_object() {return edit_ignored(mut dst)}
+        return edit_commit(model,k,saved,true,mut dst)
+    }
+    if active && (action!="edit" || deleting) {return edit_ignored(mut dst)}
+    if action=="collection" {
+        if edit_kind(arg)>=10 {return -1}
+        return edit_selected(arg,"",mut dst)
+    }
+    if action=="object" || action=="pick" {
+        for i in 0..10u64 {
+            let section=model_group(i)
+            if action=="object" && section!=kind {continue}
+            let list=model.get(section).unwrap_or(root)
+            if list.is_array() && edit_index(list,arg)<list.len() {return edit_selected(section,arg,mut dst)}
+        }
+        return edit_ignored(mut dst)
+    }
+    edit_state(mut out,kind,id)
+    out.push_str(",\"basis\":")
+    out.push_bytes(model.raw_bytes())
+    if action=="delete" {
+        if !saved.is_object() {return -1}
+        out.push_str(",\"deleting\":true")
+    } else {
+        out.push_str(",\"draft\":")
+        if action=="add" || action=="duplicate" {
+            let next=draft_id(model,draft_prefix(kind))
+            if next=="" {return -1}
+            if action=="add" {
+                out.push_str("{\"id\":\"$next\"")
+                draft_shape(mut out,model,kind,next)
+                out.push_byte(125)
+            } else if !saved.is_object() || !edit_row(mut out,saved,k,"id",next,false) {return -1}
+        } else if action=="edit" {
+            if arg=="id" || !row.is_object() || !root.at(4).unwrap_or(root).is_str() {return -1}
+            if !edit_row(mut out,row,k,arg,eng_label(root,4),false) {return -1}
+        } else {return -1}
+    }
+    out.push_str("}}")
+    fmt_finish(out,mut dst)
+}

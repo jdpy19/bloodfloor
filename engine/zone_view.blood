@@ -1,0 +1,132 @@
+namespace fieldwork
+
+// BF-MODEL / BF-TRACE. Readings are unverified until a user supplies
+// a reference. The blank string must remain distinct from a measured zero.
+priv fn ws_value(node:std.json.DocNode) -> str {
+    if node.as_f64() is .Some(n) {return code_number(n)}
+    node.as_str().unwrap_or("")
+}
+
+priv fn ws_control(mut ui:Ui,tag:str,change:str,value:str) {
+    ui_open(mut ui,tag,"control")
+    ui_prop(mut ui,"change",change)
+    ui_prop(mut ui,"value",value)
+}
+
+priv fn ws_reference(mut ui:Ui,label:str,text:str) {
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,label)
+    ws_control(mut ui,"input","reference",text)
+    ui_flag(mut ui,"required",true)
+    ui_number(mut ui,"minLength",2)
+    ui_number(mut ui,"maxLength",180)
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn ws_save(mut ui:Ui,previous:bool,disabled:bool,save:str,update:str) {
+    ui_open(mut ui,"button","primary")
+    ui_prop(mut ui,"type","submit")
+    ui_flag(mut ui,"disabled",disabled)
+    ui_text(mut ui,if previous {update.clone()} else {save.clone()})
+    ui_end(mut ui)
+    if previous {
+        ui_button(mut ui,"textlink","remove")
+        ui_text(mut ui,"Clear")
+        ui_end(mut ui)
+    }
+}
+
+priv fn zone_window(mut ui:Ui,readings:std.json.DocNode) {
+    ui_label(mut ui,"p","","One new escape window above grade floor. Enter actual unobstructed openings under normal operation. Leave unverified measurements blank.")
+    let labels=["Net clear width","Net clear height","Sill above finished floor"]
+    ui_open(mut ui,"div","wsInputs")
+    for i in 0u64..3u64 {
+        ui_open(mut ui,"label","")
+        ui_text(mut ui,"${labels[i]} (in)")
+        ws_control(mut ui,"input","measure",ws_value(readings.at(i).unwrap_or(readings)))
+        ui_number(mut ui,"arg",i)
+        ui_prop(mut ui,"type","number")
+        ui_prop(mut ui,"step","any")
+        ui_prop(mut ui,"min",if i==2 {"0"} else {"0.01"})
+        ui_prop(mut ui,"max","1000")
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+@export("zone_entry")
+pub fn zone_entry(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let kind=eng_text(root,"type")
+    let reference=eng_text(root,"reference")
+    let readings=root.get("readings").unwrap_or(root)
+    if !readings.is_array() || readings.len()!=3 || (kind!="flat" && kind!="bedroom" && kind!="manual") {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"form","")
+    ui_prop(mut ui,"submit","submit")
+    ui_open(mut ui,"div","wsInputs")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Verified use and ceiling")
+    ws_control(mut ui,"select","type",kind)
+    ui_option(mut ui,"flat","Habitable · flat ceiling")
+    ui_option(mut ui,"bedroom","Upper bedroom · flat ceiling")
+    ui_option(mut ui,"manual","Other / review manually")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ws_reference(mut ui,"Source reference",reference)
+    ui_end(mut ui)
+    if kind=="bedroom" {zone_window(mut ui,readings)}
+    ui_open(mut ui,"div","wsRow")
+    ui_key(mut ui,"style")
+    ui.data.push_str("{\"marginTop\":15}")
+    let disabled=std.utf16.utf8_to_utf16(std.text.trim(reference)).len()<2
+    ws_save(mut ui,nav_flag(root,"previous"),disabled,"Record room","Recheck room")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+@export("zone_view")
+pub fn zone_view(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let zones=root.get("zones").unwrap_or(root)
+    let checks=root.get("checks").unwrap_or(root)
+    let selected=eng_text(root,"selected")
+    if !zones.is_array() || zones.len()>ge_limit(8) || !checks.is_array() {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"div","wsBox")
+    ui_label(mut ui,"h3","","Room dimensions and escape windows")
+    ui_label(mut ui,"p","","Choose a modeled room only after checking clear finished faces and the level height. Use manual review for kitchens, sloped ceilings, obstructions, exceptions and other uses.")
+    ws_control(mut ui,"select","pick",selected)
+    ui_prop(mut ui,"aria-label","Room for review")
+    let it=zones.elems()
+    while it.next(zones) is .Some(zone) {
+        let id=rev_id(zone)
+        let name=eng_text(zone,"name")
+        let level=eng_text(zone,"level")
+        let w=code_number(eng_cell(zone,"w"))
+        let d=code_number(eng_cell(zone,"d"))
+        ui_option(mut ui,id,"$id · $level · $name · $w × $d in")
+    }
+    ui_end(mut ui)
+    let finding=checks.elems()
+    while finding.next(checks) is .Some(check) {
+        if eng_text(check,"zone")!=selected {continue}
+        ui_open(mut ui,"p","")
+        ui_key(mut ui,"style")
+        ui.data.push_str("{\"margin\":\"12px 0\"}")
+        let state=std.text.ascii_upper_str(eng_text(check,"state"))
+        let reference=eng_text(check,"ref")
+        ui_label(mut ui,"b","","$state · $reference")
+        ui_text(mut ui," ")
+        ui_text(mut ui,eng_text(check,"detail"))
+        ui_end(mut ui)
+    }
+    ui_slot(mut ui,"entry")
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

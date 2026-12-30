@@ -1,0 +1,187 @@
+namespace fieldwork
+
+// BF-ENGINE. Classify only complete owner-entered decimals. Empty
+// measurements are unknown. The browser converts the accepted lexeme
+// once to binary64, retaining its usual rounding and signed zero.
+@export("eng_draft")
+pub fn eng_draft(raw:[u8],label:bool) -> i32 {
+    if label {return 1}
+    let n=raw.len()
+    if n==0 {return 0}
+    let i=if raw[0]==43 || raw[0]==45 {1u64} else {0u64}
+    let digits=0u64
+    let dot=false
+    while i<n {
+        let c=raw[i]
+        if c>=48 && c<=57 {digits+=1}
+        else if c==46 && !dot {dot=true}
+        else {break}
+        i+=1
+    }
+    if digits==0 {return -1}
+    if i==n {return 2}
+    if raw[i]!=69 && raw[i]!=101 {return -1}
+    i+=1
+    if i<n && (raw[i]==43 || raw[i]==45) {i+=1}
+    if i==n {return -1}
+    while i<n {
+        if raw[i]<48 || raw[i]>57 {return -1}
+        i+=1
+    }
+    2
+}
+
+priv fn worksheet_edit_empty(mut out:std.bytes.Bytes,group:std.json.DocNode,number:u64) {
+    let prefix=eng_text(group,"prefix")
+    out.push_str("{\"id\":")
+    out.push_str(std.json.encode("${prefix}${number}"))
+    let fields=group.get("fields").unwrap_or(group)
+    let it=fields.fields()
+    while it.next(fields) is .Some(field) {
+        out.push_byte(44)
+        out.push_str(std.json.encode(field.key_str()))
+        out.push_str(if field.value.get("text").is_some() {":\"\""} else {":null"})
+    }
+    out.push_byte(125)
+}
+
+// Resolve tab and case in presentation order. A stale selection falls
+// back to the first visible row for display, never for a write.
+priv fn worksheet_edit_select(input:std.json.DocNode,schema:std.json.DocNode,mut out:std.bytes.Bytes) -> bool {
+    let tab=eng_text(input,"tab")
+    let wanted=eng_text(input,"section")
+    let active=eng_text(input,"active")
+    let data=input.get("data").unwrap_or(input)
+    let group=""
+    out.push_str("{\"groups\":[")
+    let items=schema.fields()
+    while items.next(schema) is .Some(item) {
+        if eng_text(item.value,"tab")!=tab {continue}
+        let key=item.key_str()
+        if group!="" {out.push_byte(44)}
+        if group=="" || key==wanted {group=key.clone()}
+        out.push_byte(91)
+        out.push_str(std.json.encode(key))
+        out.push_byte(44)
+        out.push_str(std.json.encode(eng_text(item.value,"name")))
+        out.push_byte(93)
+    }
+    if group=="" || data.get(group).is_none() {return false}
+    out.push_str("],\"section\":")
+    out.push_str(std.json.encode(group))
+    out.push_str(if tab=="civil" {",\"civil\":true"} else {",\"civil\":false"})
+    let rows=data.get(group).unwrap_or(data)
+    out.push_str(",\"row\":")
+    if group=="boundary" {out.push_bytes(rows.raw_bytes())}
+    else if rows.len()==0 {out.push_str("null")}
+    else {
+        let pos=eng_member_index(rows,active)
+        let index=if pos<0 {0u64} else {pos.to_u64()}
+        out.push_bytes(rows.at(index).unwrap_or(rows).raw_bytes())
+    }
+    out.push_byte(125)
+    true
+}
+
+// A private one-element [0] on the scalar wire encodes negative zero.
+// Retain legacy absent framing links unless the user edits that field.
+priv fn worksheet_edit_scalar(mut out:std.bytes.Bytes,value:std.json.DocNode) {
+    if std.bytes.eq(value.raw_bytes(),b"[0]") {out.push_str("-0")}
+    else {out.push_bytes(value.raw_bytes())}
+}
+
+priv fn worksheet_edit_row(mut out:std.bytes.Bytes,row:std.json.DocNode,key:str,value:std.json.DocNode) {
+    out.push_byte(123)
+    let fields=row.fields()
+    let first=true
+    while fields.next(row) is .Some(field) {
+        if !first {out.push_byte(44)}
+        first=false
+        out.push_str(std.json.encode(field.key_str()))
+        out.push_byte(58)
+        if field.key_str()==key {worksheet_edit_scalar(mut out,value)}
+        else {worksheet_edit_scalar(mut out,field.value)}
+    }
+    if key!="" && row.get(key).is_none() {
+        out.push_byte(44)
+        out.push_str(std.json.encode(key))
+        out.push_byte(58)
+        worksheet_edit_scalar(mut out,value)
+    }
+    out.push_byte(125)
+}
+
+// BF-ENGINE. Prepare just one changed collection. The same complete
+// dependency graph validator must accept the result before publication.
+@export("eng_editor")
+pub fn eng_editor(packet:[u8],mut dst:[u8]) -> i32 {
+    if packet.len()>2097152 {return -1}
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let schema=input.get("schema").unwrap_or(input)
+    let action=eng_text(input,"action")
+    let section=eng_text(input,"section")
+    let group=schema.get(section).unwrap_or(schema)
+    let out=std.bytes.Bytes.new()
+    if !schema.is_object() || schema.len()!=10 {return -1}
+    if action=="seed" {
+        out.push_str("{\"version\":")
+        out.push_str(std.json.encode(eng_text(input,"version")))
+        let groups=schema.fields()
+        while groups.next(schema) is .Some(item) {
+            out.push_byte(44)
+            out.push_str(std.json.encode(item.key_str()))
+            out.push_byte(58)
+            if item.key_str()=="boundary" {worksheet_edit_empty(mut out,item.value,1)}
+            else {out.push_str("[]")}
+        }
+        out.push_byte(125)
+    } else if action=="select" {
+        if !worksheet_edit_select(input,schema,mut out) {return -1}
+    } else if schema.get(section).is_none() {return -1}
+    else if action=="add" {
+        let ordinal=fw_number(input,"ordinal")
+        if ordinal==0 || ordinal>999999 || section=="boundary" {return -1}
+        worksheet_edit_empty(mut out,group,ordinal)
+    } else {
+        let rows=input.get("rows").unwrap_or(input)
+        let id=eng_text(input,"active")
+        let key=eng_text(input,"key")
+        let value=input.get("value").unwrap_or(input)
+        let fields=group.get("fields").unwrap_or(group)
+        if id=="" {return -1}
+        if action=="edit" {
+            if fields.get(key).is_none() || input.get("value").is_none() {return -1}
+        } else if action!="discard" || key!="" || section=="boundary" {return -1}
+        if section=="boundary" {
+            if rev_id(rows)!=id {return -1}
+            worksheet_edit_row(mut out,rows,key,value)
+        } else {
+            if !rows.is_array() || eng_member_index(rows,id)<0 {return -1}
+            out.push_byte(91)
+            let first=true
+            let it=rows.elems()
+            while it.next(rows) is .Some(row) {
+                let selected=rev_id(row)==id
+                if selected && action=="discard" {continue}
+                if !first {out.push_byte(44)}
+                first=false
+                worksheet_edit_row(mut out,row,if selected {key} else {""},value)
+            }
+            out.push_byte(93)
+        }
+    }
+    fmt_finish(out,mut dst)
+}
+
+test "Engineering draft numbers require a complete exponent, not a unit or expression" {
+    assert eng_draft(b"",false)==0
+    assert eng_draft(b"",true)==1
+    assert eng_draft(b"-.5E+2",false)==2
+    assert eng_draft(b"+5.",false)==2
+    assert eng_draft(b".",false)<0
+    assert eng_draft(b"2e-",false)<0
+    assert eng_draft(b"12ft",false)<0
+    let dst=[0u8;32]
+    assert eng_editor(b"{}",mut dst)<0
+}

@@ -1,0 +1,804 @@
+namespace fieldwork
+
+// BF-UI, BF-FIELD. Keep private register views on the device. All user
+// text is a leaf or a typed property, never a tag, handler or raw markup.
+priv fn fw_number(row:std.json.DocNode,key:str) -> u64 {
+    row.get(key).unwrap_or(row).as_u64().unwrap_or(0)
+}
+
+
+priv fn fw_state(row:std.json.DocNode) -> str {
+    let stale=if nav_flag(row,"stale") {"Recheck · "} else {""}
+    let overdue=if nav_flag(row,"overdue") {"Overdue · "} else {""}
+    let label=register_state(row)
+    "${stale}${overdue}${label}"
+}
+
+priv fn fw_label(plan:std.json.DocNode) -> str {
+    let title=coord_string(plan,"title")
+    let edition=coord_string(plan,"edition")
+    let date=coord_string(plan,"date")
+    if date=="" {"${title} · ${edition}"} else {"${title} · ${edition} · ${date}"}
+}
+
+priv fn fw_plan_option(mut ui:Ui,plans:std.json.DocNode,plan:std.json.DocNode,hash:str) {
+    let id=nav_id(plan)
+    let label=fw_label(plan)
+    let prefix=if nav_retired(plans,id) {"Superseded · "}
+        else if hash!="" && coord_string(plan,"basis")!=hash {"Recheck · "} else {""}
+    ui_option(mut ui,id,"${prefix}${label}")
+}
+
+priv fn fw_select(mut ui:Ui,name:str,value:str,action:str) {
+    ui_open(mut ui,"select","control")
+    if name!="" {ui_prop(mut ui,"aria-label",name)}
+    ui_prop(mut ui,"value",value)
+    ui_prop(mut ui,"change",action)
+}
+
+priv fn fw_kinds(mut ui:Ui,office:bool) {
+    for kind in ["review","permit","rfi","change","issue","punch","inspection","asbuilt","occupancy","handover"] {
+        let index=register_category(kind)
+        if (index<2)==office {ui_option(mut ui,kind,register_kind(index))}
+    }
+}
+
+priv fn fw_search(mut ui:Ui,query:str,caption:str) {
+    ui_open(mut ui,"label","fwFind")
+    ui_slot(mut ui,"searchIcon")
+    ui_open(mut ui,"input","control")
+    ui_prop(mut ui,"type","search")
+    ui_prop(mut ui,"aria-label",caption)
+    ui_prop(mut ui,"placeholder",caption)
+    ui_prop(mut ui,"value",query)
+    ui_prop(mut ui,"change","search")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn fw_warning(mut ui:Ui,content:str,alert:bool) {
+    ui_open(mut ui,"div","fwHold")
+    if alert {ui_prop(mut ui,"role","alert")}
+    ui_slot(mut ui,"warning")
+    ui_text(mut ui,content)
+    ui_end(mut ui)
+}
+
+priv fn fw_ticket(mut ui:Ui,row:std.json.DocNode) {
+    let ticket=fw_number(row,"ticket")
+    let kind=register_kind(register_category(coord_string(row,"kind")))
+    let sheet=coord_string(row.get("sheet").unwrap_or(row),"code")
+    ui_button(mut ui,"fwRecord","open")
+    ui_number(mut ui,"arg",ticket)
+    ui_open(mut ui,"span","")
+    ui_label(mut ui,"small","",if sheet=="" {"#${ticket} · ${kind}"} else {"#${ticket} · ${kind} · ${sheet}"})
+    ui_label(mut ui,"strong","",coord_string(row,"title"))
+    ui_end(mut ui)
+    ui_open(mut ui,"span","")
+    ui_text(mut ui,coord_string(row,"owner"))
+    let due=coord_string(row,"due")
+    let date=coord_string(row,"date")
+    ui_label(mut ui,"small","",if due=="" {"Updated ${date}"} else {"Due ${due}"})
+    ui_end(mut ui)
+    let classes=if nav_flag(row,"active") {"fwStatus fwPending"} else {"fwStatus"}
+    ui_label(mut ui,"span",classes,fw_state(row))
+    ui_slot(mut ui,"nextIcon")
+    ui_end(mut ui)
+}
+
+@export("field_queue_view")
+pub fn field_queue_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let data=doc.root()
+    let office=coord_string(data,"tab")=="reviews"
+    let matchset=data.get("result").unwrap_or(data)
+    let indices=matchset.get("indices").unwrap_or(matchset)
+    let rows=data.get("rows").unwrap_or(data)
+    let local=fw_number(matchset,"local")
+    let open=fw_number(matchset,"openCount")
+    let holds=fw_number(matchset,"hold")
+    if !rows.is_array() || !indices.is_array() || open>local || local>rows.len() {return -1}
+    let closed=local-open
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    ui_open(mut ui,"div","row")
+    ui_open(mut ui,"div","")
+    ui_label(mut ui,"h3","",if office {"Reviews and permits"} else {"Field register"})
+    ui_label(mut ui,"p","","${open} outstanding · ${holds} on hold · ${closed} closed in the log")
+    ui_end(mut ui)
+    ui_button(mut ui,"primary","create")
+    ui_flag(mut ui,"disabled",nav_flag(data,"locked"))
+    ui_slot(mut ui,"plus")
+    ui_text(mut ui,if office {"Add review or permit"} else {"New field ticket"})
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_label(mut ui,"p","fwNotice",if office {
+        "Assign reviews, record external decisions and link their original documents. Verify seals and permit conditions with the issuing office."
+    } else {"Track requests, changes, discrepancies, inspections and closeout documents. Recheck prior records when drawings change."})
+    ui_open(mut ui,"div","fwFilters")
+    fw_search(mut ui,coord_string(data,"query"),"Search tickets or people")
+    fw_select(mut ui,"Filter by type",coord_string(data,"type"),"choose")
+    ui_option(mut ui,"all","All types")
+    fw_kinds(mut ui,office)
+    ui_end(mut ui)
+    fw_select(mut ui,"Filter by status",coord_string(data,"scope"),"filter")
+    ui_option(mut ui,"all","All statuses")
+    ui_option(mut ui,"open","Outstanding")
+    ui_option(mut ui,"hold","Holds")
+    ui_option(mut ui,"recheck","Recheck")
+    ui_option(mut ui,"closed","Closed in log")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    if indices.len()==0 {
+        ui_open(mut ui,"div","fwEmpty")
+        ui_slot(mut ui,"file")
+        ui_label(mut ui,"strong","",if local>0 {"No matching records"} else if office {"No reviews or permits recorded"} else {"No field entries yet"})
+        ui_label(mut ui,"p","",if local>0 {"Change the search or filter."} else if office {"Start with a drawing review and record the reviewer and due date."} else {"Start with an observation or add a request for information."})
+        ui_end(mut ui)
+    }
+    let items=indices.elems()
+    while items.next(indices) is .Some(item) {
+        let at=item.as_u64().unwrap_or(rows.len())
+        if at>=rows.len() {return -1}
+        fw_ticket(mut ui,rows.at(at).unwrap_or(rows))
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+// BF-FILES. Never use a project string as a URL. Only a canonical UUID
+// and an integral page can become a local authenticated download link.
+priv fn fw_link(mut ui:Ui,file:std.json.DocNode,page:u64) {
+    let id=rev_id(file)
+    if !service_uuid(id) || page>5000 {return}
+    ui_open(mut ui,"a","textlink")
+    if page==0 {
+        let name=coord_string(file,"name")
+        ui_prop(mut ui,"href","/api/files?id=${id}")
+        ui_prop(mut ui,"title",name)
+        ui_prop(mut ui,"download",name)
+        ui_slot(mut ui,"download")
+        ui_text(mut ui,name)
+    } else {
+        ui_prop(mut ui,"href","/api/files?id=${id}&inline=1#page=${page}")
+        ui_prop(mut ui,"target","_blank")
+        ui_prop(mut ui,"rel","noopener noreferrer")
+        ui_text(mut ui,"Open PDF")
+        ui_slot(mut ui,"arrow")
+    }
+    ui_end(mut ui)
+}
+
+priv fn fw_entry(mut ui:Ui,row:std.json.DocNode,plans:std.json.DocNode,hash:str) {
+    let id=fw_number(row,"id")
+    let date=coord_string(row,"date")
+    let owner=coord_string(row,"owner")
+    let state=register_state(row)
+    ui_open(mut ui,"div","fwEvent")
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"strong","","${owner} · ${date}")
+    ui_label(mut ui,"small","","Entry ${id} · ${state}")
+    ui_end(mut ui)
+    let pos=register_plan(plans,plans.len(),row.get("plan").unwrap_or(row))
+    let plan=plans.at(pos).unwrap_or(plans)
+    if coord_string(row,"basis")!=hash || (pos<plans.len() && (nav_retired(plans,nav_id(plan)) || coord_string(plan,"basis")!=hash)) {
+        ui_label(mut ui,"small","warn","Check this entry against the current design and drawing set.")
+    }
+    ui_label(mut ui,"p","",coord_string(row,"note"))
+    let reference=coord_string(row,"reference")
+    if reference!="" {ui_label(mut ui,"div","","Reference · ${reference}")}
+    let due=coord_string(row,"due")
+    if due!="" {ui_label(mut ui,"small","","Due ${due}")}
+    if pos<plans.len() {
+        let page=nav_page(row)
+        let code=register_page(plan,row.get("page").unwrap_or(row))
+        let label=fw_label(plan)
+        ui_open(mut ui,"div","fwLine")
+        fw_link(mut ui,plan.get("file").unwrap_or(plan),page)
+        ui_open(mut ui,"span","")
+        ui_text(mut ui,"${label} · ${code} · p. ${page}")
+        let pin=row.get("pin").unwrap_or(row)
+        if pin.is_array() && pin.len()==2 {
+            let x=std.text.from_utf8_lossy(pin.at(0).unwrap_or(pin).raw_bytes())
+            let y=std.text.from_utf8_lossy(pin.at(1).unwrap_or(pin).raw_bytes())
+            ui_text(mut ui," · ${x}% across · ${y}% down")
+        }
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+    let file=row.get("file").unwrap_or(row)
+    if file.is_object() {
+        ui_open(mut ui,"div","fwLine")
+        fw_link(mut ui,file,0)
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn fw_history(mut ui:Ui,data:std.json.DocNode,previous:std.json.DocNode,hash:str) {
+    let ticket=fw_number(previous,"ticket")
+    let plans=data.get("plans").unwrap_or(data)
+    let events=data.get("events").unwrap_or(data)
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"small","",register_kind(register_category(coord_string(previous,"kind"))))
+    ui_label(mut ui,"strong",if nav_flag(previous,"active") {"warn"} else {""},fw_state(previous))
+    ui_end(mut ui)
+    ui_open(mut ui,"div","fwHistory")
+    for i in 0..events.len() {
+        let row=events.at(events.len()-i-1).unwrap_or(events)
+        if fw_number(row,"ticket")==ticket {fw_entry(mut ui,row,plans,hash)}
+    }
+    ui_end(mut ui)
+    ui_label(mut ui,"h3","","Add an update")
+    ui_label(mut ui,"p","","The original entries stay in the history. Confirm the responsible person and the applicable drawing.")
+}
+
+priv fn fw_submit(mut ui:Ui,input:std.json.DocNode,title:str) {
+    let locked=nav_flag(input,"locked")
+    let message=coord_string(input,"error")
+    ui_open(mut ui,"p","fwNotice")
+    ui_slot(mut ui,"lock")
+    ui_text(mut ui,"Uploads remain private and stored even if this draft is discarded. Save a revision to keep the entry.")
+    ui_end(mut ui)
+    if message!="" {
+        ui_open(mut ui,"div","error")
+        ui_prop(mut ui,"role","alert")
+        ui_text(mut ui,message)
+        ui_end(mut ui)
+    }
+    ui_open(mut ui,"div","actions")
+    ui_button(mut ui,"outline","cancel")
+    ui_flag(mut ui,"disabled",locked)
+    ui_text(mut ui,"Cancel")
+    ui_end(mut ui)
+    ui_open(mut ui,"button","primary")
+    ui_prop(mut ui,"type","submit")
+    ui_flag(mut ui,"disabled",locked)
+    ui_text(mut ui,if locked {"Saving…"} else {title})
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn fw_input(mut ui:Ui,form:std.json.DocNode,key:str,label:str,limit:u64,hint:str,required:bool) {
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,label)
+    ui_open(mut ui,"input","control")
+    ui_prop(mut ui,"value",coord_string(form,key))
+    ui_prop(mut ui,"change","edit")
+    ui_prop(mut ui,"arg",key)
+    ui_number(mut ui,"maxLength",limit)
+    ui_flag(mut ui,"required",required)
+    if hint!="" {ui_prop(mut ui,"placeholder",hint)}
+    if key=="date" || key=="due" {ui_prop(mut ui,"type","date")}
+    else {ui_prop(mut ui,"type","text")}
+}
+
+priv fn fw_pair_end(mut ui:Ui) {
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+@export("field_edition_view")
+pub fn field_edition_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let data=doc.root()
+    let plans=data.get("plans").unwrap_or(data)
+    if !plans.is_array() || plans.len()>16 {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"form","fwEntry")
+    ui_prop(mut ui,"submit","save")
+    ui_label(mut ui,"h3","","Add a drawing set")
+    ui_label(mut ui,"p","","Match the title, revision and date to the original PDF. The design fingerprint records when this file was added. Verify the drawings against the model before use.")
+    ui_open(mut ui,"fieldset","")
+    ui_flag(mut ui,"disabled",nav_flag(data,"locked"))
+    ui_slot(mut ui,"pick")
+    ui_open(mut ui,"div","fwInputs")
+    fw_input(mut ui,data,"title","Set title",100,"Architectural drawings",true)
+    fw_pair_end(mut ui)
+    fw_input(mut ui,data,"edition","Revision",50,"Rev 1",true)
+    fw_pair_end(mut ui)
+    fw_input(mut ui,data,"date","Issue date",10,"",true)
+    ui_prop(mut ui,"max",coord_string(data,"today"))
+    fw_pair_end(mut ui)
+    ui_end(mut ui)
+    if plans.len()>0 {
+        ui_open(mut ui,"label","")
+        ui_text(mut ui,"Supersedes")
+        let replaces=coord_string(data,"replaces")
+        fw_select(mut ui,"",replaces,"edit")
+        ui_prop(mut ui,"arg","replaces")
+        ui_option(mut ui,"","Separate set")
+        let sets=plans.elems()
+        while sets.next(plans) is .Some(plan) {
+            if !nav_retired(plans,nav_id(plan)) {fw_plan_option(mut ui,plans,plan,"")}
+        }
+        ui_end(mut ui)
+        if replaces!="" {ui_label(mut ui,"small","","Prior sheets stay accessible. All tickets tied to them will require a recheck.")}
+        ui_end(mut ui)
+    }
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Sheet index ")
+    ui_label(mut ui,"small","","Optional")
+    ui_open(mut ui,"textarea","control")
+    ui_number(mut ui,"maxLength",24000)
+    ui_prop(mut ui,"value",coord_string(data,"raw"))
+    ui_prop(mut ui,"change","edit")
+    ui_prop(mut ui,"arg","raw")
+    ui_prop(mut ui,"placeholder","1 | G001 | Cover sheet\n3 | A101 | Ground floor\n8 | S201 | Roof framing")
+    ui_prop(mut ui,"aria-describedby","fwGuide")
+    fw_pair_end(mut ui)
+    ui_open(mut ui,"small","")
+    ui_prop(mut ui,"id","fwGuide")
+    ui_text(mut ui,"Enter PDF page | sheet code | title, one per line. You can paste three spreadsheet columns. Verify the page numbers against the PDF. Leave blank to index page 1. Limit 120 indexed sheets.")
+    fw_pair_end(mut ui)
+    fw_submit(mut ui,data,"Add set to draft")
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+// A previous hold stays on hold. A closed ticket starts an open update
+// and must obtain fresh evidence to close again. Do not inherit a source
+// file or reference merely because a previous entry contained one.
+@export("field_form_seed")
+pub fn field_form_seed(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let data=doc.root()
+    let previous=data.get("previous").unwrap_or(data)
+    let initial=data.get("initial").unwrap_or(data)
+    let existing=coord_string(previous,"kind")
+    let requested=coord_string(initial,"kind")
+    let office=coord_string(data,"tab")=="reviews"
+    let kind=if existing!="" {existing} else if requested!="" {requested} else if office {"review"} else {"issue"}
+    if register_category(kind)<0 {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"kind\":")
+    out.push_str(std.json.encode(kind))
+    for key in ["title","owner","due"] {
+        out.push_str(",\"${key}\":")
+        out.push_str(std.json.encode(coord_string(previous,key)))
+    }
+    out.push_str(",\"date\":")
+    out.push_str(std.json.encode(coord_string(data,"today")))
+    out.push_str(",\"note\":\"\",\"reference\":\"\",\"status\":")
+    out.push_str(if coord_string(previous,"status")=="hold" {"\"hold\""} else {"\"open\""})
+    for key in ["page","plan","pin"] {
+        out.push_str(",\"${key}\":")
+        let old=previous.get(key).unwrap_or(previous)
+        if previous.get(key).is_some() && !register_null(old) {out.push_bytes(old.raw_bytes())}
+        else if key!="pin" && initial.get(key).is_some() {out.push_bytes(initial.get(key).unwrap_or(initial).raw_bytes())}
+        else {out.push_str("null")}
+    }
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+priv fn fw_submission(mut ui:Ui,input:std.json.DocNode,form:std.json.DocNode,previous:std.json.DocNode,office:bool) {
+    let update=fw_number(previous,"ticket")>0
+    if !update {
+        ui_open(mut ui,"label","")
+        ui_text(mut ui,"Record type")
+        fw_select(mut ui,"",coord_string(form,"kind"),"edit")
+        ui_prop(mut ui,"arg","kind")
+        fw_kinds(mut ui,office)
+        fw_pair_end(mut ui)
+        let prompt=if office {"Drawing review scope or permit type"} else {"Work area and item to verify"}
+        fw_input(mut ui,form,"title","Subject",130,prompt,true)
+        fw_pair_end(mut ui)
+    }
+    ui_open(mut ui,"div","fwInputs")
+    fw_input(mut ui,form,"owner","Responsible person or office",120,"Name or organization",true)
+    fw_pair_end(mut ui)
+    fw_input(mut ui,form,"date","Record date",10,"",true)
+    ui_prop(mut ui,"max",coord_string(input,"today"))
+    if update {ui_prop(mut ui,"min",coord_string(previous,"date"))}
+    fw_pair_end(mut ui)
+    fw_input(mut ui,form,"due","Due date",10,"",false)
+    fw_pair_end(mut ui)
+    ui_end(mut ui)
+    ui_label(mut ui,"small","","Assignments are local records. No notifications are sent.")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Status")
+    let state=coord_string(form,"status")
+    let closing=state=="closed"
+    fw_select(mut ui,"",state,"edit")
+    ui_prop(mut ui,"arg","status")
+    ui_option(mut ui,"open",if coord_string(previous,"status")=="closed" {"Reopen"} else {"Open"})
+    ui_option(mut ui,"hold","Hold for decision")
+    ui_option(mut ui,"closed","Record closure with evidence")
+    fw_pair_end(mut ui)
+    if closing {
+        fw_warning(mut ui,"Closing records your entry only. Check the decision, responsible party, scope and conditions against the source. A recorded closure never authorizes work or occupancy.",false)
+    }
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Details")
+    ui_open(mut ui,"textarea","control short")
+    ui_flag(mut ui,"required",true)
+    ui_number(mut ui,"minLength",3)
+    ui_number(mut ui,"maxLength",2000)
+    ui_prop(mut ui,"value",coord_string(form,"note"))
+    ui_prop(mut ui,"change","edit")
+    ui_prop(mut ui,"arg","note")
+    ui_prop(mut ui,"placeholder",if closing {"Record the response, resolution and remaining conditions."}
+        else if coord_string(form,"kind")=="change" {"Describe the change, schedule and cost impacts, and the decision needed."}
+        else {"Describe the scope, observation and next action."})
+    fw_pair_end(mut ui)
+    let caption=if closing {"External reference · Required"} else {"External reference"}
+    fw_input(mut ui,form,"reference",caption,180,"Permit, decision, report or correction number",closing)
+    ui_number(mut ui,"minLength",if closing {2u64} else {0u64})
+    fw_pair_end(mut ui)
+}
+
+priv fn fw_pin_input(mut ui:Ui,pin:std.json.DocNode) {
+    ui_slot(mut ui,"board")
+    ui_open(mut ui,"div","fwPair")
+    for i in 0..2 {
+        let item=pin.at(i).unwrap_or(pin)
+        let value=if item.is_str() {""} else {std.text.from_utf8_lossy(item.raw_bytes())}
+        ui_open(mut ui,"label","")
+        ui_text(mut ui,if i==0 {"Across from left (%)"} else {"Down from top (%)"})
+        ui_open(mut ui,"input","control")
+        ui_prop(mut ui,"type","number")
+        ui_prop(mut ui,"value",value)
+        ui_prop(mut ui,"step","any")
+        ui_prop(mut ui,"min","0")
+        ui_prop(mut ui,"max","100")
+        ui_flag(mut ui,"required",true)
+        ui_prop(mut ui,"change","pin")
+        ui_number(mut ui,"arg",i)
+        fw_pair_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn fw_selection(mut ui:Ui,form:std.json.DocNode,plans:std.json.DocNode,hash:str) {
+    if plans.len()==0 {return}
+    let id=coord_string(form,"plan")
+    let pos=register_plan(plans,plans.len(),form.get("plan").unwrap_or(form))
+    let plan=plans.at(pos).unwrap_or(plans)
+    let number=nav_page(form)
+    ui_open(mut ui,"div","fwPair")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Drawing set")
+    fw_select(mut ui,"",id,"plan")
+    ui_option(mut ui,"","No linked sheet")
+    for i in 0..plans.len() {fw_plan_option(mut ui,plans,plans.at(plans.len()-i-1).unwrap_or(plans),hash)}
+    fw_pair_end(mut ui)
+    if pos<plans.len() {
+        ui_open(mut ui,"label","")
+        ui_text(mut ui,"Sheet")
+        fw_select(mut ui,"","${number}","page")
+        let pages=plan.get("pages").unwrap_or(plan)
+        let items=pages.elems()
+        while items.next(pages) is .Some(sheet) {
+            let n=nav_page(sheet)
+            let code=coord_string(sheet,"code")
+            let title=coord_string(sheet,"title")
+            ui_option(mut ui,"${n}","${code} · ${title} · p. ${n}")
+        }
+        fw_pair_end(mut ui)
+    }
+    ui_end(mut ui)
+    if pos>=plans.len() {return}
+    if nav_retired(plans,id) || coord_string(plan,"basis")!=hash {
+        fw_warning(mut ui,"This edition is superseded or linked to an older design. Confirm the current sheet before closing this ticket.",false)
+    }
+    let pin=form.get("pin").unwrap_or(form)
+    ui_open(mut ui,"div","fwInline")
+    fw_link(mut ui,plan.get("file").unwrap_or(plan),number)
+    ui_button(mut ui,"textlink","toggle")
+    ui_slot(mut ui,"marker")
+    ui_text(mut ui,if pin.is_array() {"Remove pin"} else {"Add location pin"})
+    fw_pair_end(mut ui)
+    if pin.is_array() {fw_pin_input(mut ui,pin)}
+}
+
+priv fn fw_sources(mut ui:Ui,input:std.json.DocNode,form:std.json.DocNode,files:std.json.DocNode) {
+    let chosen=coord_string(input,"chosen")
+    let category=register_category(coord_string(form,"kind"))
+    let required=coord_string(form,"status")=="closed" && category>=0 && category<6
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,if required {"Source file · Required"} else {"Source file"})
+    fw_select(mut ui,"",chosen,"source")
+    ui_option(mut ui,"","Do not attach")
+    if files.len()<16 {ui_option(mut ui,"upload","Upload new file")}
+    let items=files.elems()
+    while items.next(files) is .Some(file) {
+        let name=coord_string(file,"name")
+        let digest=std.bytes.of_str(coord_string(file,"digest"))
+        if digest.len()<8 {continue}
+        let short=std.text.from_utf8_lossy(digest.view_of()[..8])
+        ui_option(mut ui,rev_id(file),"${name} · ${short}")
+    }
+    fw_pair_end(mut ui)
+    if chosen=="upload" {ui_slot(mut ui,"pick")}
+    if required {ui_label(mut ui,"small","","Attach the original decision or supporting evidence. Storing a file cannot verify its contents or signature.")}
+}
+
+@export("field_event_view")
+pub fn field_event_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let form=input.get("form").unwrap_or(input)
+    let previous=input.get("previous").unwrap_or(input)
+    let data=input.get("data").unwrap_or(input)
+    let files=input.get("files").unwrap_or(input)
+    let plans=data.get("plans").unwrap_or(data)
+    let hash=coord_string(input,"hash")
+    if !form.is_object() || !files.is_array() || files.len()>16 || !plans.is_array() || plans.len()>16 {return -1}
+    let ticket=fw_number(previous,"ticket")
+    let office=coord_string(input,"tab")=="reviews"
+    let locked=nav_flag(input,"locked")
+    let title=coord_string(previous,"title")
+    let ui=ui_new()
+    ui_open(mut ui,"div","fwEntry")
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"h3","",if ticket>0 {"#${ticket} · ${title}"} else if office {"New review or permit"} else {"New field ticket"})
+    ui_button(mut ui,"textlink","cancel")
+    ui_flag(mut ui,"disabled",locked)
+    ui_text(mut ui,"Back")
+    fw_pair_end(mut ui)
+    if ticket>0 {fw_history(mut ui,data,previous,hash)}
+    ui_open(mut ui,"form","")
+    ui_prop(mut ui,"submit","save")
+    ui_open(mut ui,"fieldset","")
+    ui_flag(mut ui,"disabled",locked)
+    fw_submission(mut ui,input,form,previous,office)
+    fw_selection(mut ui,form,plans,hash)
+    fw_sources(mut ui,input,form,files)
+    ui_end(mut ui)
+    fw_submit(mut ui,input,if ticket>0 {"Add update to draft"} else {"Add entry to draft"})
+    fw_pair_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+// File data stays inside the browser. Blood decides which metadata and
+// format hints qualify a local selection for validation before upload.
+@export("field_upload")
+pub fn field_upload(size:f64,pdf:bool,magic:bool) -> i32 {
+    if !access_integer(size) || size<12.0 || size>12582912.0 {return 1}
+    if pdf && !magic {return 2}
+    0
+}
+
+test "field editor opens updates but does not inherit closure evidence" {
+    let out:[u8;1024]=[0;1024]
+    let data=b"{\"initial\":{},\"tab\":\"reviews\",\"previous\":{\"kind\":\"permit\",\"status\":\"closed\",\"reference\":\"private\"}}"
+    assert field_form_seed(data,mut out)>0
+    assert std.bytes.find(out,0,out.len(),b"private")==out.len()
+    assert std.bytes.find(out,0,out.len(),b"\"status\":\"open\"")<out.len()
+    assert field_upload(12.0,true,false)==2 && field_upload(12582913.0,false,true)==1
+    assert field_event_view(b"{}",mut out)==-1 && field_queue_view(b"{}",mut out)==-1
+}
+
+// Preserve the navigation engine's result order. A selection identifies
+// a plan position and page number, never an arbitrary viewer URL.
+priv fn fw_group(mut ui:Ui,plans:std.json.DocNode,group:std.json.DocNode,active:u64,page:u64,search:bool) -> bool {
+    let index=group.at(0).unwrap_or(group).as_u64().unwrap_or(plans.len())
+    let refs=group.at(1).unwrap_or(group)
+    if index>=plans.len() || !refs.is_array() {return false}
+    let plan=plans.at(index).unwrap_or(plans)
+    let pages=plan.get("pages").unwrap_or(plan)
+    ui_open(mut ui,"div","")
+    if search {
+        let prefix=if nav_retired(plans,nav_id(plan)) {"Superseded · "} else {""}
+        let label=fw_label(plan)
+        ui_label(mut ui,"div","fwGroup","${prefix}${label}")
+    }
+    let items=refs.elems()
+    while items.next(refs) is .Some(item) {
+        let pos=item.as_u64().unwrap_or(pages.len())
+        if pos>=pages.len() {return false}
+        let sheet=pages.at(pos).unwrap_or(pages)
+        let number=nav_page(sheet)
+        ui_button(mut ui,"","show")
+        ui_prop(mut ui,"arg","${index}/${number}")
+        if index==active && number==page {ui_prop(mut ui,"aria-current","page")}
+        ui_open(mut ui,"span","")
+        ui_label(mut ui,"b","",coord_string(sheet,"code"))
+        ui_text(mut ui,coord_string(sheet,"title"))
+        ui_end(mut ui)
+        ui_label(mut ui,"small","","p. ${number}")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    true
+}
+
+@export("field_index_view")
+pub fn field_index_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let plans=input.get("plans").unwrap_or(input)
+    let result=input.get("result").unwrap_or(input)
+    let groups=result.get("groups").unwrap_or(result)
+    let index=fw_number(result,"activeIndex")
+    if !plans.is_array() || index>=plans.len() || !groups.is_array() {return -1}
+    let plan=plans.at(index).unwrap_or(plans)
+    let id=nav_id(plan)
+    let full=fw_number(input,"fileCount")>=16
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    ui_open(mut ui,"div","fwBar")
+    fw_select(mut ui,"Drawing set and revision",id,"choose")
+    let items=plans.elems()
+    while items.next(plans) is .Some(row) {fw_plan_option(mut ui,plans,row,"")}
+    ui_end(mut ui)
+    ui_button(mut ui,"primary","add")
+    ui_flag(mut ui,"disabled",full || nav_flag(input,"locked"))
+    ui_slot(mut ui,"plus")
+    ui_text(mut ui,if full {"File limit reached"} else {"Add PDF set"})
+    fw_pair_end(mut ui)
+    if id=="demo" {
+        ui_label(mut ui,"p","fwNotice","Six-sheet example · This separate study has 16 risers and does not follow edits to your project. Add an original PDF to start a private register.")
+    } else if nav_flag(result,"old") {
+        fw_warning(mut ui,"Superseded edition. Refer to the replacement set and confirm the issuer’s instructions.",true)
+    } else if coord_string(plan,"basis")!=coord_string(input,"hash") {
+        fw_warning(mut ui,"The design changed after this set was added. Confirm the applicable edition.",true)
+    }
+    ui_open(mut ui,"div","fwGrid")
+    ui_open(mut ui,"section","fwSide")
+    fw_search(mut ui,coord_string(input,"query"),"Find a set, sheet or page")
+    let total=fw_number(result,"total")
+    let search=nav_flag(result,"term")
+    ui_open(mut ui,"div","fwCount")
+    ui_prop(mut ui,"aria-live","polite")
+    ui_text(mut ui,if search {"${total} results across all sets"} else {"${total} sheets indexed"})
+    ui_end(mut ui)
+    ui_open(mut ui,"nav","fwList")
+    ui_prop(mut ui,"aria-label","PDF sheet index")
+    if groups.len()==0 {
+        ui_button(mut ui,"textlink","clear")
+        ui_text(mut ui,"Clear search")
+        ui_end(mut ui)
+    }
+    let pages=groups.elems()
+    while pages.next(groups) is .Some(group) {
+        if !fw_group(mut ui,plans,group,index,nav_page(result),search) {return -1}
+    }
+    fw_pair_end(mut ui)
+    ui_slot(mut ui,"viewer")
+    fw_pair_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+priv fn fw_advance(mut ui:Ui,page:u64,label:str,icon:str) {
+    ui_button(mut ui,"icon","advance")
+    ui_number(mut ui,"arg",page)
+    ui_prop(mut ui,"title",label)
+    ui_prop(mut ui,"aria-label",label)
+    ui_flag(mut ui,"disabled",page==0)
+    ui_slot(mut ui,icon)
+    ui_end(mut ui)
+}
+
+@export("field_preview_view")
+pub fn field_preview_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let plan=input.get("plan").unwrap_or(input)
+    let result=input.get("result").unwrap_or(input)
+    let linked=input.get("linked").unwrap_or(input)
+    let pages=plan.get("pages").unwrap_or(plan)
+    if !linked.is_array() || !pages.is_array() {return -1}
+    let page=nav_page(result)
+    let index=result.get("index").unwrap_or(result).as_u64().unwrap_or(pages.len())
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    ui_open(mut ui,"div","")
+    ui_prop(mut ui,"aria-live","polite")
+    if index<pages.len() {
+        let sheet=pages.at(index).unwrap_or(pages)
+        let code=coord_string(sheet,"code")
+        let title=coord_string(sheet,"title")
+        ui_label(mut ui,"h3","","${code} · ${title}")
+    } else {ui_label(mut ui,"h3","","PDF page ${page}")}
+    ui_label(mut ui,"small","",fw_label(plan))
+    ui_end(mut ui)
+    ui_open(mut ui,"div","fwTools")
+    ui_open(mut ui,"div","")
+    fw_advance(mut ui,fw_number(result,"prev"),"Previous indexed sheet","previousIcon")
+    ui_slot(mut ui,"jump")
+    fw_advance(mut ui,fw_number(result,"next"),"Next indexed sheet","nextIcon")
+    ui_end(mut ui)
+    ui_slot(mut ui,"links")
+    ui_end(mut ui)
+    ui_slot(mut ui,"pdf")
+    ui_label(mut ui,"small","","Page jumps depend on your reader. If the preview is blank or opens elsewhere, open the PDF and go to page ${page}.")
+    if nav_id(plan)!="demo" {
+        ui_open(mut ui,"div","row")
+        let count=linked.len()
+        ui_label(mut ui,"h3","","${count} linked tickets")
+        if index<pages.len() && !nav_flag(result,"old") {
+            ui_button(mut ui,"outline","issue")
+            ui_slot(mut ui,"marker")
+            ui_text(mut ui,"Log a sheet issue")
+            ui_end(mut ui)
+        }
+        ui_end(mut ui)
+        if nav_flag(input,"pins") {ui_slot(mut ui,"board")}
+        let tickets=linked.elems()
+        while tickets.next(linked) is .Some(row) {
+            let ticket=fw_number(row,"ticket")
+            let title=coord_string(row,"title")
+            ui_button(mut ui,"fwTicketLink","open")
+            ui_number(mut ui,"arg",ticket)
+            ui_label(mut ui,"span","","#${ticket} · ${title}")
+            ui_label(mut ui,"small","",fw_state(row))
+            ui_end(mut ui)
+        }
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+@export("field_archive_view")
+pub fn field_archive_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let current=fw_number(input,"current")
+    let total=fw_number(input,"total")
+    let error=coord_string(input,"error")
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    ui_button(mut ui,"outline","save")
+    ui_flag(mut ui,"disabled",nav_flag(input,"locked") || !register_stamp(input,"hash"))
+    ui_slot(mut ui,"download")
+    ui_open(mut ui,"span","")
+    ui_prop(mut ui,"aria-live","polite")
+    ui_text(mut ui,if current>0 {"Verifying ${current} of ${total}"} else {"ZIP with files"})
+    fw_pair_end(mut ui)
+    if error!="" {
+        ui_open(mut ui,"p","warn")
+        ui_prop(mut ui,"role","alert")
+        ui_text(mut ui,error)
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+@export("field_room_view")
+pub fn field_room_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let mode=coord_string(input,"mode")
+    let ui=ui_new()
+    ui_open(mut ui,"div","fwRoom")
+    if mode=="set" {ui_slot(mut ui,"edition")}
+    else if mode=="ticket" {ui_slot(mut ui,"event")}
+    else if mode=="read" {
+        if nav_flag(input,"notice") {
+            ui_open(mut ui,"div","fwNotice")
+            ui_prop(mut ui,"role","status")
+            ui_text(mut ui,"Added to the working draft. Save a revision to keep this change.")
+            ui_end(mut ui)
+        }
+        ui_slot(mut ui,if coord_string(input,"tab")=="plans" {"plans"} else {"queue"})
+        let files=fw_number(input,"files")
+        let entries=fw_number(input,"entries")
+        ui_open(mut ui,"div","fwFoot")
+        ui_open(mut ui,"div","")
+        ui_label(mut ui,"strong","","Private register")
+        ui_label(mut ui,"p","","${files} of 16 files · ${entries} of 500 entries. Both exports include names and notes. The unencrypted ZIP also includes all register files, even superseded sets. Extract it and open index.html.")
+        ui_end(mut ui)
+        ui_open(mut ui,"div","fwExports")
+        ui_button(mut ui,"outline","report")
+        ui_flag(mut ui,"disabled",nav_flag(input,"locked") || !register_stamp(input,"hash"))
+        ui_slot(mut ui,"download")
+        ui_text(mut ui,"Report only")
+        ui_end(mut ui)
+        ui_slot(mut ui,"archive")
+        fw_pair_end(mut ui)
+    } else {return -1}
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+test "sheet views reject unknown positions or register modes" {
+    let dst=[0u8;16]
+    assert field_room_view(b"{\"mode\":\"save\"}",mut dst)==-1
+    assert field_index_view(b"{\"plans\":[]}",mut dst)==-1
+    assert field_preview_view(b"{\"linked\":[]}",mut dst)==-1
+    assert field_edition_view(b"{\"plans\":[]}",mut dst)>1000
+    assert field_archive_view(b"{}",mut dst)>16
+}

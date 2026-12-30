@@ -1,0 +1,195 @@
+namespace fieldwork
+
+// BF-DRAW / ISO 129-1. Numeric slots in fixed, trusted templates are
+// filled from the same drawing tape used to validate the geometry.
+// Never substitute text, IDs or user data into numeric slots.
+priv fn svg_slots(mut out:std.bytes.Bytes,pattern:[u8],values:[f64]) {
+    let first:u64=0
+    let n:u64=0
+    for i in 0..pattern.len() {
+        if pattern[i]==64 {
+            out.push_bytes(pattern[first..i])
+            fmt_number(mut out,values[n])
+            n+=1
+            first=i+1
+        }
+    }
+    out.push_bytes(pattern[first..])
+}
+
+priv fn svg_feet(mut out:std.bytes.Bytes,value:f64,profile:bool) {
+    let u=geom_round(value*8.0)
+    fmt_number(mut out,std.f64.floor(u/96.0))
+    out.push_str("′ ")
+    fmt_number(mut out,if profile {std.f64.floor(u/8.0)%12.0} else {std.f64.floor((u%96.0)/8.0)})
+    let fractions=["","⅛","¼","⅜","½","⅝","¾","⅞"]
+    if u%8.0<0.0 {out.push_str("undefined")} else {out.push_str(fractions[(u%8.0).to_u64()])}
+    out.push_str("″")
+}
+
+priv fn svg_count(s:[u8]) -> f64 {
+    let length=0.0
+    for c in s {
+        if c<128 || c>=192 {length+=1.0}
+        if c>=240 {length+=1.0}
+    }
+    length
+}
+
+priv fn svg_upper(mut out:std.bytes.Bytes,s:[u8]) {
+    for c in s {out.push_byte(if c>=97 && c<=122 {c-32} else {c})}
+}
+
+priv fn svg_plan_color(code:f64) -> str {
+    match code.to_u64() {
+        0 => "none", 1 => "#172b42", 2 => "#637d90", 3 => "#a8bac5",
+        4 => "#edf2f4", 5 => "#fff", 6 => "#688c96", _ => "#ccd6da"
+    }
+}
+
+priv fn svg_plan_rect(mut out:std.bytes.Bytes,v:[f64],r:f64,fill:str,stroke:str,weight:f64) {
+    svg_slots(mut out,b"<rect x=\"@\" y=\"@\" width=\"@\" height=\"@\" rx=\"",[v[0],v[1],v[2],v[3]])
+    fmt_number(mut out,r)
+    out.push_str("\" stroke=\"")
+    out.push_str(stroke)
+    out.push_str("\" stroke-width=\"")
+    fmt_number(mut out,weight)
+    out.push_str("\" fill=\"")
+    out.push_str(fill)
+    out.push_str("\"/>")
+}
+
+priv fn svg_plan_text(mut out:std.bytes.Bytes,x:f64,y:f64,s:[u8],size:f64,weight:f64,spacing:f64,color:str) {
+    svg_slots(mut out,b"<text text-anchor=\"middle\" x=\"@\" y=\"@\" font-size=\"@\" font-weight=\"@\" letter-spacing=\"@\" fill=\"",
+        [x,y,size,weight,spacing])
+    out.push_str(color)
+    out.push_str("\" stroke=\"none\">")
+    out.push_bytes(s)
+    out.push_str("</text>")
+}
+
+priv fn svg_symbol(mut out:std.bytes.Bytes,id:u64,v:[f64]) {
+    match id {
+        0 => svg_slots(mut out,b"M@ @v@",v),
+        1 => svg_slots(mut out,b"M@ @h@",v),
+        2 => svg_slots(mut out,b"M@ @V@",v),
+        3 => svg_slots(mut out,b"M@ @H@",v),
+        4 => svg_slots(mut out,b"M@ @l@ @",v),
+        5 => svg_slots(mut out,b"M0 0Q-6 -6 0 -@Q6 -6 0 0",v),
+        6 => out.push_str("M-10 -3V-7Q-10 -12 -4 -12H4Q10 -12 10 -7V-3"),
+        7 => svg_slots(mut out,b"M@ @l44 44m0 -44l-44 44",v),
+        8 => svg_slots(mut out,b"M0 @A@ @ 0 0 0 @ 0",[v[0];4]),
+        9 => svg_slots(mut out,b"M@ @V@m-5 7l5 -7 5 7",v),
+        10 => svg_slots(mut out,b"M@ @V@m-5 -7l5 7 5 -7",v),
+        11 => svg_slots(mut out,b"M0 -@l12 @L0 @",[v[0];3]),
+        _ => svg_slots(mut out,b"M@ @V@H@V@",[v[0],v[1],v[2],v[3],v[1]])
+    }
+}
+
+priv fn svg_plan_note(mut out:std.bytes.Bytes,v:[f64]) {
+    let id=v[0].to_u64()
+    let x=v[1]
+    let y=v[2]
+    let value=v[3]
+    let ink="#172b42"
+    let head="#688c96"
+    let text=std.bytes.Bytes.new()
+    if id==0 {
+        svg_feet(mut text,value,false)
+        svg_plan_text(mut out,x,y,text,11.8,500.0,0.24,ink)
+    } else if id==1 {
+        svg_plan_text(mut out,x,y,b"UP",11.4,600.0,1.12,ink)
+    } else if id==2 {
+        svg_upper(mut text,seed_zone(value.to_u64()+8).1)
+        svg_plan_text(mut out,x,y,text,10.1,600.0,0.65,ink)
+    } else if id==3 {
+        svg_plan_text(mut out,x,y,b"DN",11.4,650.0,1.0,ink)
+    } else if id==4 {
+        let guide=if value==0.0 {"5′"} else {"7′"}
+        svg_plan_text(mut out,x,y,guide,11.5,600.0,0.1,head)
+    } else if id==5 {
+        svg_plan_text(mut out,x,y,"5′ AND 7′ PROFILE HEIGHTS",11.1,600.0,0.77,head)
+    } else {
+        text.push_str("52″ KNEE WALL    /    ")
+        fmt_number(mut text,value)
+        text.push_str(" IN 12 PITCH")
+        svg_plan_text(mut out,x,y,text,11.1,600.0,0.63,ink)
+    }
+}
+
+@export("svg_plan")
+pub fn svg_plan(p:[f64],upper:bool,mut dst:[u8]) -> i32 {
+    let tape:[f64;32768]=[0.0;32768]
+    let used=draw_plan(p,upper,mut tape)
+    if used<0 {return -1}
+    let grid:[f64;390]=[0.0;390]
+    if !geom_template(p[..9],mut grid) {return -1}
+    let first=if upper {8u64} else {0u64}
+    let out=std.bytes.Bytes.with_capacity(32768)
+    out.push_str("<g stroke=\"#637d90\" fill=\"none\" stroke-linejoin=\"round\" stroke-width=\"1.05\" font-family=\"Arial, sans-serif\">")
+    let underlay="<g pointer-events=\"none\">"
+    let i:u64=0
+    while i<used.to_u64() {
+        let op=tape[i].to_u64()
+        i+=1
+        let v=tape[i..]
+        if op==1 {
+            svg_slots(mut out,b"<g transform=\"translate(@ @) rotate(@) scale(@ @)\">",v)
+            i+=5
+        } else if op==2 {out.push_str(underlay)}
+        else if op==3 {
+            let id=v[0].to_u64()
+            out.push_str("<g data-part=\"")
+            if id<8 {out.push_str(seed_zone(first+id).0)}
+            else {out.push_str(if id==8 {"stair"} else {"porch"})}
+            out.push_str("\">")
+            svg_plan_rect(mut out,v[1..5],0.0,"transparent","none",1.0)
+            out.push_str(underlay)
+            i+=5
+        } else if op==4 {out.push_str("</g>")}
+        else if op==5 {out.push_str("</g></g>")}
+        else if op==6 {
+            svg_plan_rect(mut out,v,v[4],svg_plan_color(v[5]),svg_plan_color(v[6]),v[7])
+            i+=8
+        } else if op==7 {
+            svg_slots(mut out,b"<circle cx=\"@\" cy=\"@\" r=\"@\" fill=\"",v)
+            out.push_str(svg_plan_color(v[3]))
+            out.push_str("\" stroke=\"")
+            out.push_str(svg_plan_color(v[4]))
+            out.push_str("\"/>")
+            i+=5
+        } else if op==8 {
+            let n=v[1].to_u64()
+            out.push_str("<path d=\"")
+            svg_symbol(mut out,v[0].to_u64(),v[5..5+n])
+            out.push_str("\" stroke=\"")
+            out.push_str(svg_plan_color(v[2]))
+            out.push_str("\" stroke-width=\"")
+            fmt_number(mut out,v[3])
+            out.push_str("\" stroke-dasharray=\"")
+            out.push_str(match v[4].to_u64() {0=>"none",1=>"6 4",2=>"4 3",_=>"3 2"})
+            out.push_str("\"/>")
+            i+=5+n
+        } else if op==9 {
+            let id=v[0].to_u64()
+            let label=std.bytes.Bytes.new()
+            if id==9 {label.push_str("PORCH")} else {svg_upper(mut label,seed_zone(first+id).1)}
+            svg_plan_text(mut out,v[1],v[2],label,v[4],600.0,1.36,"#172b42")
+            let row=36+4*(first+id)
+            let w=if id==9 {288.0} else {grid[row+2]}
+            let h=if id==9 {p[9]} else {grid[row+3]}
+            label.clear()
+            svg_feet(mut label,w,false)
+            label.push_str(" × ")
+            svg_feet(mut label,h,false)
+            let size=draw_label_size(w,svg_count(label))
+            svg_plan_text(mut out,v[1],v[3],label,size,400.0,0.03,"#34516c")
+            i+=5
+        } else {
+            svg_plan_note(mut out,v)
+            i+=4
+        }
+    }
+    out.push_str("</g>")
+    fmt_finish(out,mut dst)
+}

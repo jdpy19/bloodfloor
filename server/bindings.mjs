@@ -1,3 +1,4 @@
+import {blood} from '../domain/blood.js';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
@@ -28,8 +29,9 @@ export function storage(filename,options={}){
   // AC-3. Only the HTTP authenticator supplies a principal. The local identity
   // retains its original namespace when the software is upgraded.
   function run(fn,principal){
-    if(config.managed&&(typeof principal!=='string'||!principal.trim()))throw Error('Missing authenticated identity.');
-    const userId=config.managed?'oidc:'+principal:'local-owner';
+    const scope=blood().store_principal(!!config.managed,typeof principal==='string'&&!!principal.trim());
+    if(!scope)throw Error('Missing authenticated identity.');
+    const userId=scope===2?'oidc:'+principal:'local-owner';
     const owner=digest(userId);
     const checked=new Set();
     function requireOwner(id){

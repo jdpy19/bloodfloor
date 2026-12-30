@@ -1,0 +1,269 @@
+namespace fieldwork
+
+// BF-ENGINE. Only the solver defines numeric column order. Preserve the
+// interchange's readable field names and the editor's presentation order.
+priv fn eng_layout(kind:u64) -> Vec<str> {
+    let layout=match kind {
+        0 => "span trib b h dead variable line point livePoint E Fb Fv Fc seat totalRatio variableRatio post extra baseArea soil",
+        1 => "wall uw glass ug roof ur inside outside other capacity",
+        2 => "va volts distance resistance amps drop",
+        3 => "inlet rise loss flow diameter required velocity",
+        4 => "ax ay bx by radius margin",
+        5 => "xA yA zA fA xB yB zB fB xC yC zC fC",
+        6 => "ax ay bx by start end groundStart groundEnd diameter wall slope cover",
+        7 => "acres intensity duration tc before after capacity",
+        8 => "kind count area",
+        _ => "east north limit margin"
+    }
+    std.text.split(layout," ")
+}
+
+@export("eng_column")
+pub fn eng_column(kind:i32,field:[u8]) -> i32 {
+    if kind<0 || kind>9 {return -1}
+    let names=eng_layout(kind.to_u64())
+    for i in 0..names.len() {
+        if std.bytes.eq(field,std.bytes.of_str(names[i]).view_of()) {return i.to_i32()}
+    }
+    -1
+}
+
+priv fn eng_id(id:str,prefix:str) -> u64 {
+    let bytes=std.bytes.of_str(id)
+    let raw=bytes.view_of()
+    if raw.len()<2 || raw.len()>7 || raw[1]==48 || !std.bytes.eq(raw[..1],std.bytes.of_str(prefix).view_of()) {return 0}
+    let ordinal=0u64
+    for b in raw[1..] {
+        if b<48 || b>57 {return 0}
+        ordinal=10*ordinal+b.to_u64()-48
+    }
+    ordinal
+}
+
+priv fn eng_member_index(members:std.json.DocNode,key:str) -> i32 {
+    if !members.is_array() || key=="" {return -1}
+    let it=members.elems()
+    let i=0i32
+    while it.next(members) is .Some(member) {
+        if rev_id(member)==key {return i}
+        i+=1
+    }
+    -1
+}
+
+// Labels and reference descriptions are not evaluated as measurements.
+// Match the interchange's whitespace semantics, including a lone BOM.
+priv fn eng_present_text(row:std.json.DocNode,key:str) -> f64 {
+    let units=std.utf16.utf8_to_utf16(eng_text(row,key))
+    for c in units {
+        if !(c>=9 && c<=13) && c!=32 && c!=160 && c!=5760 && !(c>=8192 && c<=8202) &&
+            c!=8232 && c!=8233 && c!=8239 && c!=8287 && c!=12288 && c!=65279 {return 1.0}
+    }
+    0.0
+}
+
+priv fn eng_choice(col:std.json.DocNode,value:str) -> i32 {
+    if value=="" {return -1}
+    if col.get("options") is .Some(options) {
+        for i in 0..options.len() {if eng_label(options,i)==value {return i.to_i32()}}
+        return -2
+    }
+    -1
+}
+
+// Legacy beam rows did not contain a framing ID. Accept that one
+// omission without mutating the object that is bound to the digest.
+priv fn eng_read(row:std.json.DocNode,fields:std.json.DocNode,kind:u64,names:Vec<str>,mut values:[f64]) -> str {
+    let invalid="Unexpected or missing engineering field"
+    let legacy=kind==0 && row.get("member").is_none()
+    let expected=if legacy {fields.len()} else {fields.len()+1}
+    if !row.is_object() || row.len()!=expected {return invalid}
+    let columns=fields.fields()
+    while columns.next(fields) is .Some(column) {
+        let key=column.key_str()
+        if legacy && key=="member" {continue}
+        if row.get(key).is_none() {return invalid}
+        let item=row.get(key).unwrap_or(row)
+        let schema=column.value
+        if schema.get("text").is_some() {
+            let text=item.as_str().unwrap_or("")
+            if key=="member" && (!item.is_str() || (text!="" && !ge_identifier(std.bytes.of_str(text).view_of()))) {
+                return "Use a model member ID or leave the link empty."
+            }
+            let choice=eng_choice(schema,text)
+            if !item.is_str() || std.utf16.utf8_to_utf16(text).len()>160 || choice== -2 {
+                let title=eng_text(schema,"label")
+                return "${title} must be a supported label up to 160 characters."
+            }
+            if key=="kind" && choice>=0 {values[0]=if choice==0 {1.0} else {0.0}}
+        }
+    }
+    for i in 0..names.len() {
+        let key=names[i]
+        if key=="kind" {continue}
+        let item=row.get(key).unwrap_or(row)
+        if item.is_null() {continue}
+        let value=item.as_f64().unwrap_or(std.f64.NAN)
+        if !eng_valid(kind.to_i32(),i.to_i32(),value) {
+            let schema=fields.get(key).unwrap_or(fields)
+            let label=eng_text(schema,"label")
+            let unit=eng_text(schema,"unit")
+            let lo=eng_bounds(kind.to_i32(),i.to_i32(),false)
+            let hi=eng_bounds(kind.to_i32(),i.to_i32(),true)
+            return "${label} must be ${code_number(lo)} to ${code_number(hi)} ${unit}."
+        }
+        values[i]=value
+    }
+    ""
+}
+
+priv fn eng_framing(mut cells:Vec<f64>,members:std.json.DocNode,row:std.json.DocNode) {
+    let key=eng_text(row,"member")
+    let i=eng_member_index(members,key)
+    let member=if i<0 {members} else {members.at(i.to_u64()).unwrap_or(members)}
+    cells.push(if key=="" {0.0} else {1.0})
+    cells.push(if members.is_array() {1.0} else {0.0})
+    cells.push(if i<0 {0.0} else {1.0})
+    cells.push(eng_cell(member,"width"))
+    cells.push(eng_cell(member,"depth"))
+    cells.push(eng_cell(member,"length"))
+    cells.push(match eng_text(member,"type") {"Truss" => 1.0, "Rafter" => 2.0, _ => -1.0})
+    cells.push(eng_cell(member,"count"))
+}
+
+priv fn eng_inputs(root:std.json.DocNode,mut cells:Vec<f64>,mut links:Vec<f64>,mut site:[f64],mut next:[u64]) -> str {
+    let invalid="Unexpected or missing engineering field"
+    if !root.is_array() || root.len()!=4 {return invalid}
+    let catalog=root.at(0).unwrap_or(root)
+    let inputs=root.at(2).unwrap_or(root)
+    let members=root.at(3).unwrap_or(root)
+    if catalog.len()!=10 || inputs.len()!=10 || !(members.is_array() || members.is_null()) {return invalid}
+    if members.is_array() && members.len()>80 {return invalid}
+    for i in 0u64..9u64 {cells.push(0.0)}
+    let upstream=Map.new<str,u64>()
+    for k in 0u64..10u64 {
+        let item=catalog.at(k).unwrap_or(catalog)
+        let fields=item.get("fields").unwrap_or(item)
+        let title=eng_text(item,"name")
+        let prefix=eng_text(item,"prefix")
+        let rows=inputs.at(k).unwrap_or(inputs)
+        if !rows.is_array() || rows.len()>eng_max(k.to_i32()).to_u64() || (k==9 && rows.len()!=1) {
+            return "Too many rows or invalid collection for ${title}"
+        }
+        if k<9 {cells[k]=rows.len().to_f64()}
+        let names=eng_layout(k)
+        let seen=Map.new<str,bool>()
+        let it=rows.elems()
+        let position=0u64
+        while it.next(rows) is .Some(row) {
+            let id=rev_id(row)
+            let number=eng_id(id,prefix)
+            if number==0 || seen.lookup(id).is_some() {return "Invalid or repeated ID in ${title}"}
+            seen.insert(id.clone(),true)
+            if k==0 {upstream.insert(id.clone(),position)}
+            if k<9 {next[k]=std.num.max(next[k],number+1)}
+            let values=[std.f64.NAN;20]
+            let error=eng_read(row,fields,k,names,mut values)
+            if error!="" {return error}
+            let name=eng_present_text(row,"name")
+            let source=eng_present_text(row,"source")
+            if k==9 {
+                site[8]=values[0]
+                site[9]=values[1]
+                site[10]=eng_present_text(row,"grid")
+                site[11]=eng_present_text(row,"datum")
+                site[12]=values[2]
+                site[13]=values[3]
+                site[14]=name
+                site[15]=source
+            } else {
+                cells.push(name)
+                cells.push(source)
+                for v in values[..names.len()] {cells.push(v)}
+                if k==0 {eng_framing(mut cells,members,row)}
+            }
+            position+=1
+        }
+    }
+    let beams=inputs.at(0).unwrap_or(inputs)
+    let ordered=beams.elems()
+    while ordered.next(beams) is .Some(row) {
+        let target=eng_text(row,"from")
+        if target=="" {links.push(-1.0)}
+        else if upstream.lookup(target) is .Some(index) {links.push(index.to_f64())}
+        else {links.push(-2.0)}
+    }
+    ""
+}
+
+priv fn eng_error(reason:str,mut dst:[u8]) -> i32 {
+    let bytes=std.bytes.Bytes.new()
+    bytes.push_str(std.json.encode(reason))
+    fmt_finish(bytes,mut dst)
+}
+
+priv fn eng_failure(code:i32,root:std.json.DocNode) -> str {
+    if code== -100 {return "Invalid site projection"}
+    if code== -101 {return "Invalid ground rectangle"}
+    if code== -102 {return "Invalid worksheet value"}
+    if code== -1 {return "A beam cannot transfer load to itself, including through another member."}
+    let inputs=root.at(2).unwrap_or(root)
+    let beams=inputs.at(0).unwrap_or(inputs)
+    let index=if code>0 {code-1} else {-code-2}
+    let id=rev_id(beams.at(index.to_u64()).unwrap_or(beams))
+    if code>0 {"Unknown upstream beam for ${id}"} else {"Only two end reactions exist for ${id}"}
+}
+
+// BF-ENGINE. A single validated worksheet supports append (0..8),
+// validation (-1), and full analysis (-2). Never assign a new identifier
+// or calculate a result if the existing dependency graph is invalid.
+@export("eng_report")
+pub fn eng_report(packet:[u8],mode:i32,site_data:[f64],points:[f64],parts:[f64],mut dst:[u8]) -> i32 {
+    if packet.len()>2097152 || mode< -2 || mode>8 {return -1}
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let cells=Vec.new<f64>()
+    let links=Vec.new<f64>()
+    let next=[1u64;9]
+    let site=[std.f64.NAN;16]
+    let reason=eng_inputs(root,mut cells,mut links,mut site,mut next)
+    if reason!="" {return eng_error(reason,mut dst)}
+    let input=cells.view_of()
+    let refs=links.view_of()
+    if mode>= -1 {
+        let order=[0.0f64;30]
+        let status=eng_order(refs,mut order[..refs.len()])
+        if status!=0 {return eng_error(eng_failure(status,root),mut dst)}
+        let data=std.bytes.Bytes.new()
+        if mode>=0 {
+            let kind=mode.to_u64()
+            let catalog=root.at(0).unwrap_or(root)
+            let item=catalog.at(kind).unwrap_or(root)
+            let name=eng_text(item,"name")
+            if input[kind]>=eng_max(mode).to_f64() {return eng_error("Too many rows or invalid collection for ${name}",mut dst)}
+            if next[kind]>999999 {return eng_error("Invalid or repeated ID in ${name}",mut dst)}
+            fmt_uint(mut data,next[kind])
+        } else {data.push_byte(48)}
+        return fmt_finish(data,mut dst)
+    }
+    if site_data.len()!=8 {return eng_error("Invalid site projection",mut dst)}
+    for i in 0u64..8u64 {site[i]=site_data[i]}
+    let n=eng_capacity(input,site,points,parts)
+    if n<0 {return eng_error(eng_failure(n,root),mut dst)}
+    let rows=Vec.filled(n.to_u64(),0.0f64)
+    let status=eng_batch(input,refs,site,points,parts,mut rows.view_of_mut())
+    if status!=0 {return eng_error(eng_failure(status,root),mut dst)}
+    eng_present(rows.view_of(),root,mut dst)
+}
+
+test "BF-ENGINE unknown columns and malformed inputs cannot become valid worksheet rows" {
+    assert eng_column(2,b"amps")==4 && eng_column(7,b"intensity")==1
+    assert eng_column(0,b"member")== -1 && eng_column(-1,b"x")== -1
+    assert eng_id("B1","B")==1 && eng_id("B999999","B")==999999
+    assert eng_id("B01","B")==0 && eng_id("B1000000","B")==0 && eng_id("A1","B")==0
+    let dst=[0u8;128]
+    assert eng_report(b"[]",-3,[],[],[],mut dst)==-1
+    assert eng_report(b"?",0,[],[],[],mut dst)==-1
+    assert eng_report(b"[[],{},[],null]",-1,[],[],[],mut dst)>1
+    assert dst[0]==34
+}

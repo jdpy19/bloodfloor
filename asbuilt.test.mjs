@@ -52,3 +52,25 @@ test('As-built entries require the design, responsible person, date and external
   }
   assert.throws(()=>appendAsBuilt(model,seedField(),'',input));
 });
+test('The ABI accepts entered decimal text only and keeps signed zero in the report',()=>{
+  const zero=compare({key:'z',observed:' -0.000000 ',tolerance:'+.0'});
+  assert(Object.is(zero.observed,-0));
+  assert.equal(zero.difference,'0');
+  assert.equal(compare({observed:'+0000108.1',tolerance:'+.100000'}).state,'within');
+  for(const observed of ['1.','+','-.','1e-6','1.00.1','1000000.000001','00000108']){
+    assert.equal(compare({observed}).state,'unmeasured');
+  }
+  for(const by of [null,'A\n','A\rB'])assert.throws(()=>appendAsBuilt(model,seedField(),hash,{...input,by}),/measurer/);
+});
+
+test('The native picker preserves signed values and ticket text retains escaped attribution',()=>{
+  const edited=structuredClone(model);
+  edited.levels[0].z=-0;
+  const selected=dimensionOptions(edited).find(v=>v.id===edited.levels[0].id);
+  assert(Object.is(selected.dimensions.find(d=>d.key==='z').value,-0));
+  const by='  Reviewer "A" 🚜  ';
+  const event=appendAsBuilt(model,seedField(),hash,{...input,by}).events[0];
+  assert.equal(event.owner,by.trim());
+  assert(event.note.includes('Measured by '+by.trim()+' on '+input.date));
+  assert(!event.note.includes('closed'));
+});

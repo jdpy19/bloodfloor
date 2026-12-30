@@ -1,0 +1,443 @@
+namespace fieldwork
+
+// BF-ENGINE. The workbook uses US grouping after binary64 toFixed(5),
+// including the negative sign when a small negative rounds to zero.
+// Above 2^36 the ULP exceeds 1e-5. The rounded decimal converts back
+// to the same binary64, so display its shortest representation.
+priv fn eng_value(mut out:std.bytes.Bytes,v:f64) {
+    if v.is_nan() {out.push_str("NaN");return}
+    if v<0.0 {out.push_byte(45)}
+    let a=std.f64.abs(v)
+    if !a.is_finite() {out.push_str("∞");return}
+    let plain=std.bytes.Bytes.new()
+    if a<68719476736.0 {fmt_fixed(mut plain,a,5,true)}
+    else {fmt_number(mut plain,a)}
+    let raw=plain.view_of()
+    let decimal=std.bytes.find_byte(raw,0,raw.len(),46)
+    let e=std.bytes.find_byte(raw,0,raw.len(),101)
+    let count=std.num.min(decimal,e)
+    let digits=count
+    if e<raw.len() {
+        digits=0
+        for i in e+2..raw.len() {digits=digits*10+raw[i].to_u64()-48}
+        digits+=1
+    }
+    let j=0u64
+    for i in 0..digits {
+        if i!=0 && (digits-i)%3==0 {out.push_byte(44)}
+        if j<e && raw[j]==46 {j+=1}
+        out.push_byte(if j<e {raw[j]} else {48u8})
+        j+=1
+    }
+    if e==raw.len() {out.push_bytes(raw[count..])}
+}
+
+@export("eng_format")
+pub fn eng_format(v:f64,mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.new()
+    eng_value(mut out,v)
+    fmt_finish(out,mut dst)
+}
+
+test "BF-ENGINE decimal display with grouping, small signs and exponential input" {
+    let out=std.bytes.Bytes.new()
+    eng_value(mut out,1234567.891231)
+    eng_value(mut out,-0.000001)
+    eng_value(mut out,1.123e21)
+    assert std.bytes.eq(out.view_of(),b"1,234,567.89123-01,123,000,000,000,000,000,000")
+}
+
+// BF-ENGINE. Presentation consumes the same batch that supplies quantities.
+// A nullable worksheet cell remains distinct from a number rounded to zero.
+priv fn eng_print(value:f64) -> str {
+    let bytes=std.bytes.Bytes.new()
+    eng_value(mut bytes,value)
+    bytes.to_str() ?? ""
+}
+
+priv fn eng_inches(value:f64) -> str {
+    if value.is_finite() { "${eng_print(value)} in" } else { "unknown" }
+}
+
+priv fn report_scalar(v:f64) -> str {
+    if !v.is_finite() {return "null"}
+    if v==0.0 && v.to_bits()!=0 {return "-0"}
+    std.json.encode(v)
+}
+
+priv fn eng_text(node:std.json.DocNode,key:str) -> str {
+    node.get(key).unwrap_or(node).as_str().unwrap_or("")
+}
+
+priv fn eng_cell(node:std.json.DocNode,key:str) -> f64 {
+    node.get(key).unwrap_or(node).as_f64().unwrap_or(std.f64.NAN)
+}
+
+priv fn eng_label(node:std.json.DocNode,i:u64) -> str {
+    node.at(i).unwrap_or(node).as_str().unwrap_or("")
+}
+
+priv fn eng_state(code:f64) -> str {
+    if code==0.0 {"pass"} else if code==2.0 {"unknown"} else if code==3.0 {"fail"} else {"review"}
+}
+
+// The label catalog is shared with the editor. Mandatory inputs and the
+// distinction between lower and upper limits come from the finding.
+priv fn eng_explain(a:[f64],suffix:str,state:str,demand:f64,limit:f64,
+    catalog:std.json.DocNode,comparisons:std.json.DocNode,row:std.json.DocNode,peers:std.json.DocNode,model:std.json.DocNode) -> (str,str) {
+    if comparisons.get(suffix) is .Some(spec) {
+        let label=eng_label(spec,0)
+        let unit=eng_label(spec,1)
+        let bound=if spec.at(2).unwrap_or(spec).as_bool().unwrap_or(false) {"minimum"} else {"maximum"}
+        let message=if state=="unknown" {"Complete all inputs and the comparison criterion."}
+            else {"${eng_print(demand)} ${unit} vs ${bound} ${eng_print(limit)} ${unit}."}
+        return (label,message)
+    }
+    let member=eng_text(row,"member")
+    match suffix {
+        "INPUT" => {
+            let fields=catalog.get("fields").unwrap_or(catalog)
+            let labels=eng_layout(a[34].to_u64())
+            let missing=std.bytes.Bytes.new()
+            for i in 0..std.num.min(labels.len(),20u64) {
+                if i.to_f64()>=a[30] || (a[37].to_u64() & (1u64<<i))==0 {continue}
+                if missing.len()>0 {missing.push_str(", ")}
+                let field=fields.get(labels[i]).unwrap_or(fields)
+                missing.push_str(std.text.lower(eng_text(field,"label")))
+            }
+            let list=missing.to_str() ?? ""
+            (eng_text(catalog,"name"),"Enter ${list}.")
+        },
+        "PENDING" => (eng_text(catalog,"name"),"No records. Establish scope and inputs or document why this study is inapplicable."),
+        "REVIEW" => {
+            let review=catalog.get("review").unwrap_or(catalog)
+            (eng_label(review,0),eng_label(review,1))
+        },
+        "MEMBER" => ("Framing link",match state {
+            "review" => "Standalone case. Link an ID from Building → Framing to compare dimensions against the current model.",
+            "unknown" => "No building supplied to compare ${member}.",
+            _ => "${member} is missing from the current framing schedule. Relink or clear this case."
+        }),
+        "SECTION" => {
+            let bw=eng_inches(eng_cell(row,"b"))
+            let bh=eng_inches(eng_cell(row,"h"))
+            let mw=eng_inches(eng_cell(model,"width"))
+            let mh=eng_inches(eng_cell(model,"depth"))
+            let note=if a[26]!=0.0 {"Confirm a solid rectangular section."}
+                else {"Enter both sizes in the worksheet and framing schedule."}
+            ("Section vs ${member}","Worksheet vs model · width ${bw} vs ${mw}, depth ${bh} vs ${mh}. ${note}")
+        },
+        "LENGTH" => {
+            let length=eng_inches(eng_cell(model,"length"))
+            ("Span vs ${member}","Support span ${eng_inches(a[25])} vs modeled length ${length}. Verify actual bearing locations and clearances independently.")
+        },
+        "TYPE" => {
+            let kind=if eng_text(model,"type")=="Truss" {"truss"} else {"rafter"}
+            ("Member basis","${member} is a ${kind}. The worksheet assumes a horizontal solid rectangle. Refer inclined or built-up framing to the designer.")
+        },
+        "GROUP" => {
+            let n=eng_cell(model,"count").to_u64()
+            ("Repeated members","${member} represents ${n} members. One load case does not verify the entire group.")
+        },
+        "TRANSFER" => {
+            let source=eng_text(row,"from")
+            ("Transferred reaction","Finish the upstream case ${source}.")
+        },
+        "LOAD" => ("No imposed load","The applied load is zero. Confirm dead load, self-weight and service case."),
+        "GEOMETRY" => ("Bearing geometry","The bearing length must be shorter than the support span for this model."),
+        "BASIS" => ("Heating basis","Use a positive temperature difference, nonzero heat loss and positive U values for exposed assemblies."),
+        "LOT" => ("Boundary topology","Use one simple survey ring. Check repeated points, overlapping or intersecting segments and area."),
+        "FOOTPRINT" => if state=="unknown" {("Footprint","Enter at least one valid ground rectangle.")}
+            else {("Parcel intrusion","Footprint reaches or crosses the lot boundary or lies outside it.")},
+        "OFFSET" => {
+            let margin=eng_print(eng_cell(row,"margin"))
+            let criterion=eng_print(eng_cell(row,"limit"))
+            let edge=a[7].to_u64()
+            ("Uniform setback study",if state=="unknown" {"Enter a uniform buffer and survey uncertainty."}
+                else {"Edge ${edge} · nominal ${eng_print(a[6])} ft ± ${margin} ft vs ${criterion} ft. All edges use this project criterion."})
+        },
+        "GRID" => ("Survey reference",if state=="review" {"Confirm that the aligned local frame, scale, source coordinates and benchmark match the controlling survey."}
+            else {"Enter the local grid, vertical reference, easting and northing from the survey. The drawing origin is the northwest bounding corner."}),
+        "SHAPE" => ("Missing footprint","Supply the building footprint."),
+        "EXCLUSION" => {
+            let radius=eng_print(eng_cell(row,"radius"))
+            let margin=eng_print(eng_cell(row,"margin"))
+            ("Corridor buffer","${eng_print(a[4])} ft to the nearest modeled wall or porch vs ${radius} ft radius, uncertainty ±${margin} ft. Boundary contact with the centerline is a conflict.")
+        },
+        "SIZE" => ("Degenerate triangle","Survey points must enclose a finite area."),
+        "MESH" => {
+            let message=if state=="fail" {
+                let other=eng_text(peers.at(a[32].to_u64()).unwrap_or(row),"id")
+                "Interior overlaps ${other}. Remove duplicate coverage."
+            } else {"Verify supplied surface triangles, survey datum, shared vertices and coverage independently."}
+            ("Earthwork coverage",message)
+        },
+        "RUN" => ("Run length","Endpoints coincide."),
+        "FALL" => ("No gravity fall","This run is flat or slopes upstream."),
+        "STORM" => ("Storm duration","The selected storm is shorter than the concentration time. Revisit storm definition."),
+        "AREA" => {
+            let count=eng_cell(row,"count").to_u64()
+            let basis=if a[33]!=0.0 {"single-family lots"} else {"separate areas"}
+            ("CSGP contribution","${eng_print(a[4])} ac from ${count} ${basis}. Confirm the common plan and avoid duplicate coverage.")
+        },
+        "CSGP" => {
+            let basis=if a[5]!=0.0 {"Entered total"} else {"Known subtotal"}
+            let note=if a[6]==0.0 {"One-acre trigger reached. Verify required coverage with IDEM and the local authority before disturbance."}
+                else {"Check the full common plan and local rules. A subtotal below one acre does not establish an exemption."}
+            ("Common plan · Indiana","${basis} ${eng_print(a[4])} ac. ${note}")
+        },
+        _ => ("","")
+    }
+}
+
+// Summaries and displayed quantities share binary64 values with the solver.
+// Decoders never reinterpret a missing slope, deflection or unmeasured load.
+priv fn eng_metric(mut out:std.bytes.Bytes,label:str,value:f64,unit:str) {
+    if !value.is_finite() {return}
+    if out.len()>0 {out.push_byte(44)}
+    out.push_str("{\"label\":${std.json.encode(label)},\"value\":${report_scalar(value)},\"unit\":\"${unit}\"}")
+}
+
+priv fn eng_load(a:[f64]) -> str {
+    "{\"line\":${report_scalar(a[0])},\"point\":${report_scalar(a[1])},\"reaction\":${report_scalar(a[2])},\"moment\":${report_scalar(a[3])},\"deflection\":${report_scalar(a[4])}}"
+}
+
+priv fn eng_render_vertex(a:[f64]) -> str {
+    "[${report_scalar(a[0])},${report_scalar(a[1])},${report_scalar(a[2])}]"
+}
+
+priv fn eng_calculation(kind:u64,a:[f64],row:std.json.DocNode,mut metrics:std.bytes.Bytes) -> str {
+    if kind==9 {
+        eng_metric(mut metrics,"Parcel",a[5],"ac")
+        let edge=a[7].to_u64()
+        eng_metric(mut metrics,"Closest edge ${edge}",a[6],"ft")
+        return ""
+    }
+    if a[3]==0.0 {return ""}
+    match kind {
+        0 => {
+            let source=eng_text(row,"from")
+            eng_metric(mut metrics,"From ${source}",a[28],"lb")
+            eng_metric(mut metrics,"Uniform",a[6],"lb/ft")
+            eng_metric(mut metrics,"Midspan",a[7],"lb")
+            eng_metric(mut metrics,"Each end",a[8],"lb")
+            eng_metric(mut metrics,"Max moment",a[29],"lb·ft")
+            eng_metric(mut metrics,"Section modulus",a[5],"in³")
+            eng_metric(mut metrics,"Inertia",a[4],"in⁴")
+            eng_metric(mut metrics,"Total deflection",a[10],"in")
+            eng_metric(mut metrics,"Variable deflection",a[15],"in")
+            eng_metric(mut metrics,"Gross soil stress",a[19],"psf")
+            "{\"I\":${report_scalar(a[4])},\"S\":${report_scalar(a[5])},\"total\":${eng_load(a[6..11])},\"variable\":${eng_load(a[11..16])},\"stress\":${report_scalar(a[16])},\"shear\":${report_scalar(a[17])},\"bearing\":${report_scalar(a[18])},\"pressure\":${report_scalar(a[19])},\"span\":${report_scalar(a[20])}}"
+        },
+        1 => {
+            eng_metric(mut metrics,"Envelope UA",a[4],"Btu/h·°F")
+            eng_metric(mut metrics,"Heat loss",a[5],"Btu/h")
+            "{\"UA\":${report_scalar(a[4])},\"btu\":${report_scalar(a[5])}}"
+        },
+        2 => {
+            eng_metric(mut metrics,"Design current",a[4],"A")
+            eng_metric(mut metrics,"Drop",a[5],"V")
+            eng_metric(mut metrics,"Load voltage",a[7],"V")
+            "{\"amps\":${report_scalar(a[4])},\"drop\":${report_scalar(a[5])},\"percent\":${report_scalar(a[6])},\"loadVolts\":${report_scalar(a[7])}}"
+        },
+        3 => {
+            eng_metric(mut metrics,"Residual",a[4],"psi")
+            eng_metric(mut metrics,"Water speed",a[5],"ft/s")
+            "{\"residual\":${report_scalar(a[4])},\"velocity\":${report_scalar(a[5])}}"
+        },
+        4 => {
+            eng_metric(mut metrics,"Centerline distance",a[4],"ft")
+            eng_metric(mut metrics,"Net clearance",a[5],"ft")
+            "{\"distance\":${report_scalar(a[4])},\"clearance\":${report_scalar(a[5])}}"
+        },
+        5 => {
+            if a[31]==1.0 {
+                eng_metric(mut metrics,"Area",a[13],"ft²")
+                eng_metric(mut metrics,"Cut",a[14],"yd³")
+                eng_metric(mut metrics,"Fill",a[15],"yd³")
+            }
+            "{\"vertices\":[${eng_render_vertex(a[4..7])},${eng_render_vertex(a[7..10])},${eng_render_vertex(a[10..13])}],\"area\":${report_scalar(a[13])},\"cut\":${report_scalar(a[14])},\"fill\":${report_scalar(a[15])}}"
+        },
+        6 => {
+            if a[31]==1.0 {
+                eng_metric(mut metrics,"Run",a[4],"ft")
+                eng_metric(mut metrics,"Fall",a[5],"ft")
+                eng_metric(mut metrics,"Grade",a[6],"%")
+                eng_metric(mut metrics,"Least cover",a[7],"ft")
+            }
+            "{\"run\":${report_scalar(a[4])},\"fall\":${report_scalar(a[5])},\"slope\":${report_scalar(a[6])},\"cover\":${report_scalar(a[7])}}"
+        },
+        7 => {
+            eng_metric(mut metrics,"Existing peak",a[4],"ft³/s")
+            eng_metric(mut metrics,"New peak",a[5],"ft³/s")
+            eng_metric(mut metrics,"Change",a[6],"ft³/s")
+            "{\"existing\":${report_scalar(a[4])},\"proposed\":${report_scalar(a[5])},\"change\":${report_scalar(a[6])}}"
+        },
+        _ => {
+            eng_metric(mut metrics,"Disturbance",a[4],"ac")
+            "{\"acres\":${report_scalar(a[4])}}"
+        }
+    }
+}
+
+priv fn eng_findings(a:[f64],catalog:std.json.DocNode,comparisons:std.json.DocNode,
+    row:std.json.DocNode,peers:std.json.DocNode,model:std.json.DocNode,mut checks:std.bytes.Bytes) -> bool {
+    let key=eng_text(catalog,"key")
+    let group=a[35]<0.0
+    let id=if group {eng_text(catalog,"prefix")} else {eng_text(row,"id")}
+    let link=if group {"null"} else {std.json.encode(id)}
+    let tab=std.json.encode(eng_text(catalog,"tab"))
+    let reference=catalog.get("ref").unwrap_or(catalog)
+    let mut_key=std.bytes.Bytes.new()
+    if !eng_numeric(a[0],40.0,256.0,true) {return false}
+    let i=40u64
+    let end=a[0].to_u64()
+    while i<end {
+        if !eng_numeric(a[i],1.0,24.0,true) {return false}
+        let n=a[i].to_u64()
+        i+=1
+        if i+n+3>end {return false}
+        mut_key.clear()
+        for j in i..(i+n) {
+            if !eng_numeric(a[j],65.0,90.0,true) {return false}
+            mut_key.push_byte(a[j].to_u8())
+        }
+        i+=n
+        if !review_index(a[i],4.0) {return false}
+        let suffix=mut_key.to_str() ?? ""
+        let state=eng_state(a[i])
+        let (label,message)=eng_explain(a,suffix,state,a[i+1],a[i+2],catalog,comparisons,row,peers,model)
+        if label=="" {return false}
+        let title=if group {label.clone()} else {"${id} · ${label}"}
+        let detail=if a[i]==4.0 {"${message} Identify the case and document its source."} else {message.clone()}
+        let alignment=key=="beams" && match suffix {
+            "MEMBER" | "LENGTH" | "SECTION" | "GROUP" | "TYPE" => true,
+            _ => false
+        }
+        let source=if alignment {"Building model · framing schedule in inches"}
+            else if reference.is_array() {eng_label(reference,0)} else {"Geometry and supplied criteria"}
+        let url=if alignment || !reference.is_array() {"null"} else {std.json.encode(eng_label(reference,1))}
+        let code="ENG-${id}-${suffix}"
+        if checks.len()>0 {checks.push_byte(44)}
+        checks.push_str("{\"id\":${std.json.encode(code)},\"key\":${std.json.encode(key)},\"tab\":${tab},\"row\":${link},")
+        checks.push_str("\"title\":${std.json.encode(title)},\"state\":\"${state}\",\"detail\":${std.json.encode(detail)},")
+        checks.push_str("\"ref\":${std.json.encode(source)},\"url\":${url}}")
+        i+=3
+    }
+    true
+}
+
+// Each page transports the same field order as the public workbook.
+priv fn eng_present(rows:[f64],root:std.json.DocNode,mut dst:[u8]) -> i32 {
+    if rows.len()>150000 || rows.len()<256 {return -1}
+    let members=root.at(3).unwrap_or(root)
+    let labels=root.at(0).unwrap_or(root)
+    let comparisons=root.at(1).unwrap_or(root)
+    let inputs=root.at(2).unwrap_or(root)
+    if labels.len()!=10 || inputs.len()!=10 || !comparisons.is_object() {return -1}
+    let checks=std.bytes.Bytes.new()
+    let results=std.bytes.Bytes.new()
+    let summary=std.bytes.Bytes.new()
+    let survey=-1i32
+    let pos=0u64
+    while pos<rows.len() {
+        if pos+256>rows.len() || !eng_numeric(rows[pos+38],256.0,(rows.len()-pos).to_f64(),true) {return -1}
+        let a=rows[pos..pos+256]
+        if !review_index(a[34],9.0) || !eng_numeric(a[35],-1.0,119.0,true) || !review_index(a[1],3.0) {return -1}
+        let kind=a[34].to_u64()
+        let catalog=labels.at(kind).unwrap_or(labels)
+        let peers=inputs.at(kind).unwrap_or(inputs)
+        let row=if a[35]<0.0 {catalog} else {peers.at(a[35].to_u64()).unwrap_or(peers)}
+        let member=if kind==0 {eng_member_index(members,eng_text(row,"member"))} else {-1i32}
+        let model=if member>=0 {members.at(member.to_u64()).unwrap_or(members)} else {members}
+        if !row.is_object() || !eng_findings(a,catalog,comparisons,row,peers,model,mut checks) {return -1}
+        if a[36]==13.0 {
+            if survey>=0 || kind!=9 || a[35]!=0.0 || !eng_numeric(a[27],256.0,a[38],true) ||
+                !eng_numeric(a[28],a[27],a[38],true) || (a[28]-a[27])%8.0!=0.0 || (a[27]-256.0)%2.0!=0.0 {return -1}
+            survey=pos.to_i32()
+        } else if a[38]!=256.0 {return -1}
+        if a[36]==9.0 && a[3]>0.0 {
+            summary.push_str("\"earthwork\":{\"cut\":${report_scalar(a[4])},\"fill\":${report_scalar(a[5])},\"area\":${report_scalar(a[6])}}")
+        }
+        if a[36]==10.0 && a[3]>0.0 {
+            if summary.len()>0 {summary.push_byte(44)}
+            let trigger=if a[6]==0.0 {"reached"} else if a[6]==1.0 {"below-entered"} else {"incomplete"}
+            let complete=a[5]==1.0
+            summary.push_str("\"disturbance\":{\"acres\":${report_scalar(a[4])},\"complete\":${complete},\"threshold\":\"${trigger}\"}")
+        }
+        if a[35]>=0.0 {
+            let id=std.json.encode(eng_text(row,"id"))
+            let key=std.json.encode(eng_text(catalog,"key"))
+            let metrics=std.bytes.Bytes.new()
+            let calculation=eng_calculation(kind,a,row,mut metrics)
+            if results.len()>0 {results.push_byte(44)}
+            results.push_str("${id}:{\"id\":${id},\"key\":${key},\"state\":\"${eng_state(a[1])}\",\"metrics\":[")
+            results.push_bytes(metrics.view_of())
+            results.push_byte(93)
+            if kind==0 && a[27]==1.0 {
+                if member>=0 {
+                    results.push_str(",\"member\":")
+                    results.push_bytes(model.raw_bytes())
+                } else {return -1}
+            }
+            if calculation!="" {results.push_str(",\"calculation\":${calculation}")}
+            results.push_byte(125)
+        }
+        pos+=a[38].to_u64()
+    }
+    if survey<0 {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"checks\":[")
+    out.push_bytes(checks.view_of())
+    out.push_str("],\"results\":{")
+    out.push_bytes(results.view_of())
+    out.push_str("},\"summary\":{")
+    out.push_bytes(summary.view_of())
+    out.push_str("},\"site\":")
+    let pos0=survey.to_u64()
+    eng_site_json(mut out,rows[pos0..pos0+rows[pos0+38].to_u64()])
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+test "BF-ENGINE malformed output is never presented as a worksheet comparison" {
+    let a=[0.0f64;256]
+    let dst=[0u8;512]
+    let meta=b"[[0,0,0,0,0,0,0,0,0,0],{},[[{}],0,0,0,0,0,0,0,0,0]]"
+    let doc=std.json.Doc.parse_bytes(meta)?
+    assert eng_present(a[..123],doc.root(),mut dst)==-1
+    a[38]=256.0
+    a[0]=44.0
+    a[40]=99.0
+    assert eng_present(a,doc.root(),mut dst)==-1
+    a[40]=1.0
+    a[41]=65.0
+    assert eng_present(a,doc.root(),mut dst)==-1
+    a[0]=40.0
+    assert eng_present(a,doc.root(),mut dst)==-1
+}
+
+priv fn eng_pairs(mut out:std.bytes.Bytes,coordinates:[f64]) {
+    out.push_byte(91)
+    for i in 0..(coordinates.len()/2) {
+        if i!=0 {out.push_byte(44)}
+        out.push_str("[${report_scalar(coordinates[i*2])},${report_scalar(coordinates[i*2+1])}]")
+    }
+    out.push_byte(93)
+}
+
+priv fn eng_site_json(mut out:std.bytes.Bytes,site:[f64]) {
+    let start=site[27].to_u64()
+    let end=site[28].to_u64()
+    out.push_str("{\"poly\":")
+    eng_pairs(mut out,site[256..start])
+    out.push_str(",\"rects\":[")
+    for i in 0..((end-start)/8) {
+        if i!=0 {out.push_byte(44)}
+        eng_pairs(mut out,site[start+i*8..start+i*8+8])
+    }
+    out.push_str("],\"valid\":${site[25]==1.0},\"area\":${report_scalar(site[4])},\"distance\":${report_scalar(site[6])},")
+    out.push_str("\"edge\":${report_scalar(site[7])},\"fits\":${site[26]==1.0},\"coordinates\":")
+    if site[29]==1.0 {eng_pairs(mut out,site[end..])} else {out.push_str("null")}
+    out.push_byte(125)
+}

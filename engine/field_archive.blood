@@ -1,0 +1,160 @@
+namespace fieldwork
+
+// BF-FILES. ISO 19650-3 handover information and NIST SI-7 integrity.
+// The ZIP path is derived only from a checked UUID and a recognized MIME
+// type. A submitted filename is display text and never an archive path.
+priv fn archive_extension(kind:i32) -> str {
+    match kind {
+        1 => "pdf",
+        2 => "png",
+        3 => "jpg",
+        4 => "webp",
+        _ => ""
+    }
+}
+
+priv fn archive_link(mut out:std.bytes.Bytes,id:[u8],kind:i32) {
+    out.push_str("files/")
+    out.push_bytes(id)
+    out.push_byte(46)
+    out.push_str(archive_extension(kind))
+}
+
+@export("field_path")
+pub fn field_path(id:[u8],mime:[u8],mut dst:[u8]) -> i32 {
+    let kind=service_type(mime)
+    if kind==0 || !service_uuid(id) {return -1}
+    let path=std.bytes.Bytes.new()
+    archive_link(mut path,id,kind)
+    fmt_finish(path,mut dst)
+}
+
+priv fn archive_path(name:[u8]) -> bool {
+    if std.bytes.eq(name,b"index.html") || std.bytes.eq(name,b"records.json") ||
+        std.bytes.eq(name,b"manifest.json") {return true}
+    if name.len()<46 || name.len()>47 || !std.bytes.starts_with(name,b"files/") ||
+        !service_uuid(name[6..42]) || name[42]!=46 {return false}
+    for kind in 1..5 {
+        if std.bytes.eq(name[43..],std.bytes.of_str(archive_extension(kind.to_i32())).view_of()) {return true}
+    }
+    false
+}
+
+// PKWARE APPNOTE 6.3 section 4.3.9 and 4.4.7. ZIP CRC-32 detects
+// transport damage. SHA-256 verification of each original remains with
+// Web Crypto. Clear the temporary linear-memory copy while scanning it.
+priv fn archive_crc(mut data:[u8]) -> u32 {
+    let table:[u32;256]=[0;256]
+    for i in 0..256 {
+        let v=i.to_u32()
+        for bit in 0..8 {
+            if v & 1u32 != 0 {v=(v>>1u32)^0xedb88320u32}
+            else {v=v>>1u32}
+        }
+        table[i]=v
+    }
+    let crc=0xffffffffu32
+    for i in 0..data.len() {
+        let index=((crc^data[i].to_u32())&255u32).to_u64()
+        crc=table[index]^(crc>>8u32)
+        data[i]=0
+    }
+    crc^0xffffffffu32
+}
+
+priv fn archive_u16(mut out:[u8],at:u64,x:u32) {
+    out[at]=(x&255u32).to_u8()
+    out[at+1]=((x>>8u32)&255u32).to_u8()
+}
+
+priv fn archive_u32(mut out:[u8],at:u64,x:u32) {
+    archive_u16(mut out,at,x)
+    archive_u16(mut out,at+2,x>>16u32)
+}
+
+// APPNOTE sections 4.3.7, 4.3.12 and 4.3.16. STORE with UTF-8 names,
+// DOS epoch 1980-01-01, no descriptors, extras, comments or ZIP64 fields.
+// One file at a time crosses the ABI, never the aggregate archive.
+@export("field_zip_local")
+pub fn field_zip_local(name:[u8],mut data:[u8],mut out:[u8]) -> i32 {
+    let n=name.len()+30
+    if !archive_path(name) || n>out.len() || data.len()>=4294967295 {return -1}
+    if std.bytes.starts_with(name,b"files/") && (data.len()<12 || data.len()>12582912) {return -1}
+    for i in 0..30 {out[i]=0}
+    archive_u32(mut out,0,0x04034b50u32)
+    archive_u16(mut out,4,20)
+    archive_u16(mut out,6,0x0800)
+    archive_u16(mut out,12,33)
+    archive_u32(mut out,14,archive_crc(mut data))
+    archive_u32(mut out,18,data.len().to_u32())
+    archive_u32(mut out,22,data.len().to_u32())
+    archive_u16(mut out,26,name.len().to_u32())
+    for i in 0..name.len() {out[30+i]=name[i]}
+    n.to_i32()
+}
+
+@export("field_zip_entry")
+pub fn field_zip_entry(header:[u8],offset:f64,mut out:[u8]) -> i32 {
+    let n=header.len()+16
+    if header.len()<30 || n>out.len() || !access_integer(offset) || offset>=4294967295.0 ||
+        !std.bytes.starts_with(header,[80,75,3,4]) || !archive_path(header[30..]) ||
+        header[26].to_u64()!=header.len()-30 || header[27]!=0 || header[28]!=0 || header[29]!=0 {return -1}
+    for i in 0..46 {out[i]=0}
+    archive_u32(mut out,0,0x02014b50u32)
+    archive_u16(mut out,4,20)
+    for i in 4..30 {out[i+2]=header[i]}
+    archive_u32(mut out,42,offset.to_u32())
+    for i in 30..header.len() {out[i+16]=header[i]}
+    n.to_i32()
+}
+
+@export("field_zip_end")
+pub fn field_zip_end(count:i32,offset:f64,length:f64,mut out:[u8]) -> i32 {
+    if out.len()<22 || count<2 || count>19 || !access_integer(offset) ||
+        !access_integer(length) || offset+length+22.0>=4294967295.0 ||
+        offset<30.0*count.to_f64() || length<46.0*count.to_f64() {return -1}
+    for i in 0..22 {out[i]=0}
+    archive_u32(mut out,0,0x06054b50u32)
+    archive_u16(mut out,8,count.to_u32())
+    archive_u16(mut out,10,count.to_u32())
+    archive_u32(mut out,12,length.to_u32())
+    archive_u32(mut out,16,offset.to_u32())
+    22
+}
+
+// BF-FILES. Match metadata before allocating a download. Fetch exposes
+// decoded data. An encoded length does not describe that data, and an
+// absent length is allowed. Always check the actual byte count and digest.
+@export("field_download")
+pub fn field_download(status:i32,body:bool,mime:bool,declared:bool,encoded:bool,
+    length:f64,size:f64) -> i32 {
+    if status!=200 {return 1}
+    if !body || !mime || !access_integer(size) || size<12.0 || size>12582912.0 ||
+        (declared && !encoded && length!=size) {return 2}
+    0
+}
+
+test "ZIP32 writes one STORE entry, clears original bytes and rejects unsafe paths" {
+    let sample:[u8;9]=[49,50,51,52,53,54,55,56,57]
+    let header:[u8;80]=[0;80]
+    let entry:[u8;96]=[0;96]
+    assert field_zip_local(b"../index.html",mut sample,mut header)==-1
+    assert field_zip_local(b"index.html",mut sample,mut header)==40
+    assert std.bytes.eq(header[14..18],[38,57,244,203])
+    assert sample[0]==0 && sample[8]==0
+    assert field_zip_entry(header[..40],12.0,mut entry)==56
+    assert entry[42]==12 && std.bytes.eq(entry[46..56],b"index.html")
+    assert field_zip_end(2,100.0,120.0,mut entry)==22
+    assert field_zip_end(20,100.0,120.0,mut entry)==-1
+    assert field_zip_end(2,4294967290.0,120.0,mut entry)==-1
+    assert field_path(b"../x",b"application/pdf",mut entry)==-1
+    assert field_path(b"00000000-0000-4000-b000-000000000001",b"image/webp",mut entry)==48
+}
+
+test "archive fetches distinguish decoded lengths from transfer lengths" {
+    assert field_download(200,true,true,true,false,12.0,12.0)==0
+    assert field_download(200,true,true,true,false,11.0,12.0)==2
+    assert field_download(200,true,true,true,true,11.0,12.0)==0
+    assert field_download(404,true,true,false,false,0.0,12.0)==1
+    assert field_download(200,false,true,false,false,0.0,12.0)==2
+}

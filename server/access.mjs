@@ -1,11 +1,13 @@
 // NIST SP 800-53 Rev. 5 AC-2, AC-3, IA-2 and SC-8. See docs/DEPLOYMENT.md.
 import {closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
+import {blood,text,outVector} from '../domain/blood.js';
 import {createLocalJWKSet, jwtVerify} from 'jose';
 
 const atom = value => typeof value === 'string' && /^[!-~]{1,256}$/.test(value);
-const epoch = value => Number.isSafeInteger(value) && value >= 0;
-const permissions = ['studio', 'agent', 'monitor'];
+const numeric=value=>typeof value==='number'?value:NaN;
+const permittedFile=(kind,info)=>blood().service_private(kind,kind===2?info.isDirectory():info.isFile(),info.size,info.mode,
+  info.uid===process.getuid(),info.uid===0,info.nlink);
 const settings = ['ORIGIN','ISSUER','AUDIENCE','CLIENT_ID','JWKS','ACCESS_FILE','TLS_KEY','TLS_CERT','GATEWAY_CA'];
 const requireValid = condition => {
   if (!condition) throw Error('Invalid managed configuration. See docs/DEPLOYMENT.md.');
@@ -16,8 +18,7 @@ function configFile(path, privateKey = false) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
-    requireValid(info.isFile() && info.size <= 1024 * 1024 && !(info.mode & (privateKey ? 0o077 : 0o022)));
-    requireValid([0, process.getuid()].includes(info.uid));
+    requireValid(permittedFile(privateKey?1:0,info));
     return readFileSync(fd);
   } finally {
     closeSync(fd);
@@ -28,12 +29,10 @@ function configFile(path, privateKey = false) {
 // renames. These startup checks cannot secure a compromised workstation.
 export function privateData(dir) {
   requireValid(realpathSync(dir) === dir);
-  const owner = process.getuid();
-  const folder = lstatSync(dir);
-  requireValid(folder.isDirectory() && folder.uid === owner && !(folder.mode & 0o077));
+  requireValid(permittedFile(2,lstatSync(dir)));
   for (const suffix of ['', '-wal', '-shm', '-journal']) {
     const file = lstatSync(join(dir, 'studio.sqlite' + suffix), {throwIfNoEntry:false});
-    if (file) requireValid(file.isFile() && file.uid === owner && file.nlink === 1 && !(file.mode & 0o077));
+    if (file) requireValid(permittedFile(3,file));
   }
 }
 
@@ -44,9 +43,15 @@ function policy(path) {
   requireValid(Array.isArray(accounts) && Array.isArray(revoked) && revoked.every(atom));
   const subjects = new Map();
   for (const row of accounts) {
-    requireValid(atom(row.subject) && !subjects.has(row.subject) && epoch(row.notBefore));
-    requireValid(Array.isArray(row.permissions) && row.permissions.every(p => permissions.includes(p)));
-    subjects.set(row.subject, row);
+    requireValid(atom(row.subject) && !subjects.has(row.subject) && blood().service_epoch(numeric(row.notBefore)));
+    requireValid(Array.isArray(row.permissions));
+    let grants=0;
+    for(const permission of row.permissions){
+      const bit=typeof permission==='string'&&text(permission,blood().service_permission);
+      requireValid(bit);
+      grants|=bit;
+    }
+    subjects.set(row.subject,{grants,notBefore:row.notBefore});
   }
   return {subjects, revoked};
 }
@@ -54,13 +59,12 @@ function policy(path) {
 export function managedConfig(env) {
   const mode = env.BLOODFLOOR_MODE ?? 'local';
   const config = Object.fromEntries(settings.map(key => [key, env['BLOODFLOOR_' + key]]));
-  if (mode === 'local') {
-    requireValid(Object.values(config).every(v => v === undefined));
-    return;
-  }
-  requireValid(mode === 'managed' && env.BLOODFLOOR_PASSWORD === undefined);
-  requireValid(typeof env.BLOODFLOOR_DATA === 'string' && isAbsolute(env.BLOODFLOOR_DATA));
-  requireValid(Object.values(config).every(value => typeof value === 'string' && value.length > 0));
+  const values=Object.values(config);
+  const profile=text(typeof mode==='string'?mode:'',(p,n)=>blood().service_mode(p,n,
+    values.filter(v=>v!==undefined).length,values.filter(v=>typeof v==='string'&&v.length).length,
+    env.BLOODFLOOR_PASSWORD!==undefined,typeof env.BLOODFLOOR_DATA==='string'&&isAbsolute(env.BLOODFLOOR_DATA)));
+  requireValid(profile);
+  if(profile===1)return;
   const {ORIGIN, ISSUER, AUDIENCE, CLIENT_ID, JWKS, ACCESS_FILE, TLS_KEY, TLS_CERT, GATEWAY_CA} = config;
   const origin = new URL(ORIGIN), issuer = new URL(ISSUER);
   requireValid(origin.protocol === 'https:' && origin.origin === ORIGIN && atom(AUDIENCE) && atom(CLIENT_ID));
@@ -94,10 +98,9 @@ export function managedConfig(env) {
           requiredClaims:['iss','aud','exp','iat','jti','client_id','sub','scope'], maxTokenAge:300
         });
         // RFC 9068 sections 2.2 and 4, with one explicit audience and client.
-        if (!ids.has(protectedHeader.kid) || payload.aud !== AUDIENCE || payload.client_id !== CLIENT_ID ||
-            !atom(payload.sub) || !atom(payload.jti) || typeof payload.scope !== 'string' ||
-            !epoch(payload.iat) || !epoch(payload.exp) || payload.exp - payload.iat > 300 ||
-            'cnf' in payload) return {status:401};
+        if(!blood().service_claim(ids.has(protectedHeader.kid),payload.aud===AUDIENCE,payload.client_id===CLIENT_ID,
+          atom(payload.sub),atom(payload.jti),typeof payload.scope==='string',numeric(payload.iat),numeric(payload.exp),
+          'cnf' in payload))return {status:401};
         claims = payload;
       } catch {
         return {status:401};
@@ -109,11 +112,8 @@ export function managedConfig(env) {
         return {status:503};
       }
       const account = current.subjects.get(claims.sub);
-      if (!account || claims.iat < account.notBefore || current.revoked.includes(claims.jti)) return {status:403};
-      const scopes = claims.scope.split(' ');
-      const permitted = name => account.permissions.includes(name) && scopes.includes('bloodfloor.' + name);
-      const allowed = resource === 'health' ? permitted('monitor') :
-        permitted('studio') || (resource === 'agent' && permitted('agent'));
+      const allowed=account&&text(resource,(r,m)=>text(claims.scope,(p,n)=>
+        blood().service_authorize(r,m,p,n,account.grants,claims.iat,account.notBefore,current.revoked.includes(claims.jti))));
       if (!allowed) return {status:403};
       return {userId:JSON.stringify([ISSUER, claims.sub])};
     }
@@ -122,32 +122,31 @@ export function managedConfig(env) {
 
 // NIST AC-7, SC-5. The single-process budget bounds work per second. Keys
 // can only come from operator-approved subjects. The edge also limits IPs.
-function bucket(capacity, refill) {
-  let tokens = capacity, updated = performance.now();
-  return now => {
-    tokens = Math.min(capacity, tokens + (now - updated) * refill / 1000);
-    updated = now;
-    if (tokens < 1) return false;
-    tokens--;
-    return true;
+function bucket(kind) {
+  let balance=-1, updated=performance.now();
+  return now=>{
+    const [allowed,next]=outVector(2,(p,n)=>blood().service_charge(kind,balance,now-updated,p,n));
+    updated=now;
+    balance=next;
+    return !!allowed;
   };
 }
 
 export function budgets(local = true) {
-  const total = bucket(180,20), failures = bucket(12,0.5), owners = new Map();
+  const total = bucket(0), failures = bucket(1), owners = new Map();
   let blockedUntil = 0;
   return {
     accept: () => performance.now() >= blockedUntil && total(performance.now()),
     invalid() {
       const now = performance.now();
       if (failures(now)) return true;
-      if (local) blockedUntil = now + 2000;
+      blockedUntil=blood().service_cooldown(local,now);
       return false;
     },
     owner(id, write) {
       const now = performance.now();
-      for (const [key, value] of owners) if (now - value.last > 60000) owners.delete(key);
-      if (!owners.has(id)) owners.set(id,{all:bucket(100,5), writes:bucket(12,1)});
+      for (const [key, value] of owners) if (blood().service_idle(now,value.last)) owners.delete(key);
+      if (!owners.has(id)) owners.set(id,{all:bucket(2), writes:bucket(3)});
       const account = owners.get(id);
       account.last = now;
       return account.all(performance.now()) && (!write || account.writes(performance.now()));

@@ -1,0 +1,437 @@
+namespace fieldwork
+
+// BF-ACCESS. NIST SP 800-53 Rev. 5 AC-2, AC-3 and IA-2. The host supplies
+// facts from the OS, URL parser and verified JWT. Private keys, passwords,
+// bearer tokens and persisted account data never enter these functions.
+priv fn access_integer(value: f64) -> bool {
+    value >= 0.0 && value <= 9007199254740991.0 && std.f64.floor(value) == value
+}
+
+@export("service_mode")
+pub fn service_mode(mode: [u8], present: i32, complete: i32, password: bool, absolute_data: bool) -> i32 {
+    if std.bytes.eq(mode,b"local") && present == 0 && complete == 0 { return 1 }
+    if std.bytes.eq(mode,b"managed") && present == 9 && complete == 9 && !password && absolute_data { return 2 }
+    0
+}
+
+// 0 configuration, 1 TLS private key, 2 data directory, 3 live SQLite
+// file or sidecar. Descriptor-relative metadata checks follow O_NOFOLLOW.
+@export("service_private")
+pub fn service_private(kind: i32, correct_type: bool, size: f64, mode: i32,
+    owner: bool, root: bool, links: f64) -> bool {
+    if !correct_type || !access_integer(size) || mode < 0 { return false }
+    match kind {
+        0 => (owner || root) && size <= 1048576.0 && mode & 18 == 0,
+        1 => (owner || root) && size <= 1048576.0 && mode & 63 == 0,
+        2 => owner && mode & 63 == 0,
+        3 => owner && links == 1.0 && mode & 63 == 0,
+        _ => false
+    }
+}
+
+@export("service_permission")
+pub fn service_permission(name: [u8]) -> i32 {
+    if std.bytes.eq(name,b"studio") { return 1 }
+    if std.bytes.eq(name,b"agent") { return 2 }
+    if std.bytes.eq(name,b"monitor") { return 4 }
+    0
+}
+
+@export("service_epoch")
+pub fn service_epoch(value: f64) -> bool { access_integer(value) }
+
+// RFC 9068 sections 2.2 and 4. Apply this application profile only after
+// signature, issuer, audience, expiry and access-token type verification.
+@export("service_claim")
+pub fn service_claim(kid: bool, audience: bool, client: bool, subject: bool, identifier: bool,
+    scope: bool, issued: f64, expires: f64, bound: bool) -> bool {
+    kid && audience && client && subject && identifier && scope && !bound &&
+    access_integer(issued) && access_integer(expires) && expires > issued && expires-issued <= 300.0
+}
+
+// Intersect the fresh allowlist with complete space-delimited scope names.
+// Studio includes agent review. Only a monitor may inspect health.
+@export("service_authorize")
+pub fn service_authorize(resource: [u8], scope: [u8], grants: i32, issued: f64,
+    not_before: f64, revoked: bool) -> bool {
+    if grants < 1 || grants > 7 || revoked || !access_integer(issued) ||
+        !access_integer(not_before) || issued < not_before { return false }
+    let granted: i32 = 0
+    let start: u64 = 0
+    for i in 0..(scope.len()+1) {
+        if i == scope.len() || scope[i] == 32 {
+            let token = scope[start..i]
+            if std.bytes.eq(token,b"bloodfloor.studio") { granted = granted | 1 }
+            if std.bytes.eq(token,b"bloodfloor.agent") { granted = granted | 2 }
+            if std.bytes.eq(token,b"bloodfloor.monitor") { granted = granted | 4 }
+            start = i+1
+        }
+    }
+    let allowed = granted & grants
+    if std.bytes.eq(resource,b"health") { return allowed & 4 != 0 }
+    if std.bytes.eq(resource,b"agent") { return allowed & 3 != 0 }
+    if std.bytes.eq(resource,b"files") || std.bytes.eq(resource,b"projects") ||
+        std.bytes.eq(resource,b"asset") || std.bytes.eq(resource,b"unknown") { return allowed & 1 != 0 }
+    false
+}
+
+// BF-OBS. NIST AC-7 and SC-5. Isolate process, authentication failure,
+// subject and write rates. -1 starts a bucket. The host owns the clocks and
+// the subject map. Debit exactly one request only when a full token exists.
+@export("service_charge")
+pub fn service_charge(kind: i32, balance: f64, elapsed: f64, mut out: [f64]) -> i32 {
+    if kind < 0 || kind > 3 || out.len() < 2 || !elapsed.is_finite() || (elapsed < 0.0 && balance != -1.0) { return -1 }
+    let capacities: [f64;4] = [180.0,12.0,100.0,12.0]
+    let rates: [f64;4] = [20.0,0.5,5.0,1.0]
+    let limit = capacities[kind.to_u64()]
+    if balance != -1.0 && !(balance >= 0.0 && balance <= limit) { return -1 }
+    let available = if balance == -1.0 { limit } else {
+        std.num.min(limit,balance+elapsed*rates[kind.to_u64()]/1000.0)
+    }
+    out[0] = if available >= 1.0 { 1.0 } else { 0.0 }
+    out[1] = available-out[0]
+    0
+}
+
+@export("service_cooldown")
+pub fn service_cooldown(local: bool, now: f64) -> f64 { if local { now+2000.0 } else { 0.0 } }
+
+@export("service_idle")
+pub fn service_idle(now: f64, last: f64) -> bool { now-last > 60000.0 }
+
+// BF-ACCESS. Reject target ambiguity before URL normalization. Only a
+// document navigation to the managed root may arrive from another site.
+@export("service_request")
+pub fn service_request(path: [u8], host: bool, origin: bool, managed: bool, get: bool,
+    navigate: bool, document: bool, foreign: bool, encoded: bool, credentials: i32) -> i32 {
+    if !host || !std.bytes.starts_with(path,b"/") || std.bytes.starts_with(path,b"//") ||
+        std.bytes.find(path,0,path.len(),b"\\") < path.len() { return 400 }
+    let landing = managed && get && std.bytes.eq(path,b"/") && navigate && document
+    if !origin || (foreign && !landing) { return 403 }
+    if encoded { return 415 }
+    if credentials < 0 || credentials > 1 { return 400 }
+    0
+}
+
+// Stable route codes are also non-sensitive audit categories. Never
+// include raw paths, query strings or supplied identifiers in audit labels.
+@export("service_route")
+pub fn service_route(path: [u8], asset: bool) -> i32 {
+    if std.bytes.eq(path,b"/api/files") { return 1 }
+    if std.bytes.eq(path,b"/api/projects") { return 2 }
+    if std.bytes.eq(path,b"/mcp") { return 3 }
+    if std.bytes.eq(path,b"/healthz") { return 4 }
+    if asset { 5 } else { 0 }
+}
+
+@export("service_method")
+pub fn service_method(route: i32, method: [u8]) -> i32 {
+    let get = std.bytes.eq(method,b"GET")
+    let post = std.bytes.eq(method,b"POST")
+    if route < 1 || route > 5 { return 404 }
+    let allow = match route {
+        1 | 2 => get || post,
+        3 => post,
+        4 => get,
+        _ => get || std.bytes.eq(method,b"HEAD")
+    }
+    if allow { 0 } else { 405 }
+}
+
+@export("service_write")
+pub fn service_write(marked: bool, origin: bool, same_site: bool) -> bool { marked && origin && same_site }
+
+@export("service_preview")
+pub fn service_preview(development: bool, host: [u8]) -> bool {
+    development && (std.bytes.eq(host,b"localhost") || std.bytes.eq(host,b"127.0.0.1") || std.bytes.eq(host,b"[::1]"))
+}
+
+test "access requires verified claims, a fresh account and complete named scopes" {
+    assert service_mode(b"local",0,0,true,false) == 1
+    assert service_mode(b"managed",9,9,false,true) == 2
+    assert service_mode(b"managed",9,9,true,true) == 0
+    assert service_mode(b"local",1,0,false,true) == 0
+    assert service_private(0,true,1048576.0,420,false,true,1.0)
+    assert !service_private(1,true,1048576.0,420,false,true,1.0)
+    assert !service_private(3,true,10.0,384,true,false,2.0)
+    assert !service_epoch(1.5) && !service_epoch(std.f64.NAN)
+    assert service_claim(true,true,true,true,true,true,5.0,305.0,false)
+    assert !service_claim(true,true,true,true,true,true,5.0,306.0,false)
+    assert !service_claim(true,true,true,true,true,true,5.0,40.0,true)
+    assert service_permission(b"guest") == 0
+    let scopes = b"bloodfloor.studio bloodfloor.agent"
+    assert service_authorize(b"agent",scopes,2,10.0,10.0,false)
+    assert !service_authorize(b"projects",scopes,2,10.0,10.0,false)
+    assert !service_authorize(b"health",scopes,7,10.0,10.0,false)
+    assert !service_authorize(b"files",scopes,1,10.0,11.0,false)
+    assert !service_authorize(b"files",scopes,1,10.0,9.0,true)
+    assert !service_authorize(b"files",b"bloodfloor.studio-extra",1,10.0,10.0,false)
+    assert service_authorize(b"health",b"bloodfloor.monitor",4,10.0,1.0,false)
+}
+
+test "request burst, owner expiry, routing and origin checks" {
+    let state: [f64;2] = [0.0;2]
+    assert service_charge(0,-1.0,0.0,mut state) == 0 && state[1] == 179.0
+    assert service_charge(1,0.0,1999.0,mut state) == 0 && state[0] == 0.0
+    assert service_charge(1,0.0,2000.0,mut state) == 0 && state[0] == 1.0
+    assert service_charge(2,0.0,-1.0,mut state) == -1
+    assert !service_idle(60000.0,0.0) && service_idle(60001.0,0.0)
+    assert service_cooldown(true,5.0) == 2005.0 && service_cooldown(false,5.0) == 0.0
+    assert service_request(b"/",true,true,true,true,true,true,true,false,1) == 0
+    assert service_request(b"//",true,true,true,true,true,true,true,false,1) == 400
+    assert service_request(b"/",true,false,true,true,true,true,true,false,1) == 403
+    assert service_request(b"/",true,true,true,true,true,true,true,true,1) == 415
+    assert service_request(b"/",true,true,true,true,true,true,true,false,2) == 400
+    assert service_method(service_route(b"/mcp",false),b"GET") == 405
+    assert service_method(service_route(b"/healthz",false),b"GET") == 0
+    assert !service_write(true,true,false) && !service_preview(false,b"localhost")
+}
+
+// BF-HISTORY and BF-FILES. The same canonical identifiers are used for
+// uploads, revision lookups, incoming writes and restored snapshots.
+priv fn service_hex(c: u8) -> bool {
+    (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+}
+
+priv fn service_uuid(value: [u8]) -> bool {
+    if value.len() != 36 || value[14] != 52 { return false }
+    let v = value[19]
+    if !(v == 56 || v == 57 || v == 97 || v == 98) { return false }
+    for i in 0..36 {
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if value[i] != 45 { return false }
+        } else if !service_hex(value[i]) { return false }
+    }
+    true
+}
+
+@export("service_id")
+pub fn service_id(value: [u8]) -> bool { service_uuid(value) }
+
+// Exact nonnegative integers through Number.MAX_SAFE_INTEGER. Overflow is
+// distinguishable from invalid syntax so oversized uploads receive 413.
+priv fn service_integer(raw: [u8], leading_zero: bool) -> f64 {
+    if raw.len() == 0 || (!leading_zero && raw[0] == 48) { return -1.0 }
+    let number: f64 = 0.0
+    for c in raw {
+        if c < 48 || c > 57 { return -1.0 }
+        if number <= 9007199254740991.0 { number = number*10.0+(c-48).to_f64() }
+    }
+    number
+}
+
+// No selectors lists the owner's projects (-3). History (-2), latest
+// (0) and a specific revision (>0) are mutually exclusive. -1 is invalid.
+@export("service_query")
+pub fn service_query(size: i32, id: bool, ids: i32, history: i32, revisions: i32, raw: [u8]) -> f64 {
+    if size == 0 && ids == 0 && history == 0 && revisions == 0 { return -3.0 }
+    if !id || ids != 1 || history < 0 || history > 1 || revisions < 0 || revisions > 1 ||
+        history+revisions > 1 || size != ids+history+revisions { return -1.0 }
+    if history == 1 { return -2.0 }
+    if revisions == 0 { return 0.0 }
+    let revision = service_integer(raw,false)
+    if access_integer(revision) { revision } else { -1.0 }
+}
+
+@export("service_change")
+pub fn service_change(fields: i32, data: bool, id: bool, base: f64, reason: [f64]) -> bool {
+    if fields != 4 || !data || !id || service_next(base) < 0.0 ||
+        reason.len() > 160 { return false }
+    let text = false
+    for c in reason {
+        if c < 32.0 || c == 127.0 || !review_index(c,65535.0) { return false }
+        if !sheet_space(c) { text = true }
+    }
+    text
+}
+
+// SQLite still enforces the compare-and-append atomically. Never bind
+// an increment the host cannot represent as a safe integer.
+@export("service_next")
+pub fn service_next(base: f64) -> f64 {
+    if access_integer(base) && base < 9007199254740991.0 { base+1.0 } else { -1.0 }
+}
+
+@export("service_revision")
+pub fn service_revision(expected: f64, actual: f64) -> bool {
+    service_next(expected) > 1.0 && expected == actual
+}
+
+// Header values arrive lowercased and normalized by the platform.
+// Whitespace is permitted only around the optional charset separator.
+priv fn service_spaces(raw: [u8], start: u64) -> u64 {
+    let at = start
+    while at < raw.len() {
+        let c = raw[at]
+        if c == 32 || (c >= 9 && c <= 13) { at += 1 }
+        else if c == 194 && at+1 < raw.len() && raw[at+1] == 160 { at += 2 }
+        else { break }
+    }
+    at
+}
+
+@export("service_json")
+pub fn service_json(mime: [u8]) -> bool {
+    if !std.bytes.starts_with(mime,b"application/json") { return false }
+    if mime.len() == 16 { return true }
+    let semi = service_spaces(mime,16)
+    if semi >= mime.len() || mime[semi] != 59 { return false }
+    let encoding = mime[service_spaces(mime,semi+1)..]
+    std.bytes.eq(encoding,b"charset=utf-8") || std.bytes.eq(encoding,b"charset=\"utf-8\"")
+}
+
+// BF-FILES. -1 malformed, -2 over budget, -3 empty or missing body.
+@export("service_capacity")
+pub fn service_capacity(raw: [u8], declared: bool, required: bool, present: bool, limit: f64) -> f64 {
+    if !access_integer(limit) || limit == 0.0 || limit > 12582912.0 { return -1.0 }
+    if !declared && required { return -1.0 }
+    let capacity = if declared { service_integer(raw,true) } else { limit }
+    if capacity < 0.0 { return -1.0 }
+    if capacity > limit { return -2.0 }
+    if capacity == 0.0 || !present { return -3.0 }
+    capacity
+}
+
+@export("service_frame")
+pub fn service_frame(capacity: f64, received: f64, next: f64, final_exact: bool) -> bool {
+    if !access_integer(capacity) || capacity > 12582912.0 || !access_integer(received) ||
+        !access_integer(next) || next > capacity-received { return false }
+    !final_exact || received == capacity
+}
+
+@export("service_type")
+pub fn service_type(mime: [u8]) -> i32 {
+    checked_service_type(mime)
+}
+
+priv fn checked_service_type(mime: [u8]) -> i32 {
+    if std.bytes.eq(mime,b"application/pdf") { return 1 }
+    if std.bytes.eq(mime,b"image/png") { return 2 }
+    if std.bytes.eq(mime,b"image/jpeg") { return 3 }
+    if std.bytes.eq(mime,b"image/webp") { return 4 }
+    0
+}
+
+// These are format hints only. Never substitute a prefix match for the
+// managed scanner or interpret a supplied name as a path.
+@export("service_signature")
+pub fn service_signature(kind: i32, prefix: [f64]) -> bool {
+    if prefix.len() != 12 { return false }
+    let data: [u8;12] = [0;12]
+    for i in 0..12 {
+        if !review_index(prefix[i],255.0) { return false }
+        data[i] = prefix[i].to_u8()
+    }
+    match kind {
+        1 => std.bytes.starts_with(data,b"%PDF-"),
+        2 => std.bytes.starts_with(data,[137,80,78,71,13,10,26,10]),
+        3 => std.bytes.starts_with(data,[255,216,255]),
+        4 => std.bytes.starts_with(data,b"RIFF") && std.bytes.eq(data[8..],b"WEBP"),
+        _ => false
+    }
+}
+
+@export("service_inline")
+pub fn service_inline(kind: i32, requested: bool) -> bool { kind == 1 && requested }
+
+// Count encoded metadata bytes using encodeURIComponent's ASCII set.
+// Non-ASCII scalars cost three bytes per UTF-8 octet in a percent escape.
+priv fn service_encoded(units: [f64]) -> u64 {
+    let length: u64 = 0
+    let i: u64 = 0
+    while i < units.len() {
+        let c = units[i].to_i32()
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+            c == 33 || (c >= 39 && c <= 42) || c == 45 || c == 46 || c == 95 || c == 126 { length += 1 }
+        else if c < 128 { length += 3 }
+        else if c < 2048 { length += 6 }
+        else if c >= 55296 && c <= 56319 && i+1 < units.len() &&
+            units[i+1] >= 56320.0 && units[i+1] <= 57343.0 { length += 12; i += 1 }
+        else { length += 9 }
+        i += 1
+    }
+    length
+}
+
+// URLSearchParams supplies Unicode text. Keep the suffix in UTF-16
+// code units. Repair a split surrogate every time the prefix is removed.
+@export("service_filename")
+pub fn service_filename(mut raw: [f64], mut out: [f64]) -> i32 {
+    if out.len() < 181 { return -1 }
+    out[0] = 0.0
+    for i in 0..raw.len() {
+        let c = raw[i]
+        if !review_index(c,65535.0) { return -1 }
+        if c < 32.0 || c == 127.0 || c == 47.0 || c == 92.0 ||
+            (c >= 8234.0 && c <= 8238.0) || (c >= 8294.0 && c <= 8297.0) { raw[i] = 95.0 }
+    }
+    let ends = sheet_trim(raw,0,raw.len())
+    let last = ends.1
+    let start = if last-ends.0 > 180 { last-180 } else { ends.0 }
+    while start < last {
+        if raw[start] >= 56320.0 && raw[start] <= 57343.0 { raw[start] = 95.0 }
+        if service_encoded(raw[start..last]) <= 768 { break }
+        start += 12
+    }
+    let usable = false
+    for i in start..last {
+        if raw[i] != 46.0 { usable = true }
+        out[1+i-start] = raw[i]
+    }
+    if usable { out[0] = (last-start).to_f64() }
+    0
+}
+
+test "project identifiers, bounded revisions and exact selectors" {
+    assert service_id(b"12345678-abcd-4edf-9876-123456abcdef")
+    assert !service_id(b"12345678-abcd-4edf-c876-123456abcdef")
+    assert service_query(0,false,0,0,0,b"") == -3.0
+    assert service_query(1,true,1,0,0,b"") == 0.0
+    assert service_query(2,true,1,1,0,b"") == -2.0
+    assert service_query(2,true,1,0,1,b"9007199254740991") == 9007199254740991.0
+    assert service_query(2,true,1,0,1,b"9007199254740992") == -1.0
+    assert service_query(2,true,1,0,1,b"01") == -1.0
+    assert service_query(3,true,1,1,1,b"1") == -1.0
+    assert service_change(4,true,true,0.0,[65.0])
+    assert !service_change(4,true,true,0.0,[32.0,160.0])
+    assert !service_change(4,true,true,0.25,[65.0])
+    assert !service_change(4,true,true,9007199254740991.0,[65.0])
+    assert service_next(0.0) == 1.0 && service_next(9007199254740991.0) == -1.0
+    assert !service_revision(1.0,2.0) && service_revision(1.0,1.0)
+}
+
+test "JSON content profile and stream limits preserve exact lengths" {
+    assert service_json(b"application/json")
+    assert service_json(b"application/json ; charset=\"utf-8\"")
+    assert !service_json(b"application/json;charset=utf-16")
+    assert !service_json(b"application/jsonp")
+    assert service_capacity(b"0012",true,true,true,12.0) == 12.0
+    assert service_capacity(b"1e2",true,true,true,100.0) == -1.0
+    assert service_capacity(b"",false,true,true,12.0) == -1.0
+    assert service_capacity(b"0",true,false,true,12.0) == -3.0
+    assert service_capacity(b"99999999999999999999999",true,true,true,12.0) == -2.0
+    assert service_frame(12.0,11.0,1.0,false)
+    assert !service_frame(12.0,11.0,2.0,false)
+    assert !service_frame(12.0,11.0,0.0,true)
+}
+
+test "download and filename profile excludes unsafe names and unsupported types" {
+    assert service_type(b"image/jpeg") == 3 && service_type(b"text/html") == 0
+    assert service_signature(3,[255.0,216.0,255.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0])
+    assert !service_signature(3,[255.0,216.0,255.0])
+    assert !service_inline(2,true) && service_inline(1,true)
+    let out: [f64;181] = [0.0;181]
+    let raw: [f64;5] = [32.0,47.0,65.0,8234.0,32.0]
+    assert service_filename(mut raw,mut out) == 0
+    assert out[0] == 3.0 && out[1] == 95.0 && out[2] == 65.0 && out[3] == 95.0
+    let long: [f64;181] = [23627.0;181]
+    assert service_filename(mut long,mut out) == 0 && out[0] == 84.0
+}
+
+@export("service_port")
+pub fn service_port(port: f64) -> bool { access_integer(port) && port <= 65535.0 }
+
+test "port accepts an ephemeral binding or a valid TCP port" {
+    assert service_port(0.0) && service_port(65535.0)
+    assert !service_port(1.5) && !service_port(-1.0) && !service_port(65536.0)
+}

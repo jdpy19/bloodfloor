@@ -1,0 +1,224 @@
+namespace fieldwork
+
+// BF-MODEL. All host entry points share the same ordered input limits.
+// Only explicitly empty optional measurements can be omitted. The host
+// passes NaN for a JSON null and Infinity for an invalid number or type.
+@export("project_inputs")
+pub fn project_inputs(cells:[f64], points:[f64]) -> i32 {
+    let fields = ["width","depth","split","hall","porch","pitch","rise","risers","tread",
+        "lotW","lotD","x","y","front","rear","side","accuracy","startZ","endZ","run"]
+    if cells.len() != fields.len()+2 { return -1 }
+    for i in 0..fields.len() {
+        let value = cells[i]
+        if i >= 13 && value.is_nan() { continue }
+        let status = measure_step(std.bytes.of_str(fields[i]).view_of(),value)
+        if status == 0 { return i.to_i32()+1 }
+        if status == 2 { return i.to_i32()+21 }
+    }
+    if !measure_template(cells[20],cells[21]) { return -1 }
+    if points.len() == 0 { return 0 }
+    if points.len() < 6 || points.len() > 1000 || points.len()%2 != 0 { return -2 }
+    for value in points {
+        if within_bounds(value,0.0,20000.0) != 1 { return -3 }
+    }
+    if measure_extents(points,cells[9],cells[10]) != 1 { return -4 }
+    0
+}
+
+// BF-TRACE. Applicant-selected jurisdiction is separate from eligibility.
+// A recognized name alone cannot establish adoption or approval.
+@export("project_header")
+pub fn project_header(office:[u8], lengths:[f64], valid:bool) -> i32 {
+    if !valid || lengths.len() != 3 || !review_index(lengths[0],90.0) || lengths[0] < 1.0 ||
+        !review_index(lengths[1],180.0) || !review_index(lengths[2],5000.0) { return 1 }
+    if rule_office(office) == 0 && !std.bytes.eq(office,b"Unconfirmed") && !std.bytes.eq(office,b"Other") { return 2 }
+    0
+}
+
+// BF-ENGINE. Survey distance/error and civil elevations are feet. The
+// upper-bedroom net openings and sill are in inches. These are supported
+// input ranges, not acceptance criteria or tolerances.
+@export("project_observation")
+pub fn project_observation(kind:i32, field:i32, upper:bool) -> f64 {
+    project_range(kind,field,upper)
+}
+priv fn project_range(kind:i32,field:i32,upper:bool) -> f64 {
+    let limits:(f64,f64) = match kind {
+        0 if field == 0 => (0.001,100000.0),
+        0 if field == 1 => (0.0,1000.0),
+        1 if field == 0 || field == 1 => (-1000.0,20000.0),
+        2 if field >= 0 && field < 6 => (if field%3 == 2 { 0.0 } else { 0.01 },200.0),
+        _ => (std.f64.NAN,std.f64.NAN)
+    }
+    if upper { limits.1 } else { limits.0 }
+}
+
+// BF-HISTORY / BF-FILES. The register and the evidence milestones can
+// both refer to a stored original. Every reference must describe the same
+// file, regardless of JSON object ordering or how the file was indexed.
+priv fn project_file(file:std.json.DocNode,mut files:Map<str,str>) -> i32 {
+    let valid=register_file(file)
+    if valid!=0 {return if valid==1 {7} else {8}}
+    let key=rev_id(file)
+    let name=coord_string(file,"name")
+    let mime=coord_string(file,"type")
+    let size=register_num(file,"size").to_u64()
+    let digest=coord_string(file,"digest")
+    // The filename may contain colons, so place the three fixed-format
+    // fields before it. The digest and file identity stay in memory.
+    let identity="$mime:$size:$digest:$name"
+    if files.lookup(key) is .Some(previous) {
+        if previous!=identity {return 9}
+    } else {files.insert(key,identity)}
+    0
+}
+
+priv fn project_values(key:str,values:std.json.DocNode) -> i32 {
+    let kind=match key {"boundary"=>0i32, "civil"=>1i32, "access"=>2i32, _=>return 2}
+    let names=["distance","error","wall","out","w2","h2","s2","w3","h3","s3"]
+    let start=kind.to_u64()*2
+    let count=if kind==2 {6u64} else {2u64}
+    if !coord_exact(values,names[start..start+count]) {return 2}
+    for i in 0..count {
+        let node=values.get(names[start+i]).unwrap_or(values)
+        if node.is_null() {continue}
+        let value=node.as_f64().unwrap_or(std.f64.NAN)
+        let lo=project_range(kind,i.to_i32(),false)
+        let hi=project_range(kind,i.to_i32(),true)
+        if !ge_bound(value,lo,hi,false) {return 16+(start+i).to_i32()}
+    }
+    0
+}
+
+priv fn project_measurements(values:std.json.DocNode,mut dst:[f64]) -> i32 {
+    if !values.is_array() || values.len()>dst.len() {return -1}
+    let it=values.elems()
+    let i=0u64
+    while it.next(values) is .Some(n) {
+        dst[i]=n.as_f64().unwrap_or(std.f64.NAN)
+        i+=1
+    }
+    i.to_i32()
+}
+
+priv fn project_attribution(row:std.json.DocNode,today:i32) -> i32 {
+    let note=coord_length(coord_string(row,"note"))
+    let author=coord_length(coord_string(row,"by"))
+    let date=register_day(row,"date")
+    if note.1<3 || note.0>2400 || author.1<1 || author.0>120 || date<0 || date>today {return 4}
+    if !register_stamp(row,"basis") {return 5}
+    0
+}
+
+// The local clock is supplied once per review. Field files have already
+// passed register validation. Recheck shapes and comparisons before any
+// evidence download, including final measurements with missing inputs.
+@export("project_evidence")
+pub fn project_evidence(packet:[u8],today:i32) -> i32 {
+    if packet.len()>2097152 || today<1 {return 2}
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return 2}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=3 {return 2}
+    let records=root.at(0).unwrap_or(root)
+    let registered=root.at(1).unwrap_or(root)
+    let tasks=root.at(2).unwrap_or(root)
+    if !records.is_object() || !registered.is_array() || !tasks.is_array() || records.len()>tasks.len() {return 1}
+    let allowed=Map.new<str,bool>()
+    let names=tasks.elems()
+    while names.next(tasks) is .Some(task) {allowed.insert(task.as_str().unwrap_or(""),true)}
+    let files=Map.new<str,str>()
+    let originals=registered.elems()
+    while originals.next(registered) is .Some(file) {
+        let error=project_file(file,mut files)
+        if error!=0 {return error}
+    }
+    let entries=records.fields()
+    while entries.next(records) is .Some(entry) {
+        let key=entry.key_str()
+        let row=entry.value
+        if allowed.lookup(key).is_none() {return 1}
+        if !row.is_object() {return 2}
+        for name in ["note","by","date","file","basis"] {if row.get(name).is_none() {return 2}}
+        let count=5u64
+        if row.get("values") is .Some(values) {
+            let error=project_values(key,values)
+            if error!=0 {return error}
+            count+=1
+        }
+        if row.get("blocked") is .Some(status) {
+            if !status.is_bool() {return 3}
+            count+=1
+        }
+        if row.get("readings") is .Some(flight) {
+            if key!="final" || !coord_exact(flight,["risers","treads"]) {return 2}
+            let risers=[0.0f64;30]
+            let treads=[0.0f64;30]
+            let n=project_measurements(flight.get("risers").unwrap_or(flight),mut risers)
+            let m=project_measurements(flight.get("treads").unwrap_or(flight),mut treads)
+            if n<0 || m<0 || !measure_flight(risers[..n.to_u64()],treads[..m.to_u64()]) {return 6}
+            count+=1
+        }
+        if count!=row.len() {return 2}
+        let attributed=project_attribution(row,today)
+        if attributed!=0 {return attributed}
+        let file=row.get("file").unwrap_or(row)
+        if !file.is_null() {
+            let error=project_file(file,mut files)
+            if error!=0 {return error}
+        }
+    }
+    0
+}
+
+// BF-AGENT. Scan the entire change set before returning a lock. An
+// unrecognized key takes precedence over a locked template parameter.
+@export("project_patch")
+pub fn project_patch(packet:[u8], custom:bool) -> i32 {
+    let doc = try { std.json.Doc.parse_bytes(packet)? } catch { std.json.Bad{..} => return -1 }
+    let root = doc.root()
+    if !root.is_array() || root.len() == 0 { return -1 }
+    let rows = root.elems()
+    let locked = false
+    let index = 0i32
+    while rows.next(root) is .Some(row) {
+        index += 1
+        if !row.is_array() || row.len() != 2 { return -1 }
+        let name = row.at(0).unwrap_or(row).as_str().unwrap_or("")
+        let changed = row.at(1).unwrap_or(row).as_u64().unwrap_or(2)
+        if changed > 1 { return -1 }
+        let status = revision_parameter(std.bytes.of_str(name).view_of(),custom,changed == 1)
+        if status == 0 { return index }
+        if status == 2 { locked = true }
+    }
+    if locked { -2 } else { 0 }
+}
+
+test "template dimensions, optional measurements and malformed polygons" {
+    let v:[f64;22] = [720.0,480.0,240.0,96.0,72.0,9.0,126.0,15.0,10.0,240.0,360.0,84.0,90.0,
+        std.f64.NAN,std.f64.NAN,std.f64.NAN,std.f64.NAN,std.f64.NAN,std.f64.NAN,std.f64.NAN,6.0,108.0]
+    assert project_inputs(v,[]) == 0
+    assert project_inputs(v,[0.0,0.0,200.0,0.0,0.0,360.0]) == -4
+    assert project_inputs(v,[0.0,0.0,std.f64.NAN,0.0,0.0,360.0]) == -3
+    assert project_inputs(v,[0.0,0.0]) == -2
+    v[13] = std.f64.INFINITY
+    assert project_inputs(v,[]) == 14
+    v[8] = 10.1
+    assert project_inputs(v,[]) == 29
+    v[0] = std.f64.NAN
+    assert project_inputs(v,[]) == 1
+}
+
+test "agent patch locks preserve allowed offsets and reject unknown keys" {
+    assert project_patch(b"[[\"x\",1],[\"width\",0]]",true) == 0
+    assert project_patch(b"[[\"width\",1],[\"x\",1]]",true) == -2
+    assert project_patch(b"[[\"width\",1],[\"lotD\",1]]",true) == 2
+    assert project_patch(b"[]",true) == -1
+}
+
+test "milestone packets with extraneous fields or unmatched IDs fail closed" {
+    assert project_evidence(b"[]",20241201)==2
+    assert project_evidence(b"[{},[],[]]",20241201)==0
+    assert project_evidence(b"[{\"final\":{}},[],[]]",20241201)==1
+    assert project_evidence(b"[{\"final\":{}},[],[\"final\"]]",20241201)==2
+    assert project_evidence(b"[{},[{}],[]]",20241201)==7
+}

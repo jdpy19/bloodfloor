@@ -244,3 +244,70 @@ test('Permit exclusion covers unknown offices, broken page links, stale design a
   d.work.code.documents.site.page=2;
   await assert.rejects(()=>permitArchive(d,hash,{request:async()=>response(Buffer.alloc(originals[0].length))}),/failed verification/);
 });
+test('The Blood sheet index preserves Unicode labels and the selected title separator',()=>{
+  const raw='\ufeff005000\tA🛠\t East | Hall \t Level 2\r\n \n1|B| West | Room ';
+  assert.deepEqual(parseIndex(raw),[{page:1,code:'B',title:'West|Room'},{page:5000,code:'A🛠',title:'East | Hall\tLevel 2'}]);
+  assert.equal(parseIndex(Array.from({length:120},(_,i)=>(120-i)+'|A|Sheet').join('\n'))[119].page,120);
+  for(const raw of [null,'x'.repeat(25000),'1|X|bad\x00title','9|A|One\n009|B|Two','1|'+('X'.repeat(33))+'|sheet']){
+    assert.throws(()=>parseIndex(raw));
+  }
+  const data=start();data.plans[0].pages[0].page='2';
+  assert.throws(()=>validateField(data),/Each sheet/);
+});
+test('An engine rejection cannot produce an empty or default sheet index',async()=>{
+  const {blood,install}=await import('./domain/blood.js');
+  const engine=blood();
+  try{
+    install({...engine,field_scan:()=>-1});
+    assert.throws(()=>parseIndex('1|A|Sheet'),/120 sheet entries/);
+  }finally{install(engine)}
+});
+
+test('Native publication rejects malformed records and reuses metadata independent of property order',()=>{
+  const data=start();
+  const original=data.plans[0].file;
+  const reordered=Object.fromEntries(Object.entries(original).reverse());
+  const log=appendField(data,HASH,{...item,file:reordered});
+  assert.equal(fieldFiles(log)[0],reordered);
+  assert.throws(()=>fieldReport({...log,approved:true},HASH),/Unexpected/);
+  const invalid=structuredClone(log);
+  invalid.events[0].page=1.5;
+  assert.throws(()=>fieldHandover(invalid,HASH,true),/indexed page/);
+  assert.throws(()=>fieldHandover({...log,events:[undefined]},HASH),/Unexpected/);
+  assert.throws(()=>validateField({...log,events:[{...log.events[0],pin:[Infinity,0]}]}),/Unexpected/);
+  assert.throws(()=>appendField(data,HASH,{...item,note:'Invalid\u202e'}));
+});
+
+test('All 500 tickets retain their own event history through the HTML retry buffer',()=>{
+  const first=appendField(seedField(),HASH,{kind:'rfi',title:'Issue #1',owner:'Reviewer',note:'Construction detail'}).events[0];
+  const events=Array.from({length:500},(_,i)=>({...first,id:i+1,ticket:i+1,title:'Issue #'+(i+1)}));
+  const data={plans:[],events};
+  assert.equal(fieldReport(data,HASH).active,500);
+  const markup=fieldHandover(data,HASH,false);
+  assert.equal(markup.match(/<h3>#/g).length,500);
+  assert.equal(markup.match(/<strong>Entry /g).length,500);
+  assert(markup.indexOf('<h3>#500 ')<markup.indexOf('<h3>#1 '));
+  assert.throws(()=>appendField(data,HASH,{kind:'rfi',title:'Next',owner:'Reviewer',note:'More details'}),/500 log/);
+});
+
+test('A full 12 MiB original survives ZIP32 streaming and independent CRC verification',async()=>{
+  const source=Buffer.alloc(12*1024*1024);
+  for(let i=0;i<source.length;i+=4096)source.writeUInt32LE(i,i);
+  const data=start(),attachment=data.plans[0].file;
+  attachment.size=source.length;
+  attachment.digest=sha(source);
+  const archive=await fieldArchive(data,HASH,{request:async()=>response(source)});
+  const files=await unpack(archive);
+  assert.deepEqual(files.get('files/'+attachment.id+'.pdf'),source);
+});
+
+test('Historical ABI retains direct issue, sequence and closure checks',async()=>{
+  const {blood}=await import('./domain/blood.js');
+  const engine=blood();
+  assert.equal(engine.history_sequence(2,2,1,true,true,true,false),2);
+  assert.equal(engine.history_sequence(2,2,1,true,true,true,true),0);
+  assert.equal(engine.record_replacement(true,false,20250301,20250302,true),2);
+  assert.equal(engine.record_replacement(true,false,20250301,20250302,false),0);
+  assert.equal(engine.record_closure(true,0,2,true,true,true,true,20250301,20250302,true,true),1);
+  assert.equal(engine.record_closure(true,0,2,true,true,true,true,20250301,20250302,true,false),0);
+});

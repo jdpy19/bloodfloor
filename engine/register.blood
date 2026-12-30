@@ -1,0 +1,152 @@
+namespace fieldwork
+
+// BF-TRACE. A register accepts only a finding ID, state, category and
+// resolved source selector. Do not send measurements, user text, evidence
+// notes or document locations. Unknown IDs stay in the report.
+priv fn register_list(mut out:std.bytes.Bytes,source:[u8],previous:bool) {
+    let start=0u64
+    let comma=previous
+    for i in 0..source.len()+1 {
+        if i==source.len() || source[i]==32 {
+            if i>start {
+                if comma {out.push_byte(44)}
+                out.push_byte(34)
+                out.push_bytes(source[start..i])
+                out.push_byte(34)
+                comma=true
+            }
+            start=i+1
+        }
+    }
+}
+
+priv fn register_refs(mut out:std.bytes.Bytes,id:[u8],key:[u8],packet:i32,office:i32) -> bool {
+    let base=trace_sources(id,key,if office==packet {packet} else {0})
+    let local=trace_local(id,office)
+    out.push_byte(91)
+    register_list(mut out,base,false)
+    register_list(mut out,local,base.len()>0)
+    out.push_byte(93)
+    base.len()>0 || local.len()>0
+}
+
+@export("register_review")
+pub fn register_review(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=3 {return -1}
+    let city=std.bytes.of_str(json_cell(root,0))
+    let packet=root.at(1).unwrap_or(root).as_u64().unwrap_or(3)
+    if packet>2 {return -1}
+    let office=standard_office(city.view_of(),packet.to_i32())
+    let checks=root.at(2).unwrap_or(root)
+    if !checks.is_array() {return -1}
+    let out=std.bytes.Bytes.new()
+    let missing=std.bytes.Bytes.new()
+    out.push_str("{\"findings\":[")
+    let rows=checks.elems()
+    let count=0u64
+    while rows.next(checks) is .Some(row) {
+        if !row.is_array() || row.len()!=4 {return -1}
+        let id=std.bytes.of_str(json_cell(row,0))
+        let key=std.bytes.of_str(json_cell(row,2))
+        let source=row.at(3).unwrap_or(row).as_u64().unwrap_or(3)
+        if source>2 {return -1}
+        if count!=0 {out.push_byte(44)}
+        count+=1
+        out.push_str("{\"id\":")
+        out.push_bytes(row.at(0).unwrap_or(row).raw_bytes())
+        out.push_str(",\"state\":")
+        out.push_bytes(row.at(1).unwrap_or(row).raw_bytes())
+        out.push_str(",\"sources\":")
+        if !register_refs(mut out,id.view_of(),key.view_of(),source.to_i32(),office) {
+            if missing.len()>0 {missing.push_byte(44)}
+            missing.push_bytes(row.at(0).unwrap_or(row).raw_bytes())
+        }
+        out.push_byte(125)
+    }
+    out.push_str("],\"unmapped\":[")
+    out.push_bytes(missing.view_of())
+    out.push_str("]}")
+    fmt_finish(out,mut dst)
+}
+
+// A shared lookup over the register and IDs gives human reviewers and
+// offline tools identical stage, issue and open-only filters. Fold case
+// before transport so the host's Unicode rules cover accented letters.
+priv fn register_in(text:[u8],term:[u8]) -> bool {
+    if term.len()==0 {return true}
+    if term.len()>text.len() {return false}
+    let pos=0u64
+    let last=text.len()-term.len()+1
+    while pos<last {
+        let hit=std.bytes.find_byte(text,pos,last,term[0])
+        if hit>=last {return false}
+        if std.bytes.eq(text[hit..hit+term.len()],term) {return true}
+        pos=hit+1
+    }
+    false
+}
+
+priv fn register_has(entries:std.json.DocNode,key:str) -> bool {
+    if !entries.is_array() {return false}
+    let list=entries.elems()
+    while list.next(entries) is .Some(value) {
+        if value.as_str().unwrap_or("")==key {return true}
+    }
+    false
+}
+
+@export("source_select")
+pub fn source_select(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=5 {return -1}
+    let term=std.bytes.of_str(json_cell(root,0))
+    let stage=json_cell(root,1)
+    let only=std.bytes.eq(root.at(2).unwrap_or(root).raw_bytes(),b"true")
+    let sources=root.at(3).unwrap_or(root)
+    let findings=root.at(4).unwrap_or(root)
+    if !sources.is_array() || !findings.is_array() {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_byte(91)
+    for i in 0..sources.len() {
+        let source=sources.at(i).unwrap_or(root)
+        if stage!="" && !register_has(source.at(2).unwrap_or(root),stage) {continue}
+        let key=json_cell(source,0)
+        let haystack=std.bytes.Bytes.new()
+        haystack.push_str(json_cell(source,1))
+        let links=std.bytes.Bytes.new()
+        let rows=findings.elems()
+        let index=0u64
+        let pending=0u64
+        while rows.next(findings) is .Some(item) {
+            if register_has(item.at(2).unwrap_or(root),key) {
+                if links.len()>0 {links.push_byte(44)}
+                fmt_uint(mut links,index)
+                haystack.push_byte(32)
+                haystack.push_str(json_cell(item,0))
+                if json_cell(item,1)!="pass" {pending+=1}
+            }
+            index+=1
+        }
+        if only && pending==0 {continue}
+        if !register_in(haystack.view_of(),term.view_of()) {continue}
+        if out.len()>1 {out.push_byte(44)}
+        out.push_str("[${i},${pending},[")
+        out.push_bytes(links.view_of())
+        out.push_str("]]")
+    }
+    out.push_byte(93)
+    fmt_finish(out,mut dst)
+}
+
+test "register search retains exact identifiers and ignores stage-only misses" {
+    let out=[0u8;64]
+    let list=b"[\"in-16\",\"Site\",true,[[\"A\",\"one\",[\"Site\"]],[\"B\",\"two\",[]]],[[\"in-16\",\"fail\",[\"A\",\"B\"]]]]"
+    assert source_select(list,mut out)>0
+    assert std.bytes.starts_with(out,b"[[0,1,[0]]]")
+    assert source_select(b"[]",mut out)<0
+    assert register_review(b"[null,2,[[]]]",mut out)<0
+    assert !register_in(b"short",b"longer") && register_in(b"zzz",b"zz")
+}

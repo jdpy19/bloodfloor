@@ -1,0 +1,112 @@
+namespace fieldwork
+
+// BF-MODEL / RFC 7946. Bare rings are local feet. Only a single
+// Polygon or a single feature wrapping a Polygon supplies geographic
+// positions. Extra rings cannot be silently dropped from the site.
+priv fn parcel_points(ring:std.json.DocNode,geo:bool,mut out:[f64]) -> i32 {
+    if !ring.is_array() {return -8}
+    if ring.len()>501 {return -4}
+    let points=ring.elems()
+    let i=0u64
+    while points.next(ring) is .Some(point) {
+        let error=if geo {-2000-i.to_i32()} else {-1000-i.to_i32()}
+        if !point.is_array() || !(point.len()==2 || geo && point.len()==3) {return error}
+        for j in 0..point.len() {
+            let value=point.at(j).unwrap_or(point).as_f64().unwrap_or(std.f64.NAN)
+            if !value.is_finite() {return error}
+            // An optional third ordinate is validated but cannot establish
+            // the model elevation datum or supply a spot-grade reading.
+            if j<2 {out[2*i+j]=value}
+        }
+        i+=1
+    }
+    let result=plot_parcel(mut out[..2*i+2],if geo {1} else {0})
+    if result< -4 {return result-2995}
+    result
+}
+
+priv fn parcel_polygon(geometry:std.json.DocNode,mut out:[f64]) -> i32 {
+    if coord_string(geometry,"type")!="Polygon" {return -7}
+    if geometry.get("coordinates") is .Some(rings) {
+        if !rings.is_array() || rings.len()==0 {return -8}
+        let first=rings.at(0).unwrap_or(rings)
+        if !first.is_array() {return -8}
+        if rings.len()!=1 {return -9}
+        return parcel_points(first,true,mut out)
+    }
+    -8
+}
+
+priv fn parcel_feature(feature:std.json.DocNode,mut out:[f64]) -> i32 {
+    if coord_string(feature,"type")!="Feature" {return -6}
+    if feature.get("geometry") is .Some(geometry) {return parcel_polygon(geometry,mut out)}
+    -7
+}
+
+priv fn parcel_parse(input:[u8],mut out:[f64]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -5}
+    let root=doc.root()
+    if root.is_array() {return parcel_points(root,false,mut out)}
+    let kind=coord_string(root,"type")
+    if kind=="FeatureCollection" {
+        let features=root.get("features").unwrap_or(root)
+        if !features.is_array() || features.len()!=1 {return -6}
+        return parcel_feature(features.at(0).unwrap_or(features),mut out)
+    }
+    if kind=="Feature" {return parcel_feature(root,mut out)}
+    parcel_polygon(root,mut out)
+}
+
+priv fn parcel_message(code:i32) -> str {
+    if code<= -3000 {
+        let n= -2999-code
+        return "Point ${n} falls outside longitude ±180° and latitude ±90°. Check the coordinate order."
+    }
+    if code<= -2000 {
+        let n= -1999-code
+        return "Point ${n} needs numeric longitude and latitude."
+    }
+    if code<= -1000 {
+        let n= -999-code
+        return "Point ${n} needs two finite numbers in feet."
+    }
+    match code {
+        -9 => "Parcel holes are unsupported. Import only the outside boundary.",
+        -8 => "The GeoJSON polygon needs one outer ring of coordinates.",
+        -7 => "Expected one GeoJSON Polygon or an array of local [x,y] points in feet.",
+        -6 => "Select one polygon feature before importing the collection.",
+        -5 => "Use valid JSON. Paste [[x,y], …] in feet or a GeoJSON polygon.",
+        -4 => "Use at most 500 vertices, excluding the optional closing point.",
+        -3 => "A boundary needs at least three distinct corners.",
+        -2 => "Remove duplicate vertices. Only the final point may repeat the first.",
+        _ => "The boundary must have a positive, finite width and depth."
+    }
+}
+
+// The host need not interpret relationship or error codes. Geometry is
+// delivered in binary64 without a decimal conversion at the API boundary.
+@export("parcel_input")
+pub fn parcel_input(input:[u8],mut out:[f64],mut message:[u8]) -> i32 {
+    if out.len()<1004 {return -1}
+    let status=parcel_parse(input,mut out)
+    if status<0 {
+        let label=std.bytes.Bytes.new()
+        label.push_str(parcel_message(status))
+        if fmt_finish(label,mut message)>message.len().to_i32() {return -1}
+        return 0
+    }
+    if message.len()>0 {message[0]=0}
+    status
+}
+
+test "parcel diagnostics retain the actual bad corner, including altitude type" {
+    let out=[0.0f64;1004]
+    let msg=[0u8;160]
+    let input=b"{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[200,91],[10,12]]]}"
+    assert parcel_input(input,mut out,mut msg)==0
+    assert std.bytes.starts_with(msg,b"Point 2 falls outside")
+    assert parcel_input(input,mut out,mut msg[..2])<0
+    assert parcel_input(b"[[1,1],[0,1],[0,0]]",mut out,mut msg)==3
+    assert out[6]==1.0 && out[7]==1.0
+    assert parcel_input(b"[]",mut out[..6],mut msg)<0
+}

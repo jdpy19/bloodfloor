@@ -1,0 +1,193 @@
+namespace fieldwork
+
+// BF-DRAW. A single fixed palette for projections. Keep sheet lineweights
+// and stroke order deterministic across native and browser rendering.
+priv fn svg_fill(mut out:std.bytes.Bytes,fill:str,stroke:str,weight:f64) {
+    out.push_str("\" fill=\"")
+    out.push_str(fill)
+    out.push_str("\" stroke=\"")
+    out.push_str(stroke)
+    out.push_str("\" stroke-width=\"")
+    fmt_number(mut out,weight)
+    out.push_str("\"/>")
+}
+
+priv fn svg_line(mut out:std.bytes.Bytes,v:[f64],stroke:str,weight:f64,dash:[u8]) {
+    svg_slots(mut out,b"<line x1=\"@\" y1=\"@\" x2=\"@\" y2=\"@\" stroke=\"",v)
+    out.push_str(stroke)
+    out.push_str("\" stroke-width=\"")
+    fmt_number(mut out,weight)
+    out.push_str("\" stroke-dasharray=\"")
+    out.push_bytes(dash)
+    out.push_str("\"/>")
+}
+
+priv fn svg_rect(mut out:std.bytes.Bytes,v:[f64],fill:str,stroke:str,weight:f64) {
+    svg_slots(mut out,b"<rect x=\"@\" y=\"@\" width=\"@\" height=\"@",v)
+    svg_fill(mut out,fill,stroke,weight)
+}
+
+priv fn svg_polygon(mut out:std.bytes.Bytes,v:[f64],fill:str,stroke:str,weight:f64) {
+    out.push_str("<polygon points=\"")
+    for i in 0..(v.len()/2) {
+        if i>0 {out.push_byte(32)}
+        fmt_number(mut out,v[2*i])
+        out.push_byte(44)
+        fmt_number(mut out,v[2*i+1])
+    }
+    svg_fill(mut out,fill,stroke,weight)
+}
+
+priv fn svg_part(mut out:std.bytes.Bytes,id:str) {
+    out.push_str("<g data-part=\"")
+    out.push_str(id)
+    out.push_str("\">")
+}
+
+priv fn svg_profile_color(id:f64) -> str {
+    let palette=["#172b42","#536c84","#91a4b6","#fff","#ebe4d8",
+        "#e2ecf1","#f7fafc","#637586","#b6c5cf","#42546a","#ebf0f4","#edf2f4","#d5dfe6",
+        "#b2c0ca","#324555","#e4edf3","#435668","#f5efde","#dce2e7","#f2f5f7","#e3eaf0",
+        "#fbfcfd","#d4e0e8","#d3dee6","#e2eaf0"]
+    palette[id.to_u64()].clone()
+}
+
+priv fn svg_profile_note(mut out:std.bytes.Bytes,v:[f64],p:[f64]) {
+    let kind=v[2].to_u64()
+    let d=v[3]
+    let anchor=match kind {5|6|8=>"start",9=>"end",_=>"middle"}
+    let rotation=if kind==1 || kind==4 {-90.0} else {0.0}
+    let size=if kind>=8 {9.0} else {10.0}
+    svg_slots(mut out,b"<text transform=\"translate(@ @) rotate(@)\" font-family=\"'DM Sans',Arial,sans-serif\" font-size=\"@\" font-weight=\"500\" fill=\"#172b42\" text-anchor=\"",[v[0],v[1],rotation,size])
+    out.push_str(anchor)
+    out.push_str("\" stroke=\"none\">")
+    if kind==2 {out.push_str("24′ 0″  PORCH")}
+    else if kind<=4 {
+        svg_feet(mut out,d,true)
+        if kind==3 {out.push_str(" RUN")}
+        if kind==4 {out.push_str(" CLEAR")}
+    } else if kind==5 {
+        fmt_number(mut out,p[5])
+        out.push_str(" RISERS  ×  ")
+        fmt_fixed(mut out,d,4,true)
+        out.push_str("″")
+    } else if kind==6 {
+        fmt_number(mut out,d)
+        out.push_str(" TREADS  ×  ")
+        fmt_number(mut out,p[6])
+        out.push_str("″")
+    } else if kind==7 {fmt_number(mut out,d)}
+    else {out.push_str(if kind==8 {"SOUTH"} else {"NORTH"})}
+    out.push_str("</text>")
+}
+
+// Preserve the original display precision. Round only literals with four
+// or more decimal places. Values already at three places retain their
+// original spelling, including fractions in the architectural labels.
+priv fn svg_projection_finish(raw:[u8],mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.with_capacity(raw.len())
+    out.push_str("<g stroke-linejoin=\"round\" stroke-linecap=\"round\">")
+    let i:u64=0
+    let first:u64=0
+    while i<raw.len() {
+        if raw[i]==46 && i>0 && cp_digit(raw[i-1]) {
+            let end=cp_digits(raw,i+1)
+            if end>i+4 {
+                let from=i-1
+                while from>0 && cp_digit(raw[from-1]) {from-=1}
+                if from>0 && raw[from-1]==45 {from-=1}
+                out.push_bytes(raw[first..from])
+                fmt_fixed(mut out,cp_decimal(raw[from..end]),3,false)
+                first=end
+            }
+            i=end
+        } else {i+=1}
+    }
+    out.push_bytes(raw[first..])
+    out.push_str("</g>")
+    fmt_finish(out,mut dst)
+}
+
+@export("svg_profile")
+pub fn svg_profile(p:[f64],section:bool,mut dst:[u8]) -> i32 {
+    let tape:[f64;32768]=[0.0;32768]
+    let used=draw_profile(p,section,mut tape)
+    if used<0 {return -1}
+    let out=std.bytes.Bytes.with_capacity(32768)
+    let i:u64=0
+    while i<used.to_u64() {
+        let op=tape[i].to_u64()
+        i+=1
+        let v=tape[i..]
+        if op==1 {
+            let dash=match v[6].to_u64() {1=>"6 4",2=>"4 3",_=>"none"}
+            svg_line(mut out,v,svg_profile_color(v[4]),v[5],dash)
+            i+=7
+        } else if op==2 {
+            svg_rect(mut out,v,svg_profile_color(v[4]),svg_profile_color(v[6]),v[5])
+            i+=7
+        } else if op==3 {
+            let count=v[0].to_u64()
+            svg_polygon(mut out,v[3..3+count],svg_profile_color(v[1]),"#172b42",v[2])
+            i+=3+count
+        } else if op==4 {
+            svg_profile_note(mut out,v,p)
+            i+=4
+        } else if op==8 {
+            svg_slots(mut out,b"<g transform=\"translate(@ @) scale(@) translate(@ @)\">",v)
+            i+=5
+        } else if op==6 {out.push_str("</g>")}
+        else {svg_part(mut out,if op==5 {"porch"} else {"stair"})}
+    }
+    svg_projection_finish(out,mut dst)
+}
+
+priv fn svg_solid(mut out:std.bytes.Bytes,v:[f64]) {
+    let material=v[1].to_u64()
+    let part=v[0]
+    let top=match material {
+        0=>"#fff",1=>"#ebe4d8",2=>"#f4f8fa",3=>"#b7cad6",4=>"#b9d6e5",5=>"#172b42",_=>"#869fb1"
+    }
+    if part>=0.0 {
+        if part<8.0 {svg_part(mut out,seed_zone(part.to_u64()).0)}
+        else {svg_part(mut out,if part==8.0 {"porch"} else {"stair"})}
+    }
+    svg_polygon(mut out,v[2..10],if material==4 {top.clone()} else {"#b9cbd8"},"#172b42",0.8)
+    svg_polygon(mut out,v[10..18],if material==4 {top.clone()} else {"#e0e9ee"},"#172b42",0.8)
+    svg_polygon(mut out,v[18..26],top,"#536c84",0.85)
+    if part>=0.0 {out.push_str("</g>")}
+}
+
+@export("svg_axon")
+pub fn svg_axon(p:[f64],rotation:i32,mut dst:[u8]) -> i32 {
+    let tape:[f64;32768]=[0.0;32768]
+    let used=draw_axon(p,rotation,mut tape)
+    if used<0 {return -1}
+    let out=std.bytes.Bytes.with_capacity(65536)
+    svg_solid(mut out,tape[..26])
+    svg_solid(mut out,tape[26..52])
+    let i:u64=53
+    while i<tape[52].to_u64() {
+        svg_part(mut out,"porch")
+        svg_line(mut out,tape[i..],"#91a4b6",0.55,b"none")
+        out.push_str("</g>")
+        i+=4
+    }
+    for zone in 0..8u64 {
+        let end=tape[i].to_u64()
+        svg_part(mut out,seed_zone(zone).0)
+        let floor=if zone==1 || zone==4 || zone==6 {"#eaf1f6"} else {"#fffdf8"}
+        svg_polygon(mut out,tape[i+1..i+9],floor,"#536c84",0.45)
+        i+=9
+        while i<end {
+            svg_line(mut out,tape[i..],"#d5dfe3",0.38,b"none")
+            i+=4
+        }
+        out.push_str("</g>")
+    }
+    while i<used.to_u64() {
+        svg_solid(mut out,tape[i..i+26])
+        i+=26
+    }
+    svg_projection_finish(out,mut dst)
+}

@@ -1,0 +1,177 @@
+namespace fieldwork
+
+// BF-MODEL and BF-UI. Decode only the image signature locally. The
+// browser still has to decode the selected data before calibration.
+// No original file, image URL or measurement is sent to a server.
+@export("trace_raster")
+pub fn trace_raster(prefix:[u8]) -> i32 {
+    if prefix.len()>12 {return 0}
+    if std.bytes.starts_with(prefix,[137,80,78,71,13,10,26,10]) {return 2}
+    if std.bytes.starts_with(prefix,[255,216,255]) {return 3}
+    if prefix.len()==12 && std.bytes.starts_with(prefix,b"RIFF") && std.bytes.eq(prefix[8..],b"WEBP") {return 4}
+    0
+}
+
+// The measurement target is independent of the A–B reference segment.
+// Changing a target must discard C and D even if the old result is valid.
+priv fn trace_target(name:str) -> bool {
+    name=="width" || name=="depth" || name=="porch" || name=="split"
+}
+
+@export("trace_edit")
+pub fn trace_edit(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let row=doc.root()
+    let mode=coord_string(row,"mode")
+    let points=row.get("points").unwrap_or(row)
+    if mode!="reset" && (!points.is_array() || points.len()!=4) {return -1}
+    let index=row.get("index").unwrap_or(row).as_u64().unwrap_or(8)
+    let x=0.0
+    let y=0.0
+    if mode=="place" {
+        if index>=4 {return -1}
+        x=studio_pixel(register_num(row,"x"),register_num(row,"width"),register_num(row,"w"))
+        y=studio_pixel(register_num(row,"y"),register_num(row,"height"),register_num(row,"h"))
+        if !access_integer(x) || !access_integer(y) {return -1}
+    } else if mode=="point" {
+        if index>=8 || !row.get("value").unwrap_or(row).is_str() {return -1}
+    } else if mode=="target" {
+        if !trace_target(coord_string(row,"target")) {return -1}
+    } else if mode!="reset" {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"points\":[")
+    for i in 0..4 {
+        if i>0 {out.push_byte(44)}
+        if mode=="reset" || (mode=="target" && i>=2) {
+            out.push_str("[\"\",\"\"]")
+            continue
+        }
+        let pair=points.at(i).unwrap_or(points)
+        if !pair.is_array() || pair.len()!=2 {return -1}
+        if mode=="place" && index==i {
+            out.push_byte(91)
+            fmt_uint(mut out,x.to_u64())
+            out.push_byte(44)
+            fmt_uint(mut out,y.to_u64())
+            out.push_byte(93)
+        } else if mode=="point" && index/2==i {
+            out.push_byte(91)
+            for j in 0..2 {
+                if j>0 {out.push_byte(44)}
+                if j==index%2 {out.push_str(std.json.encode(coord_string(row,"value")))}
+                else {out.push_bytes(pair.at(j).unwrap_or(pair).raw_bytes())}
+            }
+            out.push_byte(93)
+        } else {out.push_bytes(pair.raw_bytes())}
+    }
+    out.push_byte(93)
+    if mode=="reset" {out.push_str(",\"active\":0")}
+    if mode=="target" {
+        out.push_str(",\"active\":")
+        out.push_str(if register_num(row,"reference")>0.0 {"2"} else {"0"})
+    }
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+priv fn trace_ink(index:u64) -> str {if index<2 {"#08614d"} else {"#ac431b"}}
+
+priv fn trace_axis(mut out:std.bytes.Bytes,values:std.json.DocNode,index:u64) {
+    out.push_byte(34)
+    out.push_bytes(values.at(11+index).unwrap_or(values).raw_bytes())
+    out.push_str("%\"")
+}
+
+// Overlay positions already come from studio_trace. Preserve their exact
+// serialized decimal and choose the side of each label to avoid clipping
+// along the right and top edges of the local image.
+@export("trace_overlay")
+pub fn trace_overlay(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let row=doc.root()
+    let zoom=fw_number(row,"zoom")
+    let active=register_num(row,"active")
+    let values=row.get("values").unwrap_or(row)
+    if !values.is_array() || values.len()!=19 || !(zoom==1 || zoom==2 || zoom==4) ||
+        !(active== -1.0 || review_index(active,3.0)) {return -1}
+    let width=100*zoom
+    let cursor=if active<0.0 {"default"} else {"crosshair"}
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"width\":\"${width}%\",\"cursor\":\"${cursor}\",\"markers\":[")
+    let valid:[bool;4]=[false;4]
+    let first=true
+    for i in 0..4 {
+        if values.at(i+7).unwrap_or(values).as_u64().unwrap_or(0)!=1 {continue}
+        let x=values.at(11+2*i).unwrap_or(values).as_f64().unwrap_or(std.f64.NAN)
+        let y=values.at(12+2*i).unwrap_or(values).as_f64().unwrap_or(std.f64.NAN)
+        if !(x>=0.0 && x<=100.0 && y>=0.0 && y<=100.0) {return -1}
+        valid[i]=true
+        if !first {out.push_byte(44)}
+        first=false
+        let letter=cal_marker(i)
+        let color=trace_ink(i)
+        out.push_str("{\"letter\":\"${letter}\",\"ink\":\"${color}\",\"x\":")
+        trace_axis(mut out,values,2*i)
+        out.push_str(",\"y\":")
+        trace_axis(mut out,values,2*i+1)
+        out.push_str(if x>85.0 {",\"left\":-27"} else {",\"left\":10"})
+        out.push_str(if y<16.0 {",\"top\":9}"} else {",\"top\":-23}"})
+    }
+    out.push_str("],\"lines\":[")
+    first=true
+    for j in 0..2 {
+        let at=2*j
+        let length=values.at(1+j).unwrap_or(values).as_f64().unwrap_or(0.0)
+        if !valid[at] || !valid[at+1] || length<=0.0 {continue}
+        let color=trace_ink(at)
+        for layer in 0..2 {
+            if !first {out.push_byte(44)}
+            first=false
+            let ink=if layer==0 {"white"} else {color}
+            let width_text=if layer==0 {"5"} else {"2.5"}
+            out.push_str("{\"stroke\":\"${ink}\",\"strokeWidth\":${width_text},\"x1\":")
+            trace_axis(mut out,values,2*at)
+            out.push_str(",\"y1\":")
+            trace_axis(mut out,values,2*at+1)
+            out.push_str(",\"x2\":")
+            trace_axis(mut out,values,2*at+2)
+            out.push_str(",\"y2\":")
+            trace_axis(mut out,values,2*at+3)
+            out.push_byte(125)
+        }
+    }
+    out.push_str("]}")
+    fmt_finish(out,mut dst)
+}
+
+// Recompute from the selected points before applying a single change.
+// A display value or a caller-supplied pass flag cannot create a patch.
+@export("trace_change")
+pub fn trace_change(key:[u8],input:[f64],mut dst:[u8]) -> i32 {
+    let target=std.text.from_utf8_lossy(key)
+    let result=[0.0f64;19]
+    let out=std.bytes.Bytes.new()
+    if !trace_target(target) || studio_trace(input,mut result)!=0 || result[6]!=6.0 {
+        out.push_str("null")
+    } else {
+        out.push_str("{\"${target}\":")
+        fmt_number(mut out,result[4])
+        out.push_byte(125)
+    }
+    fmt_finish(out,mut dst)
+}
+
+test "calibration accepts local raster prefixes but rejects unknown targets and empty changes" {
+    assert trace_raster([255,216,255])==3
+    assert trace_raster(b"RIFF....WEBP")==4 && trace_raster(b"RIFF")==0
+    assert trace_raster([137,80,78,71,13,10,26,10])==2
+    let dst=[0u8;256]
+    assert trace_edit(b"{\"mode\":\"reset\"}",mut dst)>0
+    assert trace_edit(b"{\"mode\":\"admin\"}",mut dst)<0
+    assert trace_overlay(b"{}",mut dst)<0
+    let inputs=[100.0f64,50.0,0.0,0.0,10.0,0.0,0.0,50.0,80.0,50.0,10.0,1.0,10.0,100.0,50.0]
+    assert trace_change(b"width",inputs,mut dst)>0 && std.bytes.starts_with(dst,b"{\"width\":80}")
+    assert trace_change(b"approval",inputs,mut dst)==5 && std.bytes.starts_with(dst,b"null")
+    inputs[14]=80.0
+    assert trace_change(b"width",inputs,mut dst)==5
+}

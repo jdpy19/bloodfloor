@@ -1,0 +1,410 @@
+namespace fieldwork
+
+// BF-ENGINE / BF-UI. Keep method statements and unknown values with the
+// service case they describe. Input comparisons do not establish approval.
+priv fn ev_method(section:str) -> str {
+    if section=="beams" {return "For each service case, w = (area load × tributary width + permanent line load) / 12 in lb/in. P includes the midspan point load and optional upstream reaction. Each end carries (wL + P)/2. M = wL²/8 + PL/4, S = bh²/6, I = bh³/12. Elastic bending = M/S and maximum rectangular shear = 1.5V/(bh). Midspan deflection = 5wL⁴/(384EI) + PL³/(48EI). Bearing uses actual seat area. Gross footing pressure includes the additional supplied force. Compare each case to its own adjusted limits."}
+    if section=="thermal" {return "For the stated winter conditions, Q = Σ(U × area) × (indoor − outdoor temperature) + other losses. No automatic inference from the visual floor plan."}
+    if section=="power" {return "I = VA / nominal V. Drop = I × resistance × 2 × distance / 1,000. Voltage at load estimates the supply less that drop at the assumed current."}
+    if section=="water" {return "Residual psi = flowing inlet psi − rise in feet / 2.31 − losses. Speed is the volumetric flow in ft³/s divided by the clear cross-sectional area in ft²."}
+    if section=="boundary" {return "Test a simple closed polygon against every ground rectangle. Clearance uses shortest Euclidean segment distance. Survey uncertainty overlapping a threshold requires review. Grid output uses only translation and Y-axis reversal. Do not use approximate GeoJSON projections to establish control."}
+    if section=="easements" {return "Distance to a finite line segment includes both endpoints. An exclusion corridor is the centerline plus the radius on either side. Zero-length segments represent circular exclusions."}
+    if section=="grades" {return "Positive elevation change represents fill. Split each triangle where the interpolated change is zero, integrate signed thickness over each resulting surface, then divide ft³ by 27. Overlapping interiors suppress the aggregate."}
+    if section=="utilities" {return "Cover = grade elevation − invert elevation − (inside diameter + top wall thickness) / 12. Slope = 100 × vertical fall / horizontal run."}
+    if section=="drainage" {return "Peak flow uses the supplied intensity for both conditions. Confirm suitability, time of concentration, storm return period and adopted intensity with a drainage engineer. Do not sum catchment peaks without checking timing."}
+    if section=="disturbance" {return "Each lot group contributes count × min(0.5, acres per lot). Other groups contribute count × entered disturbed area per item. Review roads, common areas, pond excavation, stockpiles and utilities across construction phases. Commercial and multifamily lot assumptions are outside this worksheet."}
+    ""
+}
+
+priv fn ev_state(value:str) -> str {
+    if value=="pass" {return "Within input limit"}
+    if value=="fail" {return "Conflict"}
+    if value=="review" {return "Review"}
+    "Incomplete"
+}
+
+priv fn ev_summary(mut ui:Ui,summary:std.json.DocNode) {
+    let work=summary.get("earthwork").unwrap_or(summary)
+    let lots=summary.get("disturbance").unwrap_or(summary)
+    let earth=summary.get("earthwork").is_some() && work.is_object()
+    let plan=summary.get("disturbance").is_some() && lots.is_object()
+    if !earth && !plan {return}
+    ui_open(mut ui,"div","engTotals")
+    if earth {
+        let area=eng_print(eng_cell(work,"area"))
+        let cut=eng_print(eng_cell(work,"cut"))
+        let fill=eng_print(eng_cell(work,"fill"))
+        ui_label(mut ui,"span","","$area ft² · Cut $cut yd³ · Fill $fill yd³")
+    }
+    if plan {
+        let acres=eng_print(eng_cell(lots,"acres"))
+        let status=if nav_flag(lots,"complete") {"entered"} else {"subtotal"}
+        let note=if eng_text(lots,"threshold")=="reached" {" · Check CSGP coverage"} else {""}
+        ui_label(mut ui,"span","","Common plan · $acres ac $status$note")
+    }
+    ui_end(mut ui)
+}
+
+priv fn ev_navigation(mut ui:Ui,groups:std.json.DocNode,data:std.json.DocNode,checks:std.json.DocNode,section:str) {
+    ui_open(mut ui,"nav","engList")
+    ui_prop(mut ui,"aria-label","Calculation worksheets")
+    let menu=groups.elems()
+    while menu.next(groups) is .Some(pair) {
+        let key=eng_label(pair,0)
+        let issues=0u64
+        let all=checks.elems()
+        while all.next(checks) is .Some(check) {
+            if eng_text(check,"key")==key && eng_text(check,"state")=="fail" {issues+=1}
+        }
+        ui_button(mut ui,"","pick")
+        ui_prop(mut ui,"arg",key)
+        if key==section {ui_prop(mut ui,"aria-current","page")}
+        ui_label(mut ui,"span","",eng_label(pair,1))
+        ui_open(mut ui,"small",if issues>0 {"eng-fail"} else {""})
+        if issues>0 {ui_text(mut ui,"$issues !")}
+        else if key!="boundary" {
+            let count=data.get(key).unwrap_or(data).len()
+            ui_text(mut ui,"$count")
+        }
+        ui_end(mut ui)
+        ui_slot(mut ui,"chevron")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn ev_picker(mut ui:Ui,rows:std.json.DocNode,results:std.json.DocNode,selected:str,remove:str) {
+    ui_open(mut ui,"div","engPicker")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"aria-label","Active case")
+    ui_prop(mut ui,"value",selected)
+    ui_prop(mut ui,"change","select")
+    let all=rows.elems()
+    while all.next(rows) is .Some(row) {
+        let id=eng_text(row,"id")
+        let name=eng_text(row,"name")
+        let title=if name=="" {"Untitled"} else {name}
+        let result=results.get(id).unwrap_or(results)
+        let state=ev_state(eng_text(result,"state"))
+        ui_option(mut ui,id,"$id · $title · $state")
+    }
+    ui_end(mut ui)
+    if remove!=selected {
+        ui_button(mut ui,"icon","mark")
+        ui_prop(mut ui,"aria-label","Remove case")
+        ui_slot(mut ui,"trash")
+        ui_end(mut ui)
+    } else {
+        me_action(mut ui,"keep","Keep","outline")
+        me_action(mut ui,"discard","Remove","outline eng-fail")
+    }
+    ui_end(mut ui)
+}
+
+priv fn ev_member(m:std.json.DocNode) -> str {
+    let id=eng_text(m,"id")
+    let kind=eng_text(m,"type")
+    let level=eng_text(m,"level")
+    "$id · $kind · $level"
+}
+
+priv fn ev_footnote(mut ui:Ui,members:std.json.DocNode,id:str) {
+    ui_open(mut ui,"p","engNote")
+    let linked=false
+    let all=members.elems()
+    while all.next(members) is .Some(m) {
+        if eng_text(m,"id")!=id {continue}
+        linked=true
+        ui_label(mut ui,"b","",ev_member(m))
+        let w=me_value(m,"width")
+        let h=me_value(m,"depth")
+        if w=="" {w="TBD"}
+        if h=="" {h="TBD"}
+        let length=me_value(m,"length")
+        let n=me_value(m,"count")
+        ui_text(mut ui," · $w × $h in · $length in long · $n modeled. ")
+        break
+    }
+    if !linked {
+        ui_text(mut ui,if members.len()==0 {"Add a member under Building → Framing to compare its section and length. "}
+            else {"Select a framing ID to compare its section and length. "})
+    }
+    ui_text(mut ui,"Confirm actual support spacing, loads and material ratings separately.")
+    ui_end(mut ui)
+}
+
+priv fn ev_choices(mut ui:Ui,key:str,value:str,items:std.json.DocNode,selected:str) {
+    let linked=key=="member"
+    let upstream=key=="from"
+    ui_option(mut ui,"",if linked {"Unlinked"} else if upstream {"None"} else {"Choose basis"})
+    if linked && value!="" {
+        let found=false
+        let check=items.elems()
+        while check.next(items) is .Some(m) {if eng_text(m,"id")==value {found=true;break}}
+        if !found {
+            ui_open(mut ui,"option","")
+            ui_flag(mut ui,"disabled",true)
+            ui_prop(mut ui,"value",value)
+            ui_text(mut ui,"$value · Missing")
+            ui_end(mut ui)
+        }
+    }
+    let all=items.elems()
+    while all.next(items) is .Some(item) {
+        let id=eng_text(item,"id")
+        if linked {ui_option(mut ui,id,ev_member(item))}
+        else if upstream {if id!=selected {ui_option(mut ui,id,id)}}
+        else {
+            let label=item.as_str().unwrap_or("")
+            ui_option(mut ui,label,label)
+        }
+    }
+}
+
+// Browser slots retain partially typed decimals, composition and Escape
+// handling. Reference choices and missing links follow the current model.
+priv fn ev_fields(mut ui:Ui,fields:std.json.DocNode,row:std.json.DocNode,rows:std.json.DocNode,members:std.json.DocNode) {
+    ui_open(mut ui,"div","engFields")
+    let all=fields.elems()
+    while all.next(fields) is .Some(pair) {
+        let key=eng_label(pair,0)
+        let field=pair.at(1).unwrap_or(pair)
+        let label=eng_text(field,"label")
+        let unit=eng_text(field,"unit")
+        ui_open(mut ui,"label","engLabel")
+        ui_open(mut ui,"span","")
+        ui_text(mut ui,label)
+        if unit!="" {ui_label(mut ui,"small","",unit)}
+        ui_end(mut ui)
+        let options=field.get("options").unwrap_or(field)
+        if key=="member" || key=="from" || options.is_array() {
+            let value=eng_text(row,key)
+            ui_open(mut ui,"select","control")
+            ui_prop(mut ui,"value",value)
+            ui_prop(mut ui,"aria-label",if unit=="" {label} else {"$label ($unit)"})
+            ui_prop(mut ui,"change","edit")
+            ui_prop(mut ui,"arg",key)
+            let items=if key=="member" {members} else if key=="from" {rows} else {options}
+            ev_choices(mut ui,key,value,items,eng_text(row,"id"))
+            ui_end(mut ui)
+        } else {ui_slot(mut ui,"input-$key")}
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_label(mut ui,"p","engNote","Press Enter or leave a field to recalculate. Save a revision to retain the draft.")
+}
+
+priv fn ev_applies(c:std.json.DocNode,section:str,selected:str) -> bool {
+    let row=eng_text(c,"row")
+    eng_text(c,"key")==section && (row=="" || row==selected)
+}
+
+priv fn ev_reference(mut ui:Ui,checks:std.json.DocNode,section:str,selected:str) {
+    ui_open(mut ui,"details","")
+    ui_label(mut ui,"summary","","Calculation method")
+    ui_label(mut ui,"p","",ev_method(section))
+    ui_end(mut ui)
+    let all=checks.elems()
+    while all.next(checks) is .Some(c) {
+        if !ev_applies(c,section,selected) {continue}
+        let url=eng_text(c,"url")
+        let bytes:[u8]=url
+        if bytes.len()<9 || !std.bytes.eq(bytes[..8],b"https://") {continue}
+        ui_open(mut ui,"a","")
+        ui_prop(mut ui,"target","_blank")
+        ui_prop(mut ui,"rel","noopener noreferrer")
+        ui_prop(mut ui,"href",url)
+        ui_text(mut ui,eng_text(c,"ref"))
+        ui_slot(mut ui,"arrow")
+        ui_end(mut ui)
+        break
+    }
+}
+
+priv fn ev_results(mut ui:Ui,results:std.json.DocNode,checks:std.json.DocNode,section:str,selected:str) {
+    ui_open(mut ui,"div","engResults")
+    ui_prop(mut ui,"aria-live","polite")
+    ui_label(mut ui,"h3","",if selected=="" {"Inputs needed"} else {"$selected · Results"})
+    if selected=="" {ui_label(mut ui,"p","","Choose Add case to start. Blank entries stay unresolved.")}
+    let result=results.get(selected).unwrap_or(results)
+    let metrics=result.get("metrics").unwrap_or(result)
+    if metrics.is_array() && metrics.len()>0 {
+        ui_open(mut ui,"div","engMetrics")
+        let values=metrics.elems()
+        while values.next(metrics) is .Some(m) {
+            ui_open(mut ui,"span","")
+            ui_text(mut ui,eng_text(m,"label"))
+            let amount=eng_print(eng_cell(m,"value"))
+            let unit=eng_text(m,"unit")
+            ui_label(mut ui,"b","","$amount $unit")
+            ui_end(mut ui)
+        }
+        ui_end(mut ui)
+    }
+    ui_open(mut ui,"div","")
+    let all=checks.elems()
+    while all.next(checks) is .Some(c) {
+        if !ev_applies(c,section,selected) {continue}
+        let state=eng_text(c,"state")
+        ui_open(mut ui,"div","engCheck")
+        ui_open(mut ui,"div","engFlex")
+        ui_label(mut ui,"b","",eng_text(c,"title"))
+        ui_label(mut ui,"span","engBadge eng-$state",ev_state(state))
+        ui_end(mut ui)
+        ui_label(mut ui,"p","",eng_text(c,"detail"))
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn ev_download(mut ui:Ui,action:str,label:str) {
+    ui_button(mut ui,"outline",action)
+    ui_slot(mut ui,"download")
+    ui_text(mut ui,label)
+    ui_end(mut ui)
+}
+
+@export("engineering_view")
+pub fn engineering_view(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let section=eng_text(root,"section")
+    let civil=nav_flag(root,"civil")
+    let report=root.get("report").unwrap_or(root)
+    let checks=report.get("checks").unwrap_or(report)
+    let results=report.get("results").unwrap_or(report)
+    let data=root.get("data").unwrap_or(root)
+    let rows=data.get(section).unwrap_or(data)
+    let groups=root.get("groups").unwrap_or(root)
+    let members=root.get("members").unwrap_or(root)
+    let fields=root.get("fields").unwrap_or(root)
+    let row=root.get("row").unwrap_or(root)
+    let selected=eng_text(row,"id")
+    let error=eng_text(root,"error")
+    if !groups.is_array() || !checks.is_array() || !fields.is_array() || ev_method(section)=="" {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"div","fwEngineering")
+    ui_open(mut ui,"div","engFlex engTop")
+    ui_open(mut ui,"div","")
+    ui_label(mut ui,"h3","",if civil {"Site and development"} else {"Engineering studies"})
+    ui_label(mut ui,"p","","Preliminary comparisons only. Each case uses your stated limits and references. Confirm all inputs with the responsible professional.")
+    ui_end(mut ui)
+    ev_download(mut ui,"download","Private report")
+    ui_end(mut ui)
+    if civil {ev_summary(mut ui,report.get("summary").unwrap_or(report))}
+    ui_open(mut ui,"div","engGrid")
+    ev_navigation(mut ui,groups,data,checks,section)
+    ui_open(mut ui,"div","engStudy")
+    ui_open(mut ui,"div","engFlex")
+    ui_label(mut ui,"h3","",eng_text(root,"name"))
+    if section!="boundary" {
+        ui_button(mut ui,"outline","append")
+        ui_slot(mut ui,"plus")
+        ui_text(mut ui,"Add case")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_label(mut ui,"p","",eng_text(root,"explain"))
+    ui_open(mut ui,"fragment","")
+    if error!="" {
+        ui_open(mut ui,"div","engError")
+        ui_prop(mut ui,"role","alert")
+        ui_text(mut ui,error)
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    if section!="boundary" && rows.len()>0 {ev_picker(mut ui,rows,results,selected,eng_text(root,"remove"))}
+    if civil || section=="beams" {ui_slot(mut ui,"diagram")}
+    if section=="beams" && selected!="" {ev_footnote(mut ui,members,eng_text(row,"member"))}
+    if selected!="" {ev_fields(mut ui,fields,row,rows,members)}
+    let site=report.get("site").unwrap_or(report)
+    if section=="boundary" && site.get("coordinates").unwrap_or(site).is_array() {ev_download(mut ui,"csv","Grid study CSV")}
+    ev_reference(mut ui,checks,section,selected)
+    ui_end(mut ui)
+    ev_results(mut ui,results,checks,section,selected)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+priv fn ev_points(mut data:Vec<f64>,points:std.json.DocNode) -> bool {
+    let all=points.elems()
+    while all.next(points) is .Some(pair) {
+        if !pair.is_array() || pair.len()!=2 {return false}
+        for i in 0..2u64 {data.push(pair.at(i).unwrap_or(pair).as_f64().unwrap_or(std.f64.NAN))}
+    }
+    true
+}
+
+// Keep local feet, Y axis, missing values and selected-entity emphasis
+// identical to the verification report that supplies the site boundary.
+@export("engineering_diagram")
+pub fn engineering_diagram(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    if !root.is_object() {return -1}
+    if nav_flag(root,"beam") {
+        let t=root.get("total").unwrap_or(root)
+        let v=[eng_cell(root,"span"),eng_cell(t,"line"),eng_cell(t,"point"),eng_cell(t,"reaction")]
+        return studio_beam(v,mut dst)
+    }
+    let site=root.get("site").unwrap_or(root)
+    let points=site.get("poly").unwrap_or(site)
+    let rects=site.get("rects").unwrap_or(site)
+    let grades=root.get("grades").unwrap_or(root)
+    let selected=eng_text(root,"selected")
+    if !points.is_array() || !rects.is_array() || !grades.is_array() {return -1}
+    let data=Vec.new<f64>()
+    data.push(if nav_flag(site,"valid") {1.0} else {0.0})
+    data.push(points.len().to_f64())
+    data.push(rects.len().to_f64())
+    data.push(grades.len().to_f64())
+    if !ev_points(mut data,points) {return -1}
+    let blocks=rects.elems()
+    while blocks.next(rects) is .Some(r) {if r.len()!=4 || !ev_points(mut data,r) {return -1}}
+    let surfaces=grades.elems()
+    while surfaces.next(grades) is .Some(g) {
+        for k in ["xA","yA","xB","yB","xC","yC"] {data.push(eng_cell(g,k))}
+        data.push(if eng_text(g,"id")==selected {1.0} else {0.0})
+    }
+    for key in ["easements","utilities"] {
+        let rows=root.get(key).unwrap_or(root)
+        if !rows.is_array() {return -1}
+        let edges=rows.elems()
+        while edges.next(rows) is .Some(row) {
+            for k in ["ax","ay","bx","by","radius"] {data.push(eng_cell(row,k))}
+            data.push(if key=="easements" {0.0} else {1.0})
+            data.push(if eng_text(row,"id")==selected {1.0} else {0.0})
+        }
+    }
+    studio_site(data.view_of(),mut dst)
+}
+
+@export("engineering_grid")
+pub fn engineering_grid(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let coords=doc.root()
+    if !coords.is_array() || coords.len()>500 {return -1}
+    let data=Vec.new<f64>()
+    if !ev_points(mut data,coords) {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_str("vertex,easting_ft,northing_ft")
+    for i in 0..coords.len() {
+        let x=data[2*i]
+        let y=data[2*i+1]
+        if !x.is_finite() || !y.is_finite() {return -1}
+        out.push_str("\r\n${i+1},")
+        fmt_number(mut out,x)
+        out.push_byte(44)
+        fmt_number(mut out,y)
+    }
+    fmt_finish(out,mut dst)
+}
+
+test "BF-ENGINE survey CSV rejects nonnumeric or incomplete coordinate pairs" {
+    let out=[0u8;80]
+    assert engineering_grid(b"[[1,2],[3]]",mut out)== -1
+    assert engineering_grid(b"[[1,null]]",mut out)== -1
+    assert engineering_grid(b"[[1,2]]",mut out)>0
+}

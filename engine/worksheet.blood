@@ -3,16 +3,18 @@ namespace fieldwork
 // BF-ENGINE / worksheet v1. Interchange limits protect the solver and
 // editor. They are neither design recommendations nor regulatory limits.
 @export("eng_count_limit")
-pub fn eng_count_limit(kind:i32) -> i32 {
+pub fn eng_count_limit(kind:i32) -> i32 { eng_max(kind) }
+priv fn eng_max(kind:i32) -> i32 {
     let limits:[i32;10] = [30,40,60,40,60,120,60,30,100,1]
     if kind < 0 || kind >= 10 { return 0 }
     limits[kind.to_u64()]
 }
 
-// Field order follows the numeric wire layout in domain/engineering.js.
+// Field order follows eng_layout in worksheet_input.blood.
 // -1 and unknown indices fail closed. Missing cells travel as NaN.
 @export("eng_limit")
-pub fn eng_limit(kind:i32, field:i32, upper:bool) -> f64 {
+pub fn eng_limit(kind:i32, field:i32, upper:bool) -> f64 { eng_bounds(kind,field,upper) }
+priv fn eng_bounds(kind:i32, field:i32, upper:bool) -> f64 {
     let positive = 0.00001f64
     let local = (-50000.0f64,50000.0f64)
     let section = (positive,500.0f64)
@@ -95,9 +97,10 @@ pub fn eng_limit(kind:i32, field:i32, upper:bool) -> f64 {
 // Development basis (an enum) and item count require integer inputs.
 // All editor and report validation reads the same field limits.
 @export("eng_accept")
-pub fn eng_accept(kind:i32, field:i32, value:f64) -> bool {
+pub fn eng_accept(kind:i32, field:i32, value:f64) -> bool { eng_valid(kind,field,value) }
+priv fn eng_valid(kind:i32, field:i32, value:f64) -> bool {
     let whole = kind == 8 && (field == 0 || field == 1)
-    eng_number(value,eng_limit(kind,field,false),eng_limit(kind,field,true),whole)
+    eng_numeric(value,eng_bounds(kind,field,false),eng_bounds(kind,field,true),whole)
 }
 
 // A caller must reserve the precise result length, including the survey

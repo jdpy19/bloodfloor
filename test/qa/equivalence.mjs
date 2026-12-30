@@ -8,7 +8,8 @@ import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 
 const references=['36603551f5d58cf7bd30f626d290f9f784eec6e3c62fc1c7d60be664592f44ba',
-  'b02ab6beccc3ef3cbb9c76db803d2f754bb699311ddc1d7cc88c0263f81f5f16'];
+  'b02ab6beccc3ef3cbb9c76db803d2f754bb699311ddc1d7cc88c0263f81f5f16',
+  '7217cf364e222b833155d23eec8e4d7fe8f05cb79dfa4ddddf8849732ea0b9a8'];
 const load=async dir=>{
   const get=path=>import(pathToFileURL(join(dir,path+'.js')));
   const {load}=await get('domain/verify');

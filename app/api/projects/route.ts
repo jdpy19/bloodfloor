@@ -1,79 +1,73 @@
 import {env} from 'cloudflare:workers';
-import {append,history,json,latest,list,owner,readJson,unavailable,validId,writeOK} from '../../db';
+import {append,problem,engine,history,units,json,latest,list,owner,readJson,unavailable,validId,writeOK} from '../../db';
 import {validate} from '../../../domain/project.js';
 import {coord,canonical} from '../../../domain/contract.js';
-import {blood,text} from '../../../domain/blood.js';
+import {blood,text,vector} from '../../../domain/blood.js';
 import {fieldFiles} from '../../../domain/field.js';
-import {load} from '../../../domain/verify.js';
-import wasm from '../../../engine/fieldwork.wasm?module';
 
 export const dynamic='force-dynamic';
 
 export async function GET(req:Request) {
   try{
     const user=await owner(req);
-    if(!user)return json({error:'Sign in to open projects.'},401);
+    if(!user)return problem('open');
     const query=new URL(req.url).searchParams;
-    if(!query.size)return json(await list(user));
     const id=query.get('id');
-    const raw=query.get('rev');
-    const rev=Number(raw);
-    if(!validId(id)||query.getAll('id').length!==1||
-      [...query.keys()].some(k=>!['id','rev','history'].includes(k)||query.getAll(k).length>1)||
-      (raw!==null&&(query.has('history')||!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(rev))))
-      return json({error:'Invalid project or revision.'},400);
-    if(query.has('history'))return json(await history(user,id));
-    const row=await latest(user,id,rev);
-    return row?json(row):json({error:'Project revision unavailable.'},404);
+    const rev=text(query.get('rev')??'',(p,n)=>blood().service_query(query.size,validId(id),query.getAll('id').length,
+      query.getAll('history').length,query.getAll('rev').length,p,n));
+    if(rev===-3)return json(await list(user));
+    if(rev===-1)return problem('query');
+    if(rev===-2)return json(await history(user,id!));
+    const row=await latest(user,id!,rev);
+    return row?json(row):problem('revision');
   }catch(error){
     return unavailable(error);
   }
 }
 
+const numeric=(value:unknown)=>typeof value==='number'?value:NaN;
 type Evidence={id:string,digest:string,type:string,size:number,name:string};
 async function stored(user:string,ref:Evidence){
   if(/[\ud800-\udfff]/u.test(ref.name))return false;
   const file=await env.BUCKET!.head(user+'/'+ref.id);
-  return file?.customMetadata?.digest===ref.digest && file.customMetadata.name===encodeURIComponent(ref.name)
-    && file.size===ref.size && file.httpMetadata?.contentType===ref.type;
+  return !!blood().store_evidence(ref.size,numeric(file?.size),file?.customMetadata?.digest===ref.digest,
+    file?.customMetadata?.name===encodeURIComponent(ref.name),file?.httpMetadata?.contentType===ref.type);
 }
 
 export async function POST(req:Request) {
   try{
     const user=await owner(req);
-    if(!user||!writeOK(req))return json({error:'Sign in to save changes.'},403);
-    const payload=await readJson(req,1500000);
+    if(!user||!writeOK(req))return problem('save');
+    const payload=await readJson(req,blood().service_limit(2));
     if(payload instanceof Response)return payload;
-    const {id,base,reason}=payload;
-    if(Object.keys(payload).length!==4||!Object.hasOwn(payload,'data')||!validId(id)||
-        typeof base!=='number'||!Number.isSafeInteger(base)||base<0||base>=Number.MAX_SAFE_INTEGER||
-        typeof reason!=='string'||reason.length>160||!reason.trim()||/[\u0000-\u001f\u007f]/.test(reason))
-      return json({error:'Check project ID, revision and change summary.'},400);
-    const engine=await load(wasm);
+    const {id,base,reason}=payload as {id:string,base:number,reason:string};
+    const ok=typeof reason==='string'&&vector(units(reason.slice(0,161)),(p,n)=>blood().service_change(Object.keys(payload).length,
+      Object.hasOwn(payload,'data'),validId(id),numeric(base),p,n));
+    if(!ok)return problem('change');
     let data;
     try{
       data=validate(payload.data);
     }catch{
-      return json({error:'Invalid project. Check the draft format, measurements and evidence.'},422);
+      return problem('draft');
     }
     const next=coord(data).field;
     if(base>0){
       const previous=await latest(user,id);
-      if(!previous||previous.rev!==base)return json({error:'Save conflict. Open the latest revision.'},409);
-      const old=coord(previous.data).field;
+      if(!blood().service_revision(base,numeric(previous?.rev)))return problem('conflict');
+      const old=coord(previous!.data).field;
       if(!text(JSON.stringify(canonical([old,next])),blood().revision_history))
-        return json({error:'Preserve previously saved records. Append a new entry or superseding edition.'},422);
+        return problem('history');
     }
     const review=engine(data);
-    if(!review.lot.valid)return json({error:'Resolve crossing or repeated parcel edges before saving.'},422);
+    if(!review.lot.valid)return problem('boundary');
     const records:Record<string,{file:Evidence|null}>=data.records;
     const attachments=[...Object.entries(records),...fieldFiles(next).map(file=>['plan or log',{file}] as const)];
     for(const [milestone,r] of attachments){
       if(r.file&&!await stored(user,r.file))
-        return json({error:'Missing or mismatched attachment for '+milestone+'. Replace or detach it from this draft.'},422);
+        return problem('attachment',milestone);
     }
     const row=await append(user,id,base,data.name,reason,JSON.stringify(data));
-    return row?json(row,201):json({error:'This project changed in another tab. Export your draft, then reopen the latest saved revision.'},409);
+    return row?json(row,201):problem('race');
   }catch(error){
     return unavailable(error);
   }

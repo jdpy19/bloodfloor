@@ -61,8 +61,7 @@ pub fn revision_envelope(bytes: [u8]) -> bool {
 pub fn revision_count(n: i32) -> bool { n >= 1 && n <= 50 }
 
 // The only site parameters that a proposal may change are the offsets.
-@export("revision_parameter")
-pub fn revision_parameter(key: [u8], custom: bool, changed: bool) -> i32 {
+priv fn revision_parameter(key: [u8], custom: bool, changed: bool) -> i32 {
     if std.bytes.eq(key,b"x") || std.bytes.eq(key,b"y") { return 1 }
     for name in ["width","depth","split","hall","porch","pitch","rise","risers","tread"] {
         if std.bytes.eq(key,std.bytes.of_str(name).view_of()) {

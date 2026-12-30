@@ -1,0 +1,173 @@
+namespace fieldwork
+
+// BF-MODEL. Geometry checks use the issue codes and screen offsets of
+// ge_issue and ge_finish. Only validated model identifiers cross into
+// the messages. Private names and assembly descriptions stay outside.
+priv fn model_issue(code:u64,a:str,b:str) -> str {
+    match code {
+        0 => "${a}",
+        1 => "${a} has no plate",
+        2 => "${a} has no enclosed plate",
+        3 => "${a} / ${b} vertical overlap",
+        4 => "${a} / ${b}",
+        5 => "${a} outside plate",
+        6 => "${a} north",
+        7 => "${a} south",
+        8 => "${a} west",
+        9 => "${a} east",
+        10 => "${a} / ${b} parallel overlap",
+        11 => "${a} face not on edge",
+        12 => "${a} exceeds ${b}",
+        13 => "${a} above clear height",
+        14 => "${a} door above floor",
+        15 => "${a} above ${b}",
+        16 => "${a} profile / pitch",
+        17 => "${a} uncovered",
+        18 => "${a} / ${b} roof intersection",
+        19 => "${a} outside ${b}",
+        20 => "${a} must lead to next level",
+        21 => "${a} / ${b} stacked flights",
+        22 => "${a} missing stair",
+        23 => "${a} repeated overlap",
+        24 => "${a} beyond plan",
+        25 => "${a} / ${b} depth unconfirmed",
+        26 => "footings",
+        27 => "footing sizes",
+        28 => "framing",
+        29 => "member sizes",
+        _ => "bearing decisions"
+    }
+}
+
+priv fn model_screen(index:u64) -> (str,str,str) {
+    match index {
+        1 => ("Floor coordination", "No overlapping plates or in-story height conflicts.", "Intersecting or missing plates."),
+        2 => ("Space allocation", "Entered rectangular zones fit without overlap.", "Review space bounds."),
+        3 => ("Wall alignment", "Wall extents fit the associated enclosed floor plates.", "Review wall placement."),
+        4 => ("Exterior closure", "Exterior wall faces cover the modeled perimeter.", "Missing exterior faces."),
+        5 => ("Opening coordination", "Opening intervals fit hosts without modeled overlaps. Verify framing and head details.", "Review openings."),
+        6 => ("Stair clearance in plan", "Stair rectangles fit the two levels without striking walls or room zones.", "Review flights."),
+        7 => ("Roof coverage", "Main roof extents cover enclosed plates on the top level.", "Review roof geometry."),
+        8 => ("Framing clashes", "No conflicts found among entered member boxes, plan extents and stair prisms.", "Review members."),
+        9 => ("Unresolved intersections", "", ""),
+        10 => ("Bearing transfers", "", ""),
+        11 => ("Structure and assemblies", "", ""),
+        _ => ("Drawing coordination", "", "")
+    }
+}
+
+priv fn model_units(index:u64) -> (str,str) {
+    match index {
+        0 => ("Gross floor", "ft²"),
+        1 => ("Gross wall length", "ft"),
+        2 => ("Opening area", "ft²"),
+        3 => ("Main roof surface", "ft²"),
+        4 => ("Member length", "ft"),
+        5 => ("Footing centerline", "ft"),
+        _ => ("Footing prism", "yd³")
+    }
+}
+
+priv fn model_finding(index:u64,code:u64,count:u64,issues:str,good:str,prefix:str) -> str {
+    if index==12 {
+        return "Check roof intersections, dormer openings, flashing, stairs, headroom, guards, swing clearances, exits, utilities and every change against the issued details. Room labels are manual zones."
+    }
+    if index==11 {
+        let missing=if count>0 {"Missing ${issues}. "} else {""}
+        return "${missing}Verify material specifications, soil, gravity and lateral load paths, spans, headers, connections and foundation design separately."
+    }
+    if index==10 {return "No continuous support on the same centerline at ${issues}. Verify engineered transfers."}
+    if index==9 {return "${issues}. Resolve intersections with details."}
+    if code==5 {return "Enter member depths and widths to check their full extents."}
+    if count>6 {return "${prefix} ${issues} and ${count-6} more."}
+    if count>0 {return "${prefix} ${issues}."}
+    if code==0 {good.clone()} else {"No objects supplied for this comparison."}
+}
+
+priv fn model_checks(data:[f64],ids:Vec<str>,mut out:std.bytes.Bytes) -> bool {
+    let states:[str;6]=["pass","fail","unknown","review","","unknown"]
+    for index in 1u64..13u64 {
+        let pos=ge_screen(index)
+        let code=data[pos].to_u64()
+        if code==4 {continue}
+        let total=data[pos+1].to_u64()
+        let issues=std.bytes.Bytes.new()
+        // Bearing transfers show every wall. Other comparisons are limited
+        // to six examples plus an exact count of the remaining findings.
+        let count=if index==10 {total} else {std.num.min(total,6u64)}
+        for i in 0..count {
+            if i>0 {issues.push_str(", ")}
+            if index==10 {
+                let wall=data[240+i].to_u64()
+                if wall>=ids.len() {return false}
+                issues.push_str(ids[wall])
+            } else {
+                let at=pos+2+i*3
+                let a=data[at+1].to_u64()
+                let b=data[at+2].to_u64()
+                if a>=ids.len() || b>=ids.len() {return false}
+                issues.push_str(model_issue(data[at].to_u64(),ids[a],ids[b]))
+            }
+        }
+        let (title,good,prefix)=model_screen(index)
+        let detail=model_finding(index,code,total,issues.to_str() ?? "",good,prefix)
+        if index!=1 {out.push_byte(44)}
+        out.push_str("{\"id\":\"BLD-")
+        fmt_digits(mut out,index,2)
+        out.push_str("\",\"title\":\"${title}\",\"state\":\"${states[code]}\",")
+        out.push_str("\"detail\":${std.json.encode(detail)},\"ref\":\"Building model · local inches\"}")
+    }
+    true
+}
+
+@export("model_report")
+pub fn model_report(packet:[u8],report:bool,mut dst:[u8]) -> i32 {
+    if packet.len()>1048576 {return -1}
+    let doc=try {std.json.Doc.parse_bytes_with(packet,std.json.ParseOptions{surrogates:.Reject})?} catch {std.json.Bad{..} => return -1}
+    let ids=Vec.new<str>()
+    let wire=Vec.new<f64>()
+    let reason=model_pack(doc.root(),mut wire,mut ids)
+    let out=std.bytes.Bytes.new()
+    if reason!="" {
+        out.push_str(std.json.encode(reason))
+        return fmt_finish(out,mut dst)
+    }
+    if !report {
+        out.push_str("null")
+        return fmt_finish(out,mut dst)
+    }
+    let input=wire.view_of()
+    let data=[0.0f64;2336]
+    if !geom_report(input,mut data) {return -1}
+    let m=ge_decode(input)
+    out.push_str("{\"checks\":[")
+    if !model_checks(data,ids,mut out) {return -1}
+    out.push_str("],\"footprint\":[")
+    let comma=false
+    for plate in m.floors {
+        if plate.level!=m.levels[0].id {continue}
+        let box=plate.rect
+        if comma {out.push_byte(44)}
+        out.push_str("{\"x\":${report_scalar(box.x)},\"y\":${report_scalar(box.y)},\"w\":${report_scalar(box.w)},\"d\":${report_scalar(box.d)}}")
+        comma=true
+    }
+    out.push_str("],\"quantities\":[")
+    for i in 0..data[400].to_u64() {
+        let at=401+3*i
+        let id=data[at].to_u64()
+        if id>=ids.len() {return -1}
+        let (label,unit)=model_units(data[at+1].to_u64())
+        if i>0 {out.push_byte(44)}
+        out.push_str("{\"id\":${std.json.encode(ids[id])},\"label\":\"${label}\",\"value\":${report_scalar(data[at+2])},\"unit\":\"${unit}\"}")
+    }
+    out.push_str("],\"flights\":[")
+    for i in 0..m.flights.len() {
+        let at=2300+3*i
+        let id=m.flights[i].id.to_u64()
+        if id>=ids.len() {return -1}
+        if i>0 {out.push_byte(44)}
+        out.push_str("{\"id\":${std.json.encode(ids[id])},\"rise\":${report_scalar(data[at])},\"riser\":${report_scalar(data[at+1])},\"run\":${report_scalar(data[at+2])}}")
+    }
+    out.push_str("],\"approval\":false}")
+    fmt_finish(out,mut dst)
+}

@@ -1,0 +1,129 @@
+namespace fieldwork
+
+// BF-TRACE, BF-FILES. The office result carries inclusion decisions from
+// standard_documents. Preserve its order, but validate that every selected
+// sheet resolves to exactly one enclosed PDF and no file is unreferenced.
+priv fn permit_path(path:[u8]) -> bool {
+    path.len()==46 && std.bytes.starts_with(path,b"files/") &&
+        command_hex(path[6..42],true) && std.bytes.eq(path[42..],b".pdf")
+}
+
+priv fn permit_file(file:std.json.DocNode) -> bool {
+    if !file.is_array() || file.len()!=3 {return false}
+    let path=std.bytes.of_str(json_cell(file,0))
+    let digest=std.bytes.of_str(json_cell(file,2))
+    let size=file.at(1).unwrap_or(file).as_u64().unwrap_or(0)
+    permit_path(path.view_of()) && command_hex(digest.view_of(),false) && size>=12 && size<=12582912
+}
+
+priv fn permit_label(mut out:std.bytes.Bytes,label:str) {
+    fmt_escape(mut out,std.bytes.of_str(label).view_of())
+}
+
+priv fn permit_heading(mut out:std.bytes.Bytes,authority:str,url:str,date:str,design:str) {
+    out.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\">\n")
+    out.push_str("  <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';style-src 'unsafe-inline'\">\n")
+    out.push_str("  <title>Preliminary permit index</title><style>\n")
+    out.push_str("  body{max-width:56rem;margin:3rem auto;padding:0 1rem;color:#163933;font:16px/1.5 system-ui;overflow-wrap:anywhere}\n")
+    out.push_str("  h1,h2{font-family:Georgia;break-after:avoid}b{color:#944523}a{color:#186754}table{width:100%;border-collapse:collapse;text-align:left}\n")
+    out.push_str("  td,th{border-bottom:1px solid #c9d9d4;padding:.35rem 0}td:first-child{width:55%}tr,p{break-inside:avoid}\n")
+    out.push_str("  @media print{body{font-size:10pt;margin:0;padding:0}@page{margin:.62in}}</style></head>\n")
+    out.push_str("  <body><b>Private · Preliminary · No submission or approval</b><h1>Permit packet index</h1>\n  <p>")
+    permit_label(mut out,authority)
+    out.push_str(" · ${date}<br>Design · <code>${design}</code></p>\n")
+    out.push_str("  <p>Check the current residential requirements, scope, signatures and editions with the office. A link records one selected sheet. Each enclosed PDF contains every page and may contain sensitive information. Review all pages before sharing.</p>\n")
+    out.push_str("  <p>Office checklist · <a rel=\"noreferrer\" href=\"")
+    permit_label(mut out,url)
+    out.push_str("\">")
+    permit_label(mut out,url)
+    out.push_str("</a></p>\n  <table><thead><tr><th>Document</th><th>Selected sheet or omission</th></tr></thead><tbody>\n  ")
+}
+
+priv fn permit_reference(mut out:std.bytes.Bytes,row:std.json.DocNode,files:std.json.DocNode,mut linked:[bool]) -> bool {
+    let path=coord_string(row,"path")
+    let page=row.get("page").unwrap_or(row).as_u64().unwrap_or(0)
+    let label=coord_string(row,"code")
+    if label=="" || !review_pdf_page(page.to_f64()) {return false}
+    for i in 0..files.len() {
+        if path==json_cell(files.at(i).unwrap_or(files),0) {
+            linked[i]=true
+            out.push_str("<a href=\"${path}#page=${page}\">PDF ${i+1} · ")
+            permit_label(mut out,label)
+            out.push_str(" · p. ${page}</a>")
+            return true
+        }
+    }
+    false
+}
+
+priv fn permit_rows(mut out:std.bytes.Bytes,rows:std.json.DocNode,files:std.json.DocNode) -> bool {
+    let linked=[false;16]
+    let entries=rows.elems()
+    while entries.next(rows) is .Some(row) {
+        let category=coord_string(row,"category")
+        let status=coord_string(row,"status")
+        if category=="" {return false}
+        out.push_str("<tr><td>")
+        permit_label(mut out,category)
+        if std.bytes.eq(row.get("conditional").unwrap_or(row).raw_bytes(),b"true") {out.push_str(" · If applicable")}
+        out.push_str("</td><td>")
+        if status=="Included" {
+            if !permit_reference(mut out,row,files,mut linked) {return false}
+        } else {
+            if row.get("path").is_some() {return false}
+            if status!="Missing link" && status!="Missing sheet" && status!="Superseded" && status!="Stale design" {return false}
+            out.push_str("<b>${status}</b>")
+        }
+        out.push_str("</td></tr>")
+    }
+    for i in 0..files.len() {if !linked[i] {return false}}
+    true
+}
+
+priv fn permit_list(mut out:std.bytes.Bytes,files:std.json.DocNode) {
+    out.push_str("\n  </tbody></table><h2>Original PDF files</h2>\n  ")
+    for i in 0..files.len() {
+        let file=files.at(i).unwrap_or(files)
+        let path=json_cell(file,0)
+        let size=file.at(1).unwrap_or(file).as_u64().unwrap_or(0)
+        let digest=json_cell(file,2)
+        out.push_str("<p><a href=\"${path}\">PDF ${i+1} · ${path}</a> · ${size} bytes<br>SHA-256 · <code>${digest}</code></p>")
+    }
+    out.push_str("\n  <p>File checks compare the enclosed bytes to the recorded digests. Verify authenticity and completeness separately.</p></body></html>")
+}
+
+// The issuer domain must match the jurisdiction. Document URLs are drawn
+// from the pinned source catalog. Local PDF paths contain UUIDs only.
+@export("permit_transmittal")
+pub fn permit_transmittal(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=6 {return -1}
+    let office=json_cell(root,0)
+    let url=json_cell(root,1)
+    let date=json_cell(root,2)
+    let design=json_cell(root,3)
+    let rows=root.at(4).unwrap_or(root)
+    let files=root.at(5).unwrap_or(root)
+    let authority=verified_office(std.bytes.of_str(office).view_of())
+    if authority==0 {return -1}
+    let prefix:[u8]=if authority==1 {b"https://www.noblesville.in.gov/"} else {b"https://www.hamiltoncounty.in.gov/"}
+    if !std.bytes.starts_with(std.bytes.of_str(url).view_of(),prefix) {return -1}
+    if !coord_day(std.bytes.of_str(date).view_of()) || !command_hex(std.bytes.of_str(design).view_of(),false) {return -1}
+    if !rows.is_array() || !files.is_array() || files.len()==0 || files.len()>16 {return -1}
+    let items=files.elems()
+    while items.next(files) is .Some(file) {if !permit_file(file) {return -1}}
+    let out=std.bytes.Bytes.new()
+    permit_heading(mut out,office,url,date,design)
+    if !permit_rows(mut out,rows,files) {return -1}
+    permit_list(mut out,files)
+    fmt_finish(out,mut dst)
+}
+
+test "permit index accepts only paths to local UUID PDFs" {
+    assert permit_path(b"files/45670123-4567-4056-8812-123456780000.pdf")
+    assert !permit_path(b"files/45670123-4567-4056-8812-123456780000.png")
+    assert !permit_path(b"files/../45678-4567-4056-8812-123456780000.pdf")
+    let out=[0u8;1]
+    assert permit_transmittal(b"[]",mut out)<0
+}

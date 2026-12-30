@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaults,designFields,checkInputs} from './domain/project.js';
-import {indexModel,modelTypes,seedModel,validateModel,patchModel,modelReport,roofHeight,stairBox,repeatMember} from './domain/model.js';
+import {defaults,designFields,checkInputs,starter,validate} from './domain/project.js';
+import {indexModel,modelTypes,roomLabels,seedModel,validateModel,patchModel,modelReport,roofHeight,stairBox,repeatMember} from './domain/model.js';
 import {modelDxf} from './drawings/model-cad.js';
 import {modelSheets,documentSet} from './drawings/documents.js';
 
@@ -257,4 +257,36 @@ test('section and schedule retain signed flights, cut footings and fractional ro
   assert.match(section,/data-entity="B3"><rect [^>]*width="12" height="9"/);
   assert.doesNotMatch(section,/data-entity="B1"/);
   assert.match(svg(pages,'Q005'),/163\.25″ × 104\.375″<\/text><text [^>]*>118\.328<\/text>/);
+});
+
+test('BF-MODEL room aliases, wall links and unknown footing sizes survive seeding',()=>{
+  const m=base(),labels=roomLabels();
+  assert.deepEqual(labels.map(row=>row[1]),m.spaces.map(r=>r.name));
+  assert.throws(()=>{labels[0][1]='Changed'},TypeError);
+  assert.throws(()=>labels.pop(),TypeError);
+  assert.equal(m.openings.length,29);
+  for(const opening of m.openings)assert.ok(m.walls.some(w=>w.id===opening.host));
+  for(const footing of m.footings){
+    assert.equal(footing.level,'L1');
+    assert.deepEqual([footing.width,footing.depth,footing.base],[null,null,null]);
+  }
+  for(const patch of [{width:'720'},{risers:14.5},{height:Infinity}])assert.throws(()=>seedModel({...defaults,...patch}));
+});
+
+test('BF-MODEL field catalog, unknown measurements and polygon arity share the template contract',()=>{
+  assert.equal(designFields.tread[4],.25);
+  assert.throws(()=>checkInputs({...defaults,width:720.25}),/whole inches/);
+  assert.throws(()=>checkInputs({...defaults,front:Infinity}),/Front minimum/);
+  assert.throws(()=>checkInputs({...defaults,points:[[0,0],[240,0],[240,360,12]]}),/Invalid lot vertex/);
+  assert.throws(()=>validate({...starter(),jurisdiction:42}),/Invalid jurisdiction/);
+  assert.throws(()=>validate({...starter(),name:null}),/Check project format/);
+});
+
+test('hosted openings are ordered along their wall independently of model order',()=>{
+  const model=base();
+  model.openings.reverse();
+  const wall=model.openings.find(o=>model.openings.some(a=>a.host===o.host&&a.offset!==o.offset)).host;
+  const expected=model.openings.filter(o=>o.host===wall).sort((a,b)=>a.offset-b.offset);
+  assert.deepEqual(indexModel(model).hosted(wall),expected);
+  assert.deepEqual(indexModel(model).hosted('absent'),[]);
 });

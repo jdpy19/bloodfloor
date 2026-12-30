@@ -1,0 +1,135 @@
+namespace fieldwork
+
+// BF-ACCESS, BF-FILES, BF-HISTORY. Map closed application outcomes to
+// stable HTTP responses. Never interpolate an exception, path, scanner
+// reply, supplied file ID or database diagnostic into user-facing text.
+priv fn http_issue(key:str,context:str) -> (i32,str) {
+    if key=="storage" {
+        if context=="STORAGE_LIMIT" {return (507,"Storage limit reached. Keep the draft and contact the administrator.")}
+        if context=="DOCUMENT_SCAN_REJECTED" {return (422,"The safety scan rejected this document. Do not open it. Contact the administrator.")}
+        if context=="DOCUMENT_SCAN_UNAVAILABLE" {return (503,"Document scanning is unavailable. No file was stored. Retry later.")}
+    }
+    if key=="attachment" {
+        return (422,"Missing or mismatched attachment for ${context}. Replace or detach it from this draft.")
+    }
+    let issues=[
+        ("length",400i32,"Invalid body length."),
+        ("large",413,"Request too large."),
+        ("empty",400,"Missing body."),
+        ("overflow",413,"Body exceeds size limit or declared length."),
+        ("incomplete",400,"Incomplete request body."),
+        ("charset",415,"Expected application/json with UTF-8 encoding."),
+        ("syntax",400,"Malformed JSON."),
+        ("object",400,"Expected a JSON object."),
+        ("download",403,"No access."),
+        ("missing",404,"Missing document."),
+        ("upload",403,"Sign in to add evidence."),
+        ("media",415,"Use a JPG, PNG, WebP or PDF up to 12 MiB."),
+        ("signature",422,"Document signature does not match the file type."),
+        ("open",401,"Sign in to open projects."),
+        ("query",400,"Invalid project or revision."),
+        ("revision",404,"Project revision unavailable."),
+        ("save",403,"Sign in to save changes."),
+        ("change",400,"Check project ID, revision and change summary."),
+        ("draft",422,"Invalid project. Check the draft format, measurements and evidence."),
+        ("conflict",409,"Save conflict. Open the latest revision."),
+        ("history",422,"Preserve previously saved records. Append a new entry or superseding edition."),
+        ("boundary",422,"Resolve crossing or repeated parcel edges before saving."),
+        ("race",409,"This project changed in another tab. Export your draft, then reopen the latest saved revision.")
+    ]
+    for issue in issues {
+        if key==issue.0 {return (issue.1,issue.2.clone())}
+    }
+    (503,"Project storage or verification is unavailable. Keep the draft and retry.")
+}
+
+@export("service_problem")
+pub fn service_problem(key:[u8],detail:[u8],mut dst:[u8]) -> i32 {
+    let context=if detail.len()<=64 {std.text.from_utf8_lossy(detail)} else {""}
+    let issue=http_issue(std.text.from_utf8_lossy(key),context)
+    let text=std.bytes.of_str(issue.1)
+    let size=text.len()
+    if dst.len()<=size {return -1}
+    for i in 0..size {dst[i]=text.view_of()[i]}
+    dst[size]=0
+    issue.0
+}
+
+@export("service_limit")
+pub fn service_limit(route:i32) -> i32 {
+    match route {
+        1 => 12582912,
+        2 => 1500000,
+        3 => 50000,
+        _ => 0
+    }
+}
+
+// RFC 6266 extended filename parameter. Storage metadata is already
+// URI-encoded. Escape the additional delimiters and fall back to a
+// neutral name if a stored value is unusable in a response header.
+priv fn http_filename(mut out:std.bytes.Bytes,name:[u8]) {
+    if name.len()==0 || name.len()>768 {out.push_str("evidence");return}
+    for c in name {
+        if !((c>=48 && c<=57) || (c>=65 && c<=90) || (c>=97 && c<=122) ||
+            c==33 || c==37 || (c>=39 && c<=42) || c==45 || c==46 || c==95 || c==126) {
+            out.push_str("evidence")
+            return
+        }
+    }
+    for c in name {
+        if c==39 {out.push_str("%27")}
+        else if c==40 {out.push_str("%28")}
+        else if c==41 {out.push_str("%29")}
+        else if c==42 {out.push_str("%2a")}
+        else {out.push_byte(c)}
+    }
+}
+
+@export("service_headers")
+pub fn service_headers(kind:i32,requested:bool,name:[u8],mut dst:[u8]) -> i32 {
+    let inline=service_inline(kind,requested)
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"Content-Type\":\"")
+    out.push_str(match kind {
+        1 => "application/pdf",
+        2 => "image/png",
+        3 => "image/jpeg",
+        4 => "image/webp",
+        _ => "application/octet-stream"
+    })
+    out.push_str("\",\"Content-Security-Policy\":\"")
+    if inline {out.push_str("frame-ancestors 'self'; default-src 'none'; object-src 'self' blob:; base-uri 'none'; form-action 'none'")}
+    else {out.push_str("sandbox; default-src 'none'; frame-ancestors 'none'")}
+    out.push_str("\",\"Cross-Origin-Resource-Policy\":\"same-origin\",\"Referrer-Policy\":\"no-referrer\",\"X-Content-Type-Options\":\"nosniff\",\"Cache-Control\":\"private, no-store\",\"Content-Disposition\":\"")
+    out.push_str(if inline {"inline"} else {"attachment"})
+    out.push_str("; filename*=UTF-8''")
+    http_filename(mut out,name)
+    out.push_str("\"}")
+    fmt_finish(out,mut dst)
+}
+
+// Return a receipt only for the verified byte count. The caller supplies
+// a CSPRNG UUID and a Web Crypto digest computed over the original body.
+@export("service_receipt")
+pub fn service_receipt(raw:[u8],actual:f64,mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let row=doc.root()
+    if register_file(row)!=0 || register_num(row,"size")!=actual {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_byte(123)
+    agent_fields(mut out,row,["id","name","digest","size","type"],false)
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+test "HTTP route policy fails closed for unsupported media and private diagnostics" {
+    let dst:[u8;1024]=[0;1024]
+    assert service_problem(b"storage",b"private error",mut dst)==503
+    assert std.bytes.find(dst,0,dst.len(),b"private error")==dst.len()
+    assert service_problem(b"history",b"",mut dst)==422
+    assert service_limit(1)==12582912 && service_limit(3)==50000 && service_limit(0)==0
+    assert service_headers(0,true,b"x\r\ny",mut dst)>0
+    assert std.bytes.find(dst,0,dst.len(),b"attachment; filename*=UTF-8''evidence")<dst.len()
+    assert service_receipt(b"{}",12.0,mut dst)==-1
+}

@@ -1,0 +1,212 @@
+{
+  "IN-16": {
+    "title": "Stair riser height",
+    "part": "stair",
+    "ref": "675 IAC 14-4.4-16 · R311.7.5.1",
+    "source": "stairs"
+  },
+  "IN-17": {
+    "title": "Tread depth",
+    "part": "stair",
+    "ref": "675 IAC 14-4.4-17 · R311.7.5.2",
+    "source": "stairs"
+  },
+  "IN-311": {
+    "title": "Vertical rise",
+    "part": "stair",
+    "ref": "R311.7.3 · Flight rise",
+    "source": "IN"
+  },
+  "GEO-01": {
+    "title": "Stair fit",
+    "part": "stair",
+    "ref": "Plan geometry",
+    "source": null
+  },
+  "SUR-07": {
+    "title": "Survey point precision",
+    "part": "house",
+    "ref": "865 IAC 1-12-7(d)–(f) · One reported pair",
+    "source": "survey"
+  },
+  "CIV-39": {
+    "title": "Foundation drainage",
+    "part": "house",
+    "ref": "R401.3 · 675 IAC 14-4.4-39",
+    "source": "drainage"
+  },
+  "R310-B2": {
+    "title": "Bedroom 2 escape window",
+    "part": "bed2",
+    "ref": "R310.2.1–2 · Net dimensions only",
+    "source": "escape"
+  },
+  "R310-B3": {
+    "title": "Bedroom 3 escape window",
+    "part": "bed3",
+    "ref": "R310.2.1–2 · Net dimensions only",
+    "source": "escape"
+  },
+  "FIELD-MISSING": {
+    "title": "Field stair measurements",
+    "part": "stair",
+    "ref": "Site observations",
+    "source": null
+  },
+  "ROOF-Z": {
+    "title": "Sloped ceilings",
+    "part": "",
+    "ref": "R304–305 · Manual review",
+    "source": "IN"
+  },
+  "R304-primary": {
+    "title": "Primary dimensions",
+    "part": "primary",
+    "ref": "R304.1–2 · Rectangular rooms",
+    "source": "IN"
+  },
+  "R305-primary": {
+    "title": "Primary ceiling",
+    "part": "primary",
+    "ref": "R305.1 · Habitable space",
+    "source": "IN"
+  },
+  "R304-study": {
+    "title": "Study dimensions",
+    "part": "study",
+    "ref": "R304.1–2 · Rectangular rooms",
+    "source": "IN"
+  },
+  "R305-study": {
+    "title": "Study ceiling",
+    "part": "study",
+    "ref": "R305.1 · Habitable space",
+    "source": "IN"
+  },
+  "R305-kitchen": {
+    "title": "Kitchen ceiling",
+    "part": "kitchen",
+    "ref": "R305.1 · Habitable space",
+    "source": "IN"
+  },
+  "R305-dining": {
+    "title": "Dining ceiling",
+    "part": "dining",
+    "ref": "R305.1 · Habitable space",
+    "source": "IN"
+  },
+  "R305-great": {
+    "title": "Great room ceiling",
+    "part": "great",
+    "ref": "R305.1 · Habitable space",
+    "source": "IN"
+  },
+  "GEO-02": {
+    "title": "Parcel geometry",
+    "part": "house",
+    "ref": "Geometry only",
+    "source": null
+  },
+  "GEO-03": {
+    "title": "Building on parcel",
+    "part": "house",
+    "ref": "Geometry only",
+    "source": null
+  },
+  "SITE-left": {
+    "title": "Left setback",
+    "part": "house",
+    "ref": "Owner-entered constraint · confirm zoning",
+    "source": null
+  },
+  "SITE-right": {
+    "title": "Right setback",
+    "part": "house",
+    "ref": "Owner-entered constraint · confirm zoning",
+    "source": null
+  },
+  "SITE-rear": {
+    "title": "Rear setback",
+    "part": "house",
+    "ref": "Owner-entered constraint · confirm zoning",
+    "source": null
+  },
+  "SITE-front": {
+    "title": "Front setback",
+    "part": "house",
+    "ref": "Owner-entered constraint · confirm zoning",
+    "source": null
+  },
+  "SITE-EVIDENCE": {
+    "title": "Boundary and zoning",
+    "part": "house",
+    "ref": "865 IAC 1-12 · Survey practice",
+    "source": "survey"
+  },
+  "SCOPE": {
+    "title": "Permit authority",
+    "part": "house",
+    "ref": "Indiana adoption register",
+    "source": "IN"
+  },
+  "R311-REVIEW": {
+    "title": "Stair details",
+    "part": "stair",
+    "ref": "R311.7 · Stairways",
+    "source": "IN"
+  },
+  "DOCS": {
+    "title": "Coordinated sheets",
+    "part": "house",
+    "ref": "Project coordination",
+    "source": null
+  },
+  "STR": {
+    "title": "Structural design",
+    "part": "house",
+    "ref": "Professional or agency review",
+    "source": null
+  },
+  "CIV": {
+    "title": "Drainage & utilities",
+    "part": "house",
+    "ref": "Professional or agency review",
+    "source": null
+  },
+  "MEP": {
+    "title": "Building systems",
+    "part": "house",
+    "ref": "Professional or agency review",
+    "source": null
+  },
+  "OCC": {
+    "title": "Permit & occupancy",
+    "part": "house",
+    "ref": "Professional or agency review",
+    "source": null
+  },
+  "FIELD-R": {
+    "title": "Measured risers",
+    "part": "stair",
+    "ref": "R311.7.5.1 · Recorded values only",
+    "source": "stairs"
+  },
+  "FIELD-T": {
+    "title": "Measured treads",
+    "part": "stair",
+    "ref": "R311.7.5.2 · Recorded values only",
+    "source": "stairs"
+  },
+  "FIELD-D": {
+    "title": "Field and design comparison",
+    "part": "stair",
+    "ref": "Review with inspector",
+    "source": null
+  },
+  "SITE-OFFSET": {
+    "title": "Irregular setbacks",
+    "part": "house",
+    "ref": "Survey review",
+    "source": "survey"
+  }
+}

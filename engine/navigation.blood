@@ -1,0 +1,243 @@
+namespace fieldwork
+
+// BF-UI / BF-FIELD. Public indices refer to the caller's validated
+// in-memory data. Do not copy a file, URL, note or HTML into the result.
+// Keep edition order independent from page number and PDF viewer history.
+priv fn nav_page(row:std.json.DocNode) -> u64 {
+    row.get("page").unwrap_or(row).as_u64().unwrap_or(0)
+}
+
+priv fn nav_id(plan:std.json.DocNode) -> str {
+    if plan.get("file") is .Some(file) {return rev_id(file)}
+    ""
+}
+
+priv fn nav_retired(plans:std.json.DocNode,id:str) -> bool {
+    let sets=plans.elems()
+    while sets.next(plans) is .Some(other) {
+        if coord_string(other,"replaces")==id {return true}
+    }
+    false
+}
+
+// Compare host-casefolded labels. Drop only separators ignored by the
+// plan index, preserving decimal digits, sheet prefixes and other text.
+priv fn nav_key(value:str) -> std.bytes.Bytes {
+    let raw=std.bytes.of_str(value)
+    let key=std.bytes.Bytes.new()
+    let bytes=raw.view_of()
+    let i=0u64
+    while i<bytes.len() {
+        let c=bytes[i]
+        let n=if c<128 {1u64} else if c<224 {2u64} else if c<240 {3u64} else {4u64}
+        let mask=[0u64,127,31,15,7]
+        let v=c.to_u64() & mask[n]
+        for j in 1..n {v=v*64+(bytes[i+j].to_u64() & 63u64)}
+        if c!=45 && c!=46 && c!=95 && !sheet_space(v.to_f64()) {
+            key.push_bytes(bytes[i..i+n])
+        }
+        i+=n
+    }
+    key
+}
+
+priv fn nav_text(mut dst:std.bytes.Bytes,row:std.json.DocNode,name:str) {
+    if row.get(name) is .Some(value) {
+        if value.as_str() is .Some(s) {dst.push_bytes(nav_key(s).view_of())}
+        else if value.as_u64() is .Some(n) {fmt_uint(mut dst,n)}
+    }
+}
+
+priv fn nav_search(plan:std.json.DocNode,sheet:std.json.DocNode,term:[u8]) -> bool {
+    if term.len()==0 {return true}
+    let haystack=std.bytes.Bytes.new()
+    nav_text(mut haystack,plan,"title")
+    haystack.push_str("·")
+    nav_text(mut haystack,plan,"edition")
+    if plan.get("date").is_some() {
+        haystack.push_str("·")
+        nav_text(mut haystack,plan,"date")
+    }
+    nav_text(mut haystack,sheet,"code")
+    nav_text(mut haystack,sheet,"title")
+    nav_text(mut haystack,sheet,"page")
+    register_in(haystack.view_of(),term)
+}
+
+// An unindexed PDF page remains navigable. It never receives an inferred
+// sheet ID or a link to the next indexed page. Choose the nearest page
+// in either direction even when issue sheets were supplied out of order.
+priv fn nav_bounds(pages:std.json.DocNode,page:u64) -> (i32,u64,u64) {
+    let chosen = -1i32
+    let prev=0u64
+    let next=0u64
+    let items=pages.elems()
+    let i=0i32
+    while items.next(pages) is .Some(item) {
+        let n=nav_page(item)
+        if n==page {chosen=i}
+        if n<page && n>prev {prev=n}
+        if n>page && (next==0 || n<next) {next=n}
+        i+=1
+    }
+    (chosen,prev,next)
+}
+
+priv fn nav_position(mut out:std.bytes.Bytes,count:u64,index:u64) {
+    if count>0 {out.push_byte(44)}
+    fmt_uint(mut out,index)
+}
+
+priv fn nav_links(mut out:std.bytes.Bytes,rows:std.json.DocNode,id:str,page:u64) {
+    let tickets=rows.elems()
+    let i=0u64
+    let count=0u64
+    while tickets.next(rows) is .Some(ticket) {
+        if json_cell(ticket,0)==id && ticket.at(1).unwrap_or(ticket).as_u64().unwrap_or(0)==page {
+            nav_position(mut out,count,i)
+            count+=1
+        }
+        i+=1
+    }
+}
+
+priv fn nav_results(mut out:std.bytes.Bytes,plans:std.json.DocNode,active:u64,term:[u8]) -> u64 {
+    let total=0u64
+    for i in 0..plans.len() {
+        if i!=active && term.len()==0 {continue}
+        let plan=plans.at(i).unwrap_or(plans)
+        let pages=plan.get("pages").unwrap_or(plan)
+        let list=pages.elems()
+        let index=0u64
+        let found=0u64
+        while list.next(pages) is .Some(sheet) {
+            if nav_search(plan,sheet,term) {
+                if found==0 {
+                    if total!=0 {out.push_byte(44)}
+                    out.push_str("[${i},[")
+                }
+                nav_position(mut out,found,index)
+                found+=1
+                total+=1
+            }
+            index+=1
+        }
+        if found!=0 {out.push_str("]]")}
+    }
+    total
+}
+
+@export("studio_pages")
+pub fn studio_pages(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=4 {return -1}
+    let plans=root.at(0).unwrap_or(root)
+    let choice=root.at(1).unwrap_or(root)
+    let term=nav_key(json_cell(root,2))
+    let rows=root.at(3).unwrap_or(root)
+    if !plans.is_array() || plans.len()==0 || plans.len()>16 || !rows.is_array() {return -1}
+    let active=0u64
+    let page=0u64
+    for i in 0..plans.len() {
+        let plan=plans.at(i).unwrap_or(plans)
+        let pages=plan.get("pages").unwrap_or(plan)
+        if !pages.is_array() || pages.len()==0 || nav_id(plan)=="" {return -1}
+        if rev_id(choice)==nav_id(plan) {
+            active=i
+            page=nav_page(choice)
+        }
+    }
+    let selected=plans.at(active).unwrap_or(plans)
+    let id=nav_id(selected)
+    let pages=selected.get("pages").unwrap_or(selected)
+    if page==0 {page=nav_page(pages.at(0).unwrap_or(pages))}
+    let bounds=nav_bounds(pages,page)
+    let out=std.bytes.Bytes.new()
+    let old=nav_retired(plans,id)
+    let searching=term.len()!=0
+    out.push_str("{\"activeIndex\":${active},\"page\":${page},\"old\":${old},")
+    out.push_str("\"index\":${bounds.0},\"prev\":${bounds.1},\"next\":${bounds.2},\"term\":${searching},")
+    out.push_str("\"tickets\":[")
+    nav_links(mut out,rows,id,page)
+    out.push_str("],\"groups\":[")
+    let total=nav_results(mut out,plans,active,term.view_of())
+    out.push_str("],\"total\":${total}}")
+    fmt_finish(out,mut dst)
+}
+
+priv fn nav_flag(row:std.json.DocNode,name:str) -> bool {
+    std.bytes.eq(row.get(name).unwrap_or(row).raw_bytes(),b"true")
+}
+
+priv fn nav_status(scope:str,active:bool,hold:bool,stale:bool) -> bool {
+    if scope=="all" {return true}
+    if scope=="open" {return active}
+    if scope=="closed" {return !active}
+    if scope=="hold" {return hold}
+    if scope=="recheck" {return stale}
+    false
+}
+
+priv fn nav_ticket(row:std.json.DocNode,kind:str,labels:std.json.DocNode,term:[u8]) -> bool {
+    if term.len()==0 {return true}
+    let search=std.bytes.Bytes.new()
+    for key in ["ticket","title","owner","reference","note"] {nav_text(mut search,row,key)}
+    if row.get("sheet") is .Some(sheet) {nav_text(mut search,sheet,"code")}
+    nav_text(mut search,row,"kind")
+    nav_text(mut search,labels,kind)
+    register_in(search.view_of(),term)
+}
+
+// Tab counts intentionally precede filtering. A search must never make a
+// pending review disappear from the total. Preserve register priority order.
+@export("studio_tickets")
+pub fn studio_tickets(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=6 {return -1}
+    let office=json_cell(root,0)=="reviews"
+    let scope=json_cell(root,1)
+    let category=json_cell(root,2)
+    let term=nav_key(json_cell(root,3))
+    let labels=root.at(4).unwrap_or(root)
+    let rows=root.at(5).unwrap_or(root)
+    if !rows.is_array() || !labels.is_object() {return -1}
+    let out=std.bytes.Bytes.new()
+    let local=0u64
+    let open=0u64
+    let holds=0u64
+    let matched=0u64
+    let i=0u64
+    let entries=rows.elems()
+    out.push_str("{\"indices\":[")
+    while entries.next(rows) is .Some(row) {
+        let index=i
+        i+=1
+        let kind=coord_string(row,"kind")
+        if (kind=="review" || kind=="permit")!=office {continue}
+        let active=nav_flag(row,"active")
+        let hold=coord_string(row,"status")=="hold"
+        local+=1
+        if active {open+=1}
+        if hold {holds+=1}
+        if category!="all" && category!=kind {continue}
+        if !nav_status(scope,active,hold,nav_flag(row,"stale")) {continue}
+        if !nav_ticket(row,kind,labels,term.view_of()) {continue}
+        nav_position(mut out,matched,index)
+        matched+=1
+    }
+    out.push_str("],\"local\":${local},\"openCount\":${open},\"hold\":${holds}}")
+    fmt_finish(out,mut dst)
+}
+
+test "unindexed sheets find neighbors without selecting a false issue page" {
+    let doc=std.json.Doc.parse_bytes(b"[{\"page\":9},{\"page\":6},{\"page\":3}]")?
+    let v=nav_bounds(doc.root(),4)
+    assert v.0== -1 && v.1==3 && v.2==6
+    let key=nav_key(" a-1　0.1_ ")
+    assert std.bytes.eq(key.view_of(),b"a101")
+    let out=[0u8;8]
+    assert studio_pages(b"[[],null,\"\",[]]",mut out)<0
+    assert studio_tickets(b"[]",mut out)<0
+}

@@ -1,0 +1,262 @@
+namespace fieldwork
+
+// BF-MODEL / BF-UI. Drive the model editor from the same field schema as
+// the validator and keep provisional dimensions and pending edits visible.
+priv fn me_hint(kind:u64) -> str {
+    let hints=[
+        "Set elevations from one shared datum. Floor layers extend downward from each level.",
+        "Place the northwest corner. Width extends east and depth extends south.",
+        "Start on centerline. Length advances east on X, south on Y. The face names the outside edge.",
+        "Measure from the wall start to the near jamb. Height is measured above the sill.",
+        "X and Y describe the ridge direction. Eave height is relative to the level. Flat roofs require zero pitch.",
+        "Place the northwest corner of the flight. The run equals tread depth times the number of risers minus one tread.",
+        "Start on centerline. Repeat in the positive perpendicular direction. Z is the bottom above the floor. Leave unknown sizes blank.",
+        "Use centerline coordinates. Base is relative to floor elevation. Leave unknown sizes blank.",
+        "These are manual rectangular zones. Check room limits again after moving walls.",
+        "Changing thickness affects every component using this assembly."
+    ]
+    hints[kind].clone()
+}
+
+priv fn me_value(row:std.json.DocNode,key:str) -> str {
+    let value=row.get(key).unwrap_or(row)
+    if value.as_f64() is .Some(n) {return code_number(n)}
+    value.as_str().unwrap_or("")
+}
+
+priv fn me_label(row:std.json.DocNode) -> str {
+    let id=eng_text(row,"id")
+    let name=eng_text(row,"name")
+    if name!="" {return "$id · $name"}
+    let parent=eng_text(row,"host")
+    if parent=="" {parent=eng_text(row,"level")}
+    for key in ["type","side","shape","dir","axis"] {
+        let kind=eng_text(row,key)
+        if kind!="" {return "$id · $parent / $kind"}
+    }
+    "$id · $parent"
+}
+
+priv fn me_options(mut ui:Ui,rows:std.json.DocNode) {
+    let iter=rows.elems()
+    while iter.next(rows) is .Some(row) {ui_option(mut ui,eng_text(row,"id"),me_label(row))}
+}
+
+priv fn me_field(mut ui:Ui,model:std.json.DocNode,c:ModelColumn,value:str) {
+    let full=c.kind==MODEL_TEXT || (c.kind==MODEL_REF && c.extra=="assemblies")
+    ui_open(mut ui,"label",if full {"formLabel meFull"} else {"formLabel "})
+    ui_text(mut ui,c.label)
+    let menu=c.kind==MODEL_REF || c.kind==MODEL_CHOICE
+    let long=c.kind==MODEL_TEXT && c.max>64
+    let tag=if menu {"select"} else if long {"textarea"} else {"input"}
+    ui_open(mut ui,tag,"control")
+    ui_flag(mut ui,"required",!c.optional)
+    ui_prop(mut ui,"value",value)
+    ui_prop(mut ui,"change","edit")
+    ui_prop(mut ui,"arg",c.key)
+    if menu {
+        if value=="" {ui_option(mut ui,"","Select…")}
+        if c.kind==MODEL_REF {me_options(mut ui,model.get(c.extra).unwrap_or(model))}
+        else {for name in c.choices {ui_option(mut ui,name,name)}}
+    } else if c.kind==MODEL_TEXT {
+        ui_number(mut ui,"maxLength",c.max)
+        if long {ui_number(mut ui,"rows",3)}
+    } else {
+        ui_prop(mut ui,"type","number")
+        ui_prop(mut ui,"min",code_number(geom_limit(c.kind,false)))
+        ui_prop(mut ui,"max",code_number(geom_limit(c.kind,true)))
+        ui_prop(mut ui,"step",if model_integer(c.kind) {"1"} else {"any"})
+        ui_prop(mut ui,"placeholder",if c.optional {"TBD"} else {""})
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn me_action(mut ui:Ui,action:str,name:str,classes:str) {
+    ui_button(mut ui,classes,action)
+    ui_text(mut ui,name)
+    ui_end(mut ui)
+}
+
+priv fn me_warning(mut ui:Ui,message:str,alert:bool) {
+    ui_open(mut ui,"div","meWarning")
+    if alert {ui_prop(mut ui,"role","alert")}
+    ui_text(mut ui,message)
+    ui_end(mut ui)
+}
+
+priv fn me_panel(mut ui:Ui,root:std.json.DocNode,model:std.json.DocNode,active:bool,kind:u64) {
+    let collection=model_group(kind)
+    let row=root.get("row").unwrap_or(root)
+    let adding=nav_flag(root,"adding")
+    let deleting=nav_flag(root,"deleting")
+    let stale=nav_flag(root,"stale")
+    let error=eng_text(root,"error")
+    let saved=eng_text(root,"saved")
+    ui_open(mut ui,"form","mePanel")
+    ui_prop(mut ui,"submit","submit")
+    ui_open(mut ui,"label","formLabel")
+    ui_text(mut ui,"Collection")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"value",collection)
+    ui_flag(mut ui,"disabled",active)
+    ui_prop(mut ui,"change","collection")
+    for i in 0..10u64 {
+        let key=model_order(i)
+        let name=model_group(key)
+        let n=model.get(name).unwrap_or(model).len()
+        ui_option(mut ui,name,"${model_label(key)} · $n")
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    if !adding && saved!="" {
+        ui_open(mut ui,"label","formLabel")
+        ui_text(mut ui,"Object")
+        ui_open(mut ui,"select","control")
+        ui_prop(mut ui,"value",saved)
+        ui_flag(mut ui,"disabled",active)
+        ui_prop(mut ui,"change","object")
+        me_options(mut ui,model.get(collection).unwrap_or(model))
+        ui_end(mut ui)
+        ui_end(mut ui)
+    }
+    // A stable sibling preserves input focus when the first edit hides
+    // the Add, Duplicate and Delete controls.
+    ui_open(mut ui,"fragment","")
+    if adding {
+        let id=eng_text(row,"id")
+        ui_label(mut ui,"strong","","New object · $id")
+    } else if !active {
+        ui_open(mut ui,"div","meActions")
+        me_action(mut ui,"add","Add","outline")
+        if saved!="" {
+            me_action(mut ui,"duplicate","Duplicate","outline")
+            me_action(mut ui,"delete","Delete","plain")
+        }
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_label(mut ui,"div","subtle",me_hint(kind))
+    if stale {me_warning(mut ui,"The building changed. Cancel this edit and reselect the object.",true)}
+    else if deleting {me_warning(mut ui,"Remove $saved from the model and all sheets?",false)}
+    else if row.is_object() {
+        ui_open(mut ui,"div","meFields")
+        let columns=model_columns(kind)
+        for c in columns {me_field(mut ui,model,c,me_value(row,c.key))}
+        ui_end(mut ui)
+    }
+    if error!="" {me_warning(mut ui,error,true)}
+    if active {
+        ui_open(mut ui,"div","meActions")
+        if !stale {
+            if deleting {me_action(mut ui,"remove","Remove $saved","outline")}
+            else {
+                ui_open(mut ui,"button","primary")
+                ui_prop(mut ui,"type","submit")
+                ui_text(mut ui,"Apply changes")
+                ui_end(mut ui)
+            }
+        }
+        me_action(mut ui,"cancel","Cancel","plain")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn me_nav(mut ui:Ui,action:str,text:str,name:str,disabled:bool,arg:u64) {
+    ui_button(mut ui,"outline",action)
+    ui_number(mut ui,"arg",arg)
+    ui_prop(mut ui,if name=="Fit to width" {"title"} else {"aria-label"},name)
+    ui_flag(mut ui,"disabled",disabled)
+    ui_text(mut ui,text)
+    ui_end(mut ui)
+}
+
+priv fn me_deck(mut ui:Ui,root:std.json.DocNode,sheets:std.json.DocNode,active:bool) {
+    let index=root.get("index").unwrap_or(root).as_u64().unwrap_or(0)
+    let zoom=root.get("zoom").unwrap_or(root).as_u64().unwrap_or(100)
+    if index>=sheets.len() || zoom<100 || zoom>600 {ui.valid=false;return}
+    ui_open(mut ui,"div","meDeck")
+    ui_open(mut ui,"div","meActions")
+    me_nav(mut ui,"show","←","Previous model sheet",index==0,if index==0 {0} else {index-1})
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"aria-label","Model sheet")
+    ui_number(mut ui,"value",index)
+    ui_prop(mut ui,"change","show")
+    for i in 0..sheets.len() {
+        let sheet=sheets.at(i).unwrap_or(sheets)
+        let code=eng_text(sheet,"code")
+        let title=eng_text(sheet,"title")
+        ui_option(mut ui,"$i","$code · $title")
+    }
+    ui_end(mut ui)
+    me_nav(mut ui,"show","→","Next model sheet",index+1==sheets.len(),index+1)
+    me_nav(mut ui,"zoom","−","Zoom out",zoom==100,zoom-50)
+    me_nav(mut ui,"zoom","$zoom%","Fit to width",false,100)
+    me_nav(mut ui,"zoom","+","Zoom in",zoom>=600,zoom+50)
+    ui_end(mut ui)
+    ui_slot(mut ui,"viewport")
+    let hint=if active {"Apply or cancel the current edit before selecting another object."}
+        else {"Select a component on the sheet or use the object list."}
+    ui_label(mut ui,"div","subtle","$hint All lengths in inches. X increases east and Y south from the local northwest origin.")
+    let checks=root.get("checks").unwrap_or(root)
+    let open=0u64
+    let scan=checks.elems()
+    while scan.next(checks) is .Some(c) {if eng_text(c,"state")!="pass" {open+=1}}
+    ui_open(mut ui,"details","")
+    ui_label(mut ui,"summary","","$open of ${checks.len()} model checks need attention")
+    let iter=checks.elems()
+    while iter.next(checks) is .Some(c) {
+        let state=eng_text(c,"state")
+        ui_open(mut ui,"div","meCheck")
+        ui_open(mut ui,"span","")
+        ui_prop(mut ui,"data-state",state)
+        ui_text(mut ui,state)
+        ui_end(mut ui)
+        ui_label(mut ui,"b","",eng_text(c,"title"))
+        ui_open(mut ui,"br","")
+        ui_end(mut ui)
+        ui_text(mut ui,eng_text(c,"detail"))
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+@export("model_view")
+pub fn model_view(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let model=root.get("model").unwrap_or(root)
+    let sheets=root.get("sheets").unwrap_or(root)
+    let kind=eng_text(root,"kind")
+    let k=10u64
+    for i in 0..10u64 {if kind==model_group(i) {k=i;break}}
+    if !model.is_object() || !sheets.is_array() || k>=10 {return -1}
+    let active=nav_flag(root,"active")
+    let ui=ui_new()
+    ui_open(mut ui,"div","modelEditor")
+    ui_slot(mut ui,"highlight")
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"strong","","Building model · ${sheets.len()} preliminary sheets")
+    ui_open(mut ui,"div","meActions")
+    let actions=["import","model","sheet","cad","offline"]
+    let names=["Import model","Model JSON","Sheet SVG","Plan DXF","Offline set"]
+    for i in 0..actions.len() {
+        if i==0 && !nav_flag(root,"canImport") {continue}
+        ui_button(mut ui,if i==4 {"primary"} else {"outline"},actions[i])
+        ui_flag(mut ui,"disabled",active)
+        if i==3 {ui_prop(mut ui,"title","R12 in inches. Switch levels with CAD layers.")}
+        ui_text(mut ui,names[i])
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_label(mut ui,"div","subtle","Edit the custom model independently of the concept template. Sheets and checks update when you apply changes. Review every sheet before printing. For design review only.")
+    ui_open(mut ui,"div","meGrid")
+    me_deck(mut ui,root,sheets,active)
+    me_panel(mut ui,root,model,active,k)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

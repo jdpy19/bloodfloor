@@ -1,3 +1,4 @@
+import {blood,text} from '../domain/blood.js';
 import {resolve} from 'node:path';
 // BF-DR. A separate scheduler may omit the server mode. Always require a vault.
 import {protect,recover} from '../server/recovery.mjs';
@@ -6,13 +7,13 @@ process.umask(0o077);
 const source=resolve(process.env.BLOODFLOOR_DATA??'.data','studio.sqlite');
 const key=process.env.BLOODFLOOR_BACKUP_KEY_FILE;
 const args=process.argv.slice(2);
-const restore=args[0]==='--restore';
-if(args.length!==(restore?3:1)||args.some(arg=>!arg.trim())){
+const action=text(args[0],(p,n)=>blood().retention_command(false,args.length,p,n,args.every(arg=>arg.trim())));
+if(!action){
   console.error('Usage: npm run backup -- new.bfvault OR npm run restore -- backup.bfvault new-directory');
   process.exitCode=2;
 }else{
   try{
-    if(restore){
+    if(action===2){
       const counts=await recover(args[1],args[2],key);
       console.log('Verified restore',JSON.stringify(counts));
     }else{

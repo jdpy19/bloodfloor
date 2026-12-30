@@ -1,5 +1,6 @@
 import {createServer} from 'node:http';
 import {createServer as createSecureServer} from 'node:https';
+import {blood,text} from '../domain/blood.js';
 import {budgets} from './access.mjs';
 import {Readable} from 'node:stream';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -9,7 +10,7 @@ import {files,projects,mcp} from '../dist/routes.mjs';
 import {storage} from './bindings.mjs';
 
 const sha=value=>createHash('sha256').update(value).digest();
-const routes=new Map([['/api/projects',projects],['/api/files',files],['/mcp',mcp]]);
+const routes=[null,files,projects,mcp];
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
   '.svg':'image/svg+xml','.wasm':'application/wasm','.woff2':'font/woff2','.zip':'application/zip','.pdf':'application/pdf'};
 const appPolicy="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -24,7 +25,7 @@ for(const f of ['index.html','studio.js','studio.css','favicon.svg','dm-sans.wof
 
 // NIST AU-2, AU-3 and SI-4. Keep request data, supplied identifiers and credentials
 // out of the audit stream. Operator log transport and retention are separate.
-const labels = new Map([['/api/files','files'],['/api/projects','projects'],['/mcp','agent'],['/healthz','health']]);
+const labels=['unknown','files','projects','agent','health','asset'];
 const emit = record => console.info(JSON.stringify(record));
 export function studio({password,filename,managed,store,audit=emit}){
   if(!managed && (typeof password!=='string'||!/^[!-~]{20,128}$/.test(password)))throw Error('Set BLOODFLOOR_PASSWORD to 20–128 random printable ASCII characters without spaces.');
@@ -55,19 +56,18 @@ export function studio({password,filename,managed,store,audit=emit}){
     res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     res.setHeader('Content-Security-Policy',appPolicy);
-    if(!limits.accept())return fail(429);
-    if(req.headers.host!==authority||!req.url.startsWith('/')||req.url.startsWith('//')||req.url.includes('\\'))return fail(400);
-    // A navigation back from the sign-in provider can retain cross-site
-    // metadata. Only the empty app shell may be the landing document.
-    const landing=managed&&req.method==='GET'&&req.url==='/'&&
-      req.headers['sec-fetch-mode']==='navigate'&&req.headers['sec-fetch-dest']==='document';
-    if((req.headers.origin!==undefined&&req.headers.origin!==origin)||
-      (!landing&&['cross-site','same-site'].includes(req.headers['sec-fetch-site'])))return fail(403);
-    if(req.headers['content-encoding']!==undefined)return fail(415);
-    if(req.headersDistinct.authorization?.length>1)return fail(400);
     try{
+      if(!limits.accept())return fail(429);
+      const h=req.headers;
+      const rejected=text(req.url,(p,n)=>blood().service_request(p,n,h.host===authority,
+        h.origin===undefined||h.origin===origin,!!managed,req.method==='GET',
+        h['sec-fetch-mode']==='navigate',h['sec-fetch-dest']==='document',
+        ['cross-site','same-site'].includes(h['sec-fetch-site']),h['content-encoding']!==undefined,
+        req.headersDistinct.authorization?.length??0));
+      if(rejected)return fail(rejected);
       const url=new URL(origin+req.url);
-      resource=labels.get(url.pathname)??(assets.has(url.pathname)?'asset':'unknown');
+      const route=text(url.pathname,(p,n)=>blood().service_route(p,n,assets.has(url.pathname)));
+      resource=labels[route];
       const authorization=req.headers.authorization;
       const decision=managed?await managed.authorize(authorization,resource):
         timingSafeEqual(expected,sha(authorization??''))?{userId:'local-owner'}:{status:401};
@@ -79,21 +79,19 @@ export function studio({password,filename,managed,store,audit=emit}){
       const {userId}=decision;
       actor=sha(userId).toString('hex');
       if(!limits.owner(actor,req.method==='POST'))return fail(429);
+      const status=text(req.method,(p,n)=>blood().service_method(route,p,n));
+      if(status)return fail(status);
       if(resource==='health'){
-        if(req.method!=='GET')return fail(405);
         if(!db.healthy()||!await db.scanReady())return fail(503);
         res.writeHead(200,{'Content-Type':'application/json'});
         return res.end(JSON.stringify({ready:true,storage:db.usage()}));
       }
-      const endpoint=routes.get(url.pathname);
+      const endpoint=routes[route];
       if(!endpoint){
         const asset=assets.get(url.pathname);
-        if(!asset)return fail(404);
-        if(!['GET','HEAD'].includes(req.method))return fail(405);
         res.writeHead(200,{'Content-Type':asset.type,'Content-Security-Policy':asset.policy,'Content-Length':asset.body.length});
         return res.end(asset.body);
       }
-      if(!['GET','POST'].includes(req.method)||!endpoint[req.method])return fail(405);
       const headers=new Headers();
       for(const field of ['content-length','content-type','x-fieldwork','origin','sec-fetch-site']){
         if(req.headers[field]!==undefined)headers.set(field,req.headers[field]);

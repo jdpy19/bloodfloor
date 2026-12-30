@@ -1,0 +1,183 @@
+namespace fieldwork
+
+// BF-FIELD, BF-UI. Keep an observation tied to the component and linear
+// property selected at the time. A new component or dimension clears
+// both readings. A saved ticket carries no acceptance or approval.
+@export("measurement_enabled")
+pub fn measurement_enabled(busy:bool,locked:bool,hash:[u8]) -> bool {
+    !busy && !locked && checked_retention_owner(hash)
+}
+
+@export("measurement_edit")
+pub fn measurement_edit(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let action=coord_string(root,"key")
+    let value=coord_string(root,"value")
+    let current=root.get("current").unwrap_or(root)
+    let valid=action=="reset" || action=="saved"
+    let out=std.bytes.Bytes.new()
+    out.push_byte(123)
+    for key in ["id","key","observed","tolerance","by","date","reference"] {
+        let reading=key=="observed" || key=="tolerance"
+        let clear=action=="reset" || ((action=="id" || action=="saved") && key=="key") ||
+            ((action=="id" || action=="key" || action=="saved") && reading) ||
+            (action=="saved" && key=="reference")
+        if key==action {valid=true}
+        let next=if key==action {value} else if clear {""} else {coord_string(current,key)}
+        if key!="id" {out.push_byte(44)}
+        out.push_str("\"${key}\":")
+        out.push_str(std.json.encode(next))
+    }
+    if !valid {return -1}
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+priv fn ab_select(mut ui:Ui,input:std.json.DocNode,key:str,label:str,disabled:bool) {
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,label)
+    fw_select(mut ui,"",coord_string(input,key),"edit")
+    ui_prop(mut ui,"arg",key)
+    ui_flag(mut ui,"disabled",disabled)
+    ui_flag(mut ui,"required",true)
+}
+
+priv fn ab_component(mut ui:Ui,choices:std.json.DocNode,input:std.json.DocNode) -> u64 {
+    ab_select(mut ui,input,"id","Component",false)
+    ui_option(mut ui,"","Choose an ID")
+    let selected=coord_string(input,"id")
+    let index=choices.len()
+    let items=choices.elems()
+    let i=0u64
+    while items.next(choices) is .Some(row) {
+        let id=rev_id(row)
+        let label=coord_string(row,"label")
+        let name=coord_string(row,"name")
+        if selected==id {index=i}
+        ui_option(mut ui,id,if name=="" {"${id} · ${label}"} else {"${id} · ${label} · ${name}"})
+        i+=1
+    }
+    fw_pair_end(mut ui)
+    index
+}
+
+priv fn ab_dimension(mut ui:Ui,choices:std.json.DocNode,input:std.json.DocNode,index:u64) -> str {
+    let key=coord_string(input,"key")
+    ab_select(mut ui,input,"key","Dimension",index==choices.len())
+    ui_option(mut ui,"","Choose dimension")
+    let target="—"
+    if index<choices.len() {
+        let item=choices.at(index).unwrap_or(choices)
+        let dimensions=item.get("dimensions").unwrap_or(item)
+        let fields=dimensions.elems()
+        while fields.next(dimensions) is .Some(field) {
+            let property=coord_string(field,"key")
+            let label=coord_string(field,"label")
+            let value=field.get("value").unwrap_or(field)
+            let unset=register_null(value)
+            ui_option(mut ui,property,if unset {"${label} · Unset"} else {label})
+            if property==key && !unset {
+                let number=std.text.from_utf8_lossy(value.raw_bytes())
+                target="${number} in"
+            }
+        }
+    }
+    fw_pair_end(mut ui)
+    target
+}
+
+priv fn ab_input(mut ui:Ui,input:std.json.DocNode,key:str,label:str,limit:u64,today:str) {
+    ui_open(mut ui,"label",if key=="reference" {"abSource"} else {""})
+    ui_text(mut ui,label)
+    ui_open(mut ui,"input","control")
+    ui_prop(mut ui,"value",coord_string(input,key))
+    ui_flag(mut ui,"required",true)
+    ui_prop(mut ui,"change","edit")
+    ui_prop(mut ui,"arg",key)
+    if limit>0 {ui_number(mut ui,"maxLength",limit)}
+    if key=="observed" || key=="tolerance" {ui_prop(mut ui,"inputMode","decimal")}
+    if key=="date" {
+        ui_prop(mut ui,"type","date")
+        ui_prop(mut ui,"max",today)
+    }
+    if key=="reference" {ui_prop(mut ui,"placeholder","Field notes and tolerance specification")}
+    fw_pair_end(mut ui)
+}
+
+priv fn ab_result(mut ui:Ui,comparison:std.json.DocNode,target:str,inactive:bool) {
+    let state=coord_string(comparison,"state")
+    let outside=state=="outside"
+    let measured=outside || state=="within"
+    ui_open(mut ui,"div","abRow")
+    ui_open(mut ui,"div","")
+    ui_prop(mut ui,"role","status")
+    ui_label(mut ui,"b","","Model ${target}")
+    if !measured {
+        ui_text(mut ui," · Unmeasured ")
+        ui_label(mut ui,"small","",coord_string(comparison,"reason"))
+    } else {
+        let difference=coord_string(comparison,"difference")
+        ui_text(mut ui," · Difference ${difference} in · ")
+        ui_label(mut ui,"b",state,if outside {"Outside entered tolerance"} else {"Within entered tolerance"})
+    }
+    ui_end(mut ui)
+    ui_open(mut ui,"button","primary")
+    ui_prop(mut ui,"type","submit")
+    ui_flag(mut ui,"disabled",inactive || !measured)
+    ui_text(mut ui,if outside {"Open discrepancy"} else {"Open as-built review"})
+    fw_pair_end(mut ui)
+}
+
+@export("measurement_view")
+pub fn measurement_view(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let data=doc.root()
+    let choices=data.get("choices").unwrap_or(data)
+    let input=data.get("input").unwrap_or(data)
+    let result=data.get("comparison").unwrap_or(data)
+    let today=coord_string(data,"today")
+    if !choices.is_array() || !input.is_object() || !result.is_object() || !coord_day(today) {return -1}
+    let inactive=!nav_flag(data,"enabled")
+    let ui=ui_new()
+    ui_open(mut ui,"form","")
+    ui_prop(mut ui,"submit","save")
+    ui_label(mut ui,"p","","Use decimal inches and the same datum as the model. Cite the measurement and tolerance source, including the location for repeated items. A comparison opens a ticket for review.")
+    ui_open(mut ui,"fieldset","")
+    ui_flag(mut ui,"disabled",inactive)
+    let index=ab_component(mut ui,choices,input)
+    let target=ab_dimension(mut ui,choices,input,index)
+    ab_input(mut ui,input,"observed","Observed (in)",15,today)
+    ab_input(mut ui,input,"tolerance","Tolerance ± (in)",15,today)
+    ab_input(mut ui,input,"by","Measured by",120,today)
+    ab_input(mut ui,input,"date","Measured on",0,today)
+    ab_input(mut ui,input,"reference","External reference",180,today)
+    ui_end(mut ui)
+    ab_result(mut ui,result,target,inactive)
+    let error=coord_string(data,"error")
+    if error!="" {
+        ui_open(mut ui,"p","error")
+        ui_prop(mut ui,"role","alert")
+        ui_text(mut ui,error)
+        ui_end(mut ui)
+    }
+    let saved=fw_number(data,"saved")
+    if saved>0 {
+        ui_open(mut ui,"p","")
+        ui_prop(mut ui,"role","status")
+        ui_text(mut ui,"Added open entry #${saved}. Save the revision to keep it.")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+test "measurement edit rejects undeclared properties and clears stale readings" {
+    let raw=b"{\"key\":\"id\",\"value\":\"A\",\"current\":{\"key\":\"height\",\"observed\":\"123.5\"}}"
+    let dst=[0u8;128]
+    assert measurement_edit(raw,mut dst)>0
+    assert std.bytes.find(dst,0,dst.len(),b"123.5")==dst.len()
+    assert measurement_edit(b"{\"key\":\"approval\"}",mut dst)<0
+    assert measurement_view(b"{}",mut dst)<0
+    assert !measurement_enabled(false,false,b"")
+}

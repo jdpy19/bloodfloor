@@ -96,3 +96,16 @@ test('interactive gallery loads a deep link, changes drawings, zooms and handles
   listeners.keydown({key:'ArrowRight',preventDefault(){}});
   assert.equal(location.hash,'A202');
 });
+
+test('BF-DRAW projection remaps reversed stories and removes a private survey datum',()=>{
+  const source=sensitiveCopy();
+  source.levels.reverse();
+  assert.equal(gallery(source),gallery(seedModel(defaults)));
+  source.levels[0].z=3500;
+  source.levels[1].z=-1100;
+  const original=structuredClone(source),html=gallery(source);
+  assert.deepEqual(source,original);
+  assert.doesNotMatch(html,/PRIVATE_|Confidential|private\(\)|data-entity/);
+  source.levels.forEach(level=>level.z+=100);
+  assert.equal(gallery(source),html);
+});

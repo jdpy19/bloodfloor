@@ -230,8 +230,7 @@ pub fn draw_template(v:[f64],mut out:[f64]) -> i32 {
 
 // Direct R12 model views. Include the conservative text footprint, as
 // well as the actual vertices, when calculating the plot window.
-@export("draw_text_bounds")
-pub fn draw_text_bounds(x:f64,y:f64,height:f64,length:f64,rotated:bool,mut out:[f64]) -> bool {
+priv fn draw_text_bounds(x:f64,y:f64,height:f64,length:f64,rotated:bool,mut out:[f64]) -> bool {
     if out.len()!=4 {return false}
     let width=length*height*0.52
     let hx=if rotated {height} else {width}
@@ -240,8 +239,7 @@ pub fn draw_text_bounds(x:f64,y:f64,height:f64,length:f64,rotated:bool,mut out:[
     true
 }
 
-@export("draw_plan_dims")
-pub fn draw_plan_dims(v:[f64],mut out:[f64]) -> bool {
+priv fn draw_plan_dims(v:[f64],mut out:[f64]) -> bool {
     if v.len()!=6 || out.len()!=30 {return false}
     let x=v[0]
     let y=v[1]
@@ -263,8 +261,7 @@ pub fn draw_plan_dims(v:[f64],mut out:[f64]) -> bool {
 }
 
 // Keep the 120-inch calibration line centered under the entire plan.
-@export("draw_notices")
-pub fn draw_notices(left:f64,right:f64,bottom:f64,mut out:[f64]) -> bool {
+priv fn draw_notices(left:f64,right:f64,bottom:f64,mut out:[f64]) -> bool {
     if out.len()!=11 {return false}
     let x=(left+right)/2.0
     let y=bottom+26.0
@@ -279,8 +276,7 @@ pub fn draw_notices(left:f64,right:f64,bottom:f64,mut out:[f64]) -> bool {
     true
 }
 
-@export("draw_model_view")
-pub fn draw_model_view(left:f64,top:f64,right:f64,bottom:f64,mut out:[f64]) -> bool {
+priv fn draw_model_view(left:f64,top:f64,right:f64,bottom:f64,mut out:[f64]) -> bool {
     if out.len()!=7 {return false}
     let pad=std.num.max(20.0,std.num.max((right-left)*0.035,(bottom-top)*0.035))
     draw_segment(mut out,0,left-pad,bottom+pad,right+pad,top-pad)

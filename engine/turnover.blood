@@ -1,0 +1,224 @@
+namespace fieldwork
+
+// BF-FIELD. The private project summary is distinct from both a plan
+// archive and a public gallery. Render status from a closed vocabulary,
+// even when a future version adds a finding state we do not recognize.
+priv fn turnover_state(mut out:std.bytes.Bytes,state:str) {
+    let names=["open","recorded","outdated","blocked","pass","fail","unknown","review","unimplemented"]
+    let labels=["Missing","On file","Recheck","Open issue","Passed","Failed","Missing input","Review","Manual check"]
+    let pos=6u64
+    for i in 0..names.len() {
+        if state==names[i] {pos=i}
+    }
+    let key=names[pos]
+    let label=labels[pos]
+    out.push_str("<b class=\"${key}\">${label}</b>")
+}
+
+priv fn turnover_property(mut out:std.bytes.Bytes,row:std.json.DocNode,key:str) {
+    register_escape(mut out,coord_string(row,key))
+}
+
+priv fn turnover_values(mut out:std.bytes.Bytes,values:std.json.DocNode,fields:std.json.DocNode) -> bool {
+    let entries=values.fields()
+    let count=0u64
+    out.push_str("<p>")
+    while entries.next(values) is .Some(entry) {
+        let key=entry.key_str()
+        if fields.get(key) is .Some(field) {
+            if count!=0 {out.push_str("<br>")}
+            register_escape(mut out,json_cell(field,0))
+            out.push_str(" · ")
+            if std.bytes.eq(entry.value.raw_bytes(),b"null") {out.push_str("Unknown")}
+            else if entry.value.as_f64() is .Some(n) {fmt_number(mut out,n)}
+            else {return false}
+            count+=1
+        } else {return false}
+    }
+    out.push_str("</p>")
+    true
+}
+
+priv fn turnover_flight(mut out:std.bytes.Bytes,group:std.json.DocNode,name:str) -> bool {
+    if group.get(name) is .Some(row) {
+        if !row.is_array() {return false}
+        let cells=row.elems()
+        let first=true
+        while cells.next(row) is .Some(value) {
+            if !first {out.push_str(", ")}
+            if value.as_f64() is .Some(n) {fmt_number(mut out,n)}
+            else {return false}
+            first=false
+        }
+        return true
+    }
+    false
+}
+
+priv fn turnover_record(mut out:std.bytes.Bytes,entry:std.json.DocNode,task:std.json.DocNode,records:std.json.DocNode,
+                        fields:std.json.DocNode,hash:str) -> bool {
+    let id=rev_id(entry)
+    if id=="" || id!=rev_id(task) {return false}
+    out.push_str("<section><h3>")
+    turnover_state(mut out,coord_string(entry,"state"))
+    turnover_property(mut out,entry,"title")
+    out.push_str("</h3><small>")
+    turnover_property(mut out,entry,"role")
+    if records.get(id) is .Some(row) {
+        out.push_str(" · ")
+        turnover_property(mut out,row,"by")
+        out.push_str(" · ")
+        turnover_property(mut out,row,"date")
+        if coord_string(row,"basis")!=hash {out.push_str(" · DIFFERENT DESIGN")}
+        out.push_str("</small><p>")
+        let note=coord_string(row,"note")
+        if note=="" {turnover_property(mut out,task,"detail")}
+        else {register_escape(mut out,note)}
+        out.push_str("</p>")
+        if row.get("values") is .Some(values) {
+            let category=fields.get(id).unwrap_or(fields)
+            let labels=category.get("values").unwrap_or(category)
+            if !turnover_values(mut out,values,labels) {return false}
+        }
+        if row.get("readings") is .Some(readings) {
+            out.push_str("<p>Reported risers in inches · ")
+            if !turnover_flight(mut out,readings,"risers") {return false}
+            out.push_str("<br>Reported treads in inches · ")
+            if !turnover_flight(mut out,readings,"treads") {return false}
+            out.push_str("</p>")
+        }
+        if row.get("file") is .Some(file) {
+            if file.is_object() {
+                out.push_str("<small>Attachment · ")
+                turnover_property(mut out,file,"name")
+                out.push_str(" · SHA-256 ")
+                turnover_property(mut out,file,"digest")
+                out.push_str("</small>")
+            }
+        }
+    } else {
+        out.push_str("</small><p>")
+        turnover_property(mut out,task,"detail")
+        out.push_str("</p>")
+    }
+    out.push_str("</section>")
+    true
+}
+
+priv fn turnover_count(mut out:std.bytes.Bytes,row:std.json.DocNode,key:str) {
+    let value=row.get(key).unwrap_or(row)
+    fmt_uint(mut out,if value.is_array() {value.len()} else {value.as_u64().unwrap_or(0)})
+}
+
+priv fn turnover_status(mut out:std.bytes.Bytes,log:std.json.DocNode) {
+    out.push_str("<h2>Outstanding work</h2><p>")
+    turnover_count(mut out,log,"outstanding")
+    out.push_str(" outstanding records including ")
+    turnover_count(mut out,log,"blocked")
+    out.push_str(" open issues and ")
+    turnover_count(mut out,log,"stale")
+    out.push_str(" to recheck. ")
+    turnover_count(mut out,log,"failed")
+    out.push_str(" failed checks. ")
+    turnover_count(mut out,log,"pending")
+    out.push_str(" checks need input or professional review.</p>")
+    if log.get("next") is .Some(item) {
+        if item.is_object() {
+            out.push_str("<p>Next record · ")
+            turnover_property(mut out,item,"title")
+            out.push_str(" · ")
+            turnover_property(mut out,item,"role")
+            out.push_str("</p>")
+        }
+    }
+    out.push_str("<p>Records are supplied by the user. Confirm signatures, dates, superseded drawings and outstanding conditions against originals. File contents are kept separately.</p>")
+}
+
+priv fn turnover_findings(mut out:std.bytes.Bytes,checks:std.json.DocNode) {
+    out.push_str("<h2>Limited verification</h2>")
+    let rows=checks.elems()
+    while rows.next(checks) is .Some(check) {
+        out.push_str("<section><h3>")
+        turnover_state(mut out,coord_string(check,"state"))
+        turnover_property(mut out,check,"title")
+        out.push_str("</h3><p>")
+        turnover_property(mut out,check,"detail")
+        out.push_str("</p><small>")
+        turnover_property(mut out,check,"id")
+        out.push_str(" · ")
+        turnover_property(mut out,check,"ref")
+        let url=coord_string(check,"url")
+        if std.bytes.starts_with(std.bytes.of_str(url).view_of(),b"https://") {
+            out.push_str(" · <a rel=\"noreferrer\" href=\"")
+            register_escape(mut out,url)
+            out.push_str("\">Source</a>")
+        }
+        out.push_str("</small></section>")
+    }
+    out.push_str("</body></html>")
+}
+
+priv fn turnover_header(mut out:std.bytes.Bytes,meta:std.json.DocNode) {
+    out.push_str("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; base-uri &apos;none&apos;; form-action &apos;none&apos;\"><title>")
+    turnover_property(mut out,meta,"name")
+    out.push_str(" | Private project report</title><style>")
+    out.push_str("body{max-width:52rem;margin:auto;padding:2rem;font:16px/1.45 system-ui;color:#183332;overflow-wrap:anywhere}h1,h2{font-family:Georgia}h2{margin-top:2rem;color:#075747;break-after:avoid}h3,p{margin:.3rem 0}p{white-space:pre-wrap}small{color:#536664}")
+    out.push_str("section{padding:.8rem 0;border-top:1px solid #cdddde;break-inside:avoid}b{margin-right:.8rem;font:600 .9rem system-ui;color:#79501d}.blocked,.fail,.outdated,strong{color:#97311f}.recorded,.pass{color:#186250}@media print{body{padding:0;font-size:10pt}h2{margin-top:1rem}@page{margin:.65in}}")
+    out.push_str("</style><body><strong>Private record · Concept only · No approval for construction or occupancy</strong><h1>")
+    turnover_property(mut out,meta,"name")
+    out.push_str("</h1><p>")
+    turnover_property(mut out,meta,"location")
+    out.push_str(" · ")
+    turnover_property(mut out,meta,"jurisdiction")
+    out.push_str("</p><small>Revision ")
+    turnover_property(mut out,meta,"rev")
+    out.push_str(" · ")
+    turnover_property(mut out,meta,"date")
+    out.push_str(" · ")
+    turnover_property(mut out,meta,"policy")
+    out.push_str("<br>Design SHA-256 ")
+    turnover_property(mut out,meta,"hash")
+    out.push_str("</small><p>")
+    turnover_property(mut out,meta,"notes")
+    out.push_str("</p>")
+}
+
+@export("turnover_report")
+pub fn turnover_report(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=6 {return -1}
+    let meta=root.at(0).unwrap_or(root)
+    let log=root.at(1).unwrap_or(root)
+    let stages=root.at(2).unwrap_or(root)
+    let records=root.at(3).unwrap_or(root)
+    let fields=root.at(4).unwrap_or(root)
+    let checks=root.at(5).unwrap_or(root)
+    let states=log.get("states").unwrap_or(log)
+    if !meta.is_object() || !checks.is_array() || !states.is_array() || !stages.is_array() || states.len()!=stages.len() {return -1}
+    let hash=coord_string(meta,"hash")
+    let out=std.bytes.Bytes.new()
+    turnover_header(mut out,meta)
+    turnover_status(mut out,log)
+    for i in 0..states.len() {
+        let group=states.at(i).unwrap_or(states)
+        let stage=stages.at(i).unwrap_or(stages)
+        let entries=group.get("entries").unwrap_or(group)
+        let tasks=stage.get("tasks").unwrap_or(stage)
+        if !entries.is_array() || !tasks.is_array() || entries.len()!=tasks.len() {return -1}
+        out.push_str("<h2>")
+        turnover_property(mut out,group,"name")
+        out.push_str(" · ")
+        turnover_count(mut out,group,"recorded")
+        out.push_str(" of ")
+        fmt_uint(mut out,entries.len())
+        out.push_str(" on file</h2>")
+        for j in 0..entries.len() {
+            let entry=entries.at(j).unwrap_or(entries)
+            let task=tasks.at(j).unwrap_or(tasks)
+            if !turnover_record(mut out,entry,task,records,fields,hash) {return -1}
+        }
+    }
+    turnover_findings(mut out,checks)
+    fmt_finish(out,mut dst)
+}

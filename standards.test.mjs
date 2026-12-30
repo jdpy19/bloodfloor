@@ -106,7 +106,7 @@ test('source gaps remain explicit and agent packets cannot override the embedded
 test('the host aborts rejected Blood records before presenting an empty review',async()=>{
   const d=scoped('City of Noblesville'),hash=await basis(d);
   const rejected=name=>({...verify.blood,[name]:()=>-1});
-  assert.throws(()=>evaluate(rejected('standard_evidence'),d,hash),/Invalid evidence data/);
+  assert.throws(()=>evaluate(rejected('template_review'),d,hash),/Invalid evidence data/);
   for(const [name,message] of [['standard_assemble',/Invalid review data/],['standard_documents',/Invalid permit data/],['standard_rooms',/Invalid room data/]]){
     const check=Object.assign((input,key)=>verify(input,key),{blood:rejected(name)});
     assert.throws(()=>checkProject(d,hash,check),message);

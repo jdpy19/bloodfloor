@@ -26,10 +26,16 @@
         "engine/verification.blood",
         "domain/contract.js",
         "domain/review.js",
-        "engine/standards.blood"
+        "engine/standards.blood",
+        "engine/template_review.blood",
+        "engine/template_report.blood",
+        "engine/code_report.blood",
+        "engine/review_input.blood"
       ],
       "tests": [
-        "coordination.test.mjs"
+        "coordination.test.mjs",
+        "standards.test.mjs",
+        "studio-engine.test.mjs"
       ]
     },
     {
@@ -55,11 +61,17 @@
         "engine/check.blood",
         "engine/verification.blood",
         "domain/contract.js",
-        "engine/standards.blood"
+        "engine/standards.blood",
+        "engine/template_review.blood",
+        "engine/template_report.blood",
+        "engine/code_report.blood",
+        "engine/review_input.blood"
       ],
       "tests": [
         "regression.mjs",
-        "coordination.test.mjs"
+        "coordination.test.mjs",
+        "standards.test.mjs",
+        "studio-engine.test.mjs"
       ]
     },
     {
@@ -83,11 +95,17 @@
         "domain/verify.js",
         "engine/check.blood",
         "engine/verification.blood",
-        "engine/standards.blood"
+        "engine/standards.blood",
+        "engine/template_review.blood",
+        "engine/template_report.blood",
+        "engine/code_report.blood",
+        "engine/review_input.blood"
       ],
       "tests": [
         "regression.mjs",
-        "coordination.test.mjs"
+        "coordination.test.mjs",
+        "standards.test.mjs",
+        "studio-engine.test.mjs"
       ]
     },
     {
@@ -111,10 +129,16 @@
         "domain/verify.js",
         "engine/check.blood",
         "engine/verification.blood",
-        "engine/standards.blood"
+        "engine/standards.blood",
+        "engine/template_review.blood",
+        "engine/template_report.blood",
+        "engine/code_report.blood",
+        "engine/review_input.blood"
       ],
       "tests": [
-        "regression.mjs"
+        "regression.mjs",
+        "standards.test.mjs",
+        "studio-engine.test.mjs"
       ]
     },
     {
@@ -144,11 +168,17 @@
         "engine/measurement.blood",
         "engine/civil.blood",
         "engine/standards.blood",
-        "engine/worksheet.blood"
+        "engine/worksheet.blood",
+        "engine/template_review.blood",
+        "engine/template_report.blood",
+        "engine/code_report.blood",
+        "engine/review_input.blood"
       ],
       "tests": [
         "regression.mjs",
-        "engineering.test.mjs"
+        "engineering.test.mjs",
+        "standards.test.mjs",
+        "studio-engine.test.mjs"
       ]
     },
     {
@@ -206,7 +236,8 @@
         "engine/measurement.blood",
         "drawings/plot.js",
         "engine/standards.blood",
-        "engine/plot.blood"
+        "engine/plot.blood",
+        "engine/parcel_input.blood"
       ],
       "tests": [
         "regression.mjs",
@@ -437,12 +468,18 @@
         "engine/records.blood",
         "domain/review.js",
         "domain/permit.js",
-        "engine/standards.blood"
+        "engine/standards.blood",
+        "engine/review_input.blood",
+        "engine/permit.blood",
+        "engine/code_report.blood",
+        "engine/register.blood",
+        "engine/packet_view.blood"
       ],
       "tests": [
         "coordination.test.mjs",
         "field.test.mjs",
-        "standards.test.mjs"
+        "standards.test.mjs",
+        "native-workspace.test.mjs"
       ]
     },
     {
@@ -500,12 +537,18 @@
         "engine/records.blood",
         "domain/review.js",
         "domain/permit.js",
-        "engine/standards.blood"
+        "engine/standards.blood",
+        "engine/review_input.blood",
+        "engine/permit.blood",
+        "engine/code_report.blood",
+        "engine/register.blood",
+        "engine/packet_view.blood"
       ],
       "tests": [
         "coordination.test.mjs",
         "field.test.mjs",
-        "standards.test.mjs"
+        "standards.test.mjs",
+        "native-workspace.test.mjs"
       ]
     },
     {
@@ -542,14 +585,19 @@
         "engine/drawing_cad.blood",
         "drawings/geometry.js",
         "engine/drawing.blood",
-        "engine/revision.blood"
+        "engine/revision.blood",
+        "engine/format.blood",
+        "engine/template_report.blood",
+        "engine/worksheet_input.blood",
+        "engine/presentation.blood"
       ],
       "tests": [
         "blood.test.mjs",
         "regression.mjs",
         "engineering.test.mjs",
         "drawing-engine.test.mjs",
-        "revision.test.mjs"
+        "revision.test.mjs",
+        "native-drawings.test.mjs"
       ]
     },
     {
@@ -583,13 +631,19 @@
         "engine/print.blood",
         "engine/drawing_axon.blood",
         "engine/drawing_profiles.blood",
-        "engine/drawing_sheets.blood"
+        "engine/drawing_sheets.blood",
+        "engine/svg_plan.blood",
+        "engine/svg_projection.blood",
+        "engine/svg_plot.blood",
+        "engine/paper.blood",
+        "engine/model_sheets.blood"
       ],
       "tests": [
         "model.test.mjs",
         "drawings-quality.test.mjs",
         "drawing-engine.test.mjs",
-        "plot.test.mjs"
+        "plot.test.mjs",
+        "native-drawings.test.mjs"
       ]
     },
     {
@@ -614,11 +668,13 @@
         "engine/model.blood",
         "drawings/bim.js",
         "work-cli.mjs",
-        "engine/standards.blood"
+        "engine/standards.blood",
+        "engine/ifc.blood"
       ],
       "tests": [
         "regression.mjs",
-        "cli.test.mjs"
+        "cli.test.mjs",
+        "native-drawings.test.mjs"
       ]
     },
     {
@@ -646,12 +702,17 @@
         "engine/drawing_cad.blood",
         "drawings/geometry.js",
         "engine/drawing.blood",
-        "engine/plot.blood"
+        "engine/plot.blood",
+        "engine/cad_parser.blood",
+        "engine/dxf.blood",
+        "engine/dxf_model.blood"
       ],
       "tests": [
         "drawings-quality.test.mjs",
         "cli.test.mjs",
-        "drawing-engine.test.mjs"
+        "drawing-engine.test.mjs",
+        "cad-parser.test.mjs",
+        "native-drawings.test.mjs"
       ]
     },
     {
@@ -682,12 +743,19 @@
         "engine/standards.blood",
         "engine/history.blood",
         "domain/stages.json",
-        "engine/revision.blood"
+        "engine/revision.blood",
+        "engine/field_register.blood",
+        "engine/field_report.blood",
+        "engine/progress.blood",
+        "engine/permit.blood",
+        "engine/turnover.blood"
       ],
       "tests": [
         "model.test.mjs",
         "field.test.mjs",
-        "revision.test.mjs"
+        "revision.test.mjs",
+        "field-view.test.mjs",
+        "project-evidence.test.mjs"
       ]
     },
     {
@@ -719,12 +787,19 @@
         "engine/revision.blood",
         "domain/permit.js",
         "engine/records.blood",
-        "app/api/projects/route.ts"
+        "app/api/projects/route.ts",
+        "engine/field_register.blood",
+        "engine/field_report.blood",
+        "engine/progress.blood",
+        "engine/permit.blood",
+        "engine/turnover.blood"
       ],
       "tests": [
         "coordination.test.mjs",
         "field.test.mjs",
-        "revision.test.mjs"
+        "revision.test.mjs",
+        "field-view.test.mjs",
+        "project-evidence.test.mjs"
       ]
     },
     {
@@ -750,11 +825,18 @@
         "drawings/handover.js",
         "engine/standards.blood",
         "engine/history.blood",
-        "domain/stages.json"
+        "domain/stages.json",
+        "engine/field_register.blood",
+        "engine/field_report.blood",
+        "engine/progress.blood",
+        "engine/permit.blood",
+        "engine/turnover.blood"
       ],
       "tests": [
         "field.test.mjs",
-        "asbuilt.test.mjs"
+        "asbuilt.test.mjs",
+        "field-view.test.mjs",
+        "project-evidence.test.mjs"
       ]
     },
     {
@@ -785,11 +867,14 @@
         "app/standards.jsx",
         "engine/standards.blood",
         "domain/standards.json",
-        "domain/stages.json"
+        "domain/stages.json",
+        "engine/register.blood",
+        "engine/standards_view.blood"
       ],
       "tests": [
         "standards.test.mjs",
-        "test/standards-ui.test.mjs"
+        "test/standards-ui.test.mjs",
+        "native-editor.test.mjs"
       ]
     }
   ]

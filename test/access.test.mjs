@@ -43,7 +43,7 @@ test('managed configuration refuses ambiguous mode, mixed credentials, unsafe fi
   const {env,jwk,policy,accounts}=await managedFixture(t);
   assert.equal(managedConfig({}),undefined);
   for(const invalid of [
-    {BLOODFLOOR_DATA:'relative-dir'}, {BLOODFLOOR_MODE:'prod'}, {BLOODFLOOR_MODE:'local'}, {BLOODFLOOR_PASSWORD:'incompatible'},
+    {BLOODFLOOR_DATA:'relative-dir'}, {BLOODFLOOR_MODE:'prod'}, {BLOODFLOOR_MODE:['managed']}, {BLOODFLOOR_MODE:'local'}, {BLOODFLOOR_PASSWORD:'incompatible'},
     {BLOODFLOOR_ISSUER:'https://u:p@issuer.test'}, {BLOODFLOOR_ISSUER:'https://issuer.test?key=value'},
     {BLOODFLOOR_ORIGIN:'http://studio.example'}, {BLOODFLOOR_ORIGIN:'https://studio.example/subpath'},
     {BLOODFLOOR_JWKS:'relative.json'}, {BLOODFLOOR_AUDIENCE:''}
@@ -65,7 +65,8 @@ test('managed configuration refuses ambiguous mode, mixed credentials, unsafe fi
   chmodSync(env.BLOODFLOOR_TLS_KEY,0o640);
   assert.throws(()=>managedConfig(env),/Invalid managed/);
   chmodSync(env.BLOODFLOOR_TLS_KEY,0o600);
-  for(const invalid of [{accounts:[...accounts,accounts[0]]},{accounts:[{subject:'forbidden',notBefore:0,permissions:['admin']}]},{revoked:[0]}]){
+  for(const invalid of [{accounts:[...accounts,accounts[0]]},{accounts:[{subject:'forbidden',notBefore:0,permissions:['admin']}]},{revoked:[0]},
+    {accounts:[{...accounts[0],notBefore:'0'}]},{accounts:[{...accounts[0],permissions:[['studio']]}]}]){
     policy(invalid);
     assert.throws(()=>managedConfig(env),/Invalid managed/);
   }

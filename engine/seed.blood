@@ -1,0 +1,217 @@
+namespace fieldwork
+
+// BF-MODEL. Starter geometry derives only from the local inch template.
+// The object order, IDs and unknown properties are part of building/1.
+// Keep every spec explicitly provisional. No inferred capacity or bearing.
+priv fn seed_result(bytes:[u8], mut out:[u8]) -> i32 {
+    if bytes.len() >= out.len() { return -1 }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    out[bytes.len()] = 0
+    bytes.len().to_i32()
+}
+
+priv fn seed_zone(i:u64) -> (str,str) {
+    let names = [
+        ("primary","Primary"),("bath","Bath"),("closet","Closet"),("study","Study"),
+        ("kitchen","Kitchen"),("dining","Dining"),("foyer","Foyer"),("great","Great room"),
+        ("bed2","Bedroom 2"),("bed3","Bedroom 3"),("bath2","Bath 2"),("loft","Loft"),
+        ("westCloset","West closet"),("eastCloset","East closet"),("upperHall","Hall"),("landing","Landing")
+    ]
+    (names[i].0.clone(), names[i].1.clone())
+}
+
+@export("seed_labels")
+pub fn seed_labels(mut out:[u8]) -> i32 {
+    let data = std.bytes.Bytes.new()
+    data.push_str("[")
+    for i in 0u64..16u64 {
+        if i != 0 { data.push_str(",") }
+        let (id,name) = seed_zone(i)
+        data.push_str("[\"${id}\",\"${name}\"]")
+    }
+    data.push_str("]")
+    seed_result(data.view_of(),mut out)
+}
+
+priv fn seed_structure(p:[f64], g:[f64], mut data:std.bytes.Bytes) {
+    let w = p[0]
+    let d = p[1]
+    data.push_str("{\"version\":\"building/1\",\"levels\":[")
+    data.push_str("{\"id\":\"L1\",\"name\":\"Ground floor\",\"z\":0,\"height\":${p[8]}},")
+    data.push_str("{\"id\":\"L2\",\"name\":\"Upper floor\",\"z\":${p[7]},\"height\":${g[382]}}],")
+    data.push_str("\"assemblies\":[")
+    data.push_str("{\"id\":\"EXT\",\"name\":\"Exterior wall\",\"thickness\":${p[3]},\"spec\":\"Concept envelope. Specify structure, insulation, flashing and cladding.\"},")
+    data.push_str("{\"id\":\"INT\",\"name\":\"Partition\",\"thickness\":${g[383]},\"spec\":\"Nominal thickness. Confirm bearing and rating.\"},")
+    data.push_str("{\"id\":\"FLR\",\"name\":\"Floor zone\",\"thickness\":${g[15]},\"spec\":\"Floor zone allowance. Verify framing, services and finishes.\"},")
+    data.push_str("{\"id\":\"SLB\",\"name\":\"Base floor\",\"thickness\":${g[384]},\"spec\":\"Thickness is a placeholder. Foundation type and build-up unresolved.\"},")
+    data.push_str("{\"id\":\"RF\",\"name\":\"Roof zone\",\"thickness\":${g[385]},\"spec\":\"Illustrative zone. Verify framing, ventilation and roof covering.\"},")
+    data.push_str("{\"id\":\"PCH\",\"name\":\"Porch deck\",\"thickness\":${g[386]},\"spec\":\"Unverified deck build-up. Confirm support and weathering.\"}],")
+    data.push_str("\"floors\":[")
+    data.push_str("{\"id\":\"F1\",\"name\":\"Main\",\"level\":\"L1\",\"x\":0,\"y\":0,\"w\":${w},\"d\":${d},\"use\":\"Enclosed\",\"assembly\":\"SLB\"},")
+    data.push_str("{\"id\":\"F2\",\"name\":\"Upper\",\"level\":\"L2\",\"x\":0,\"y\":0,\"w\":${w},\"d\":${d},\"use\":\"Enclosed\",\"assembly\":\"FLR\"},")
+    data.push_str("{\"id\":\"F3\",\"name\":\"Porch\",\"level\":\"L1\",\"x\":${g[14]},\"y\":${d},\"w\":${g[387]},\"d\":${p[9]},\"use\":\"Porch\",\"assembly\":\"PCH\"}],")
+}
+
+priv fn seed_wall(g:[f64], mut data:std.bytes.Bytes, footings:bool) {
+    let sides = ["Interior","North","South","East","West"]
+    let first = true
+    for i in 0u64..18u64 {
+        let a = 212+3*i
+        let story = g[a].to_u64()
+        let face = g[a+2].to_u64()
+        if footings && (story != 1 || face == 0) { continue }
+        if !first { data.push_str(",") }
+        first = false
+        let prefix = if footings { "B" } else { "W" }
+        let axis = if g[a+1] == 0.0 { "X" } else { "Y" }
+        let k = 100+3*i
+        data.push_str("{\"id\":\"${prefix}${i+1}\",\"level\":\"L${story}\",\"axis\":\"${axis}\",")
+        data.push_str("\"x\":${g[k]},\"y\":${g[k+1]},\"length\":${g[k+2]},")
+        if footings {
+            data.push_str("\"base\":null,\"width\":null,\"depth\":null,\"spec\":\"Perimeter intent only. Design pending.\"}")
+        } else {
+            let assembly = if face == 0 { "INT" } else { "EXT" }
+            data.push_str("\"side\":\"${sides[face]}\",\"support\":\"Undetermined\",\"assembly\":\"${assembly}\"}")
+        }
+    }
+}
+
+priv fn seed_openings(g:[f64], mut data:std.bytes.Bytes) {
+    let kinds = ["Window","Door","Slider","Dormer","Passage"]
+    for i in 0u64..29u64 {
+        if i != 0 { data.push_str(",") }
+        let at = 266+4*i
+        let cut = 154+2*i
+        let host = g[at].to_u64()
+        let kind = kinds[g[at+1].to_u64()]
+        data.push_str("{\"id\":\"O${i+1}\",\"host\":\"W${host}\",\"offset\":${g[cut]},\"w\":${g[cut+1]},")
+        data.push_str("\"h\":${g[at+2]},\"sill\":${g[at+3]},\"type\":\"${kind}\",\"detail\":\"Verify dimensions and product\"}")
+    }
+}
+
+// Width, depth, split, exterior wall, hall, risers, tread, rise, height,
+// porch and roof pitch. Use the same grid and opening hosts as the drawings.
+@export("seed_model")
+pub fn seed_model(p:[f64], mut out:[u8]) -> i32 {
+    if p.len() != 11 { return -1 }
+    for v in p { if !v.is_finite() || v < 0.0 || v > 6000.0 { return -1 } }
+    if p[5] < 2.0 || p[5] > 60.0 || p[5] != std.f64.trunc(p[5]) { return -1 }
+    let g = [0.0f64;390]
+    if !geom_template(p[..9],mut g) { return -1 }
+    let data = std.bytes.Bytes.new()
+    seed_structure(p,g,mut data)
+    data.push_str("\"walls\":[")
+    seed_wall(g,mut data,false)
+    data.push_str("],\"openings\":[")
+    seed_openings(g,mut data)
+    data.push_str("],\"roofs\":[{\"id\":\"R1\",\"level\":\"L2\",\"x\":0,\"y\":0,\"w\":${p[0]},\"d\":${p[1]},")
+    data.push_str("\"shape\":\"Gable X\",\"pitch\":${p[10]},\"knee\":${g[388]},\"assembly\":\"RF\"}],")
+    data.push_str("\"stairs\":[{\"id\":\"ST1\",\"level\":\"L1\",\"to\":\"L2\",\"x\":${g[5]},\"y\":${g[7]},")
+    data.push_str("\"dir\":\"North\",\"risers\":${p[5]},\"width\":${g[389]},\"tread\":${p[6]}}],")
+    data.push_str("\"members\":[],\"footings\":[")
+    seed_wall(g,mut data,true)
+    data.push_str("],\"spaces\":[")
+    for i in 0u64..16u64 {
+        if i != 0 { data.push_str(",") }
+        let at = 36+4*i
+        let level = 1+i/8
+        let name = seed_zone(i).1
+        data.push_str("{\"id\":\"Z${i+1}\",\"level\":\"L${level}\",\"name\":\"${name}\",")
+        data.push_str("\"x\":${g[at]},\"y\":${g[at+1]},\"w\":${g[at+2]},\"d\":${g[at+3]}}")
+    }
+    data.push_str("]}")
+    // Validate the generated building with the edit contract before its
+    // first transfer. Preserve the validation diagnostic for the caller.
+    let doc=try {std.json.Doc.parse_bytes(data.view_of())?} catch {std.json.Bad{..}=>return -1}
+    let wire=Vec.new<f64>()
+    let ids=Vec.new<str>()
+    let error=model_pack(doc.root(),mut wire,mut ids)
+    if error!="" {return seed_result(std.json.encode(error),mut out)}
+    seed_result(data.view_of(),mut out)
+}
+
+// BF-DRAW. The geometric tape is a private implementation detail. Emit the
+// object API directly in its documented axis, opening and room order.
+priv fn seed_rows(mut out:std.bytes.Bytes,g:[f64],start:u64,width:u64,count:u64) {
+    out.push_byte(91)
+    for i in 0..count {
+        if i>0 {out.push_byte(44)}
+        out.push_byte(91)
+        for j in 0..width {
+            if j>0 {out.push_byte(44)}
+            out.push_str(report_scalar(g[start+width*i+j]))
+        }
+        out.push_byte(93)
+    }
+    out.push_byte(93)
+}
+
+priv fn seed_rooms(mut out:std.bytes.Bytes,g:[f64],start:u64) {
+    out.push_byte(91)
+    for i in start..start+8 {
+        if i>start {out.push_byte(44)}
+        let (id,name)=seed_zone(i)
+        let j=36+4*i
+        out.push_str("{\"id\":\"$id\",\"name\":\"$name\",")
+        svg_slots(mut out,b"\"x\":@,\"y\":@,\"w\":@,\"h\":@}",g[j..])
+    }
+    out.push_byte(93)
+}
+
+@export("seed_template")
+pub fn seed_template(p:[f64],mut dst:[u8]) -> i32 {
+    let g=[0.0f64;390]
+    if !geom_template(p,mut g) {return -1}
+    for n in g {if !n.is_finite() {return -1}}
+    let out=std.bytes.Bytes.with_capacity(4096)
+    svg_slots(mut out,b"{\"grid\":{\"a\":@,\"b\":@,\"m\":@,\"k\":@,\"q\":@,\"left\":@,\"bottom\":@,\"top\":@},",g)
+    svg_slots(mut out,b"\"upperGrid\":{\"a\":@,\"b\":@,\"e\":@,\"L\":@,\"B\":@,\"T\":@,\"dormers\":[@,@,@]},",
+        [g[8],g[9],g[10],g[5],g[6],g[7],g[11],g[12],g[13]])
+    out.push_str("\"openings\":{\"north\":")
+    seed_rows(mut out,g,16,2,3)
+    out.push_str(",\"south\":")
+    seed_rows(mut out,g,22,2,2)
+    out.push_str(",\"west\":")
+    seed_rows(mut out,g,26,2,3)
+    out.push_str(",\"east\":")
+    seed_rows(mut out,g,32,2,2)
+    out.push_str("},\"rooms\":")
+    seed_rooms(mut out,g,0)
+    out.push_str(",\"upperRooms\":")
+    seed_rooms(mut out,g,8)
+    out.push_str(",\"walls\":")
+    seed_rows(mut out,g,100,3,18)
+    out.push_str(",\"cuts\":")
+    seed_rows(mut out,g,154,2,29)
+    svg_slots(mut out,b",\"porchX\":@,\"floorZone\":@,\"axes\":",g[14..])
+    seed_rows(mut out,g,212,3,18)
+    out.push_str(",\"hosts\":")
+    seed_rows(mut out,g,266,4,29)
+    out.push_str(",\"allowances\":")
+    out.push_str(std.json.encode(g[382..].to_vec()))
+    out.push_byte(125)
+    seed_result(out.view_of(),mut dst)
+}
+
+test "starter IDs and host associations come from the shared template" {
+    let p:[f64;11] = [720.0,480.0,240.0,6.0,96.0,15.0,10.0,126.0,108.0,72.0,9.0]
+    let out = [0u8;32768]
+    let used = seed_model(p,mut out)
+    assert used > 0 && out[used.to_u64()] == 0
+    let doc = std.json.Doc.parse_bytes(out[..used.to_u64()])?
+    let root = doc.root()
+    assert root.get("walls").get()?.len() == 18
+    assert root.get("openings").get()?.len() == 29
+    assert root.get("spaces").get()?.len() == 16
+    assert root.get("footings").get()?.len() == 4
+    assert root.get("members").get()?.len() == 0
+    let porch = root.get("floors").get()?.at(2).get()?
+    assert porch.get("x").get()?.as_f64().get()? == 216.0
+    assert porch.get("assembly").get()?.as_str().get()? == "PCH"
+    assert seed_model(p,mut out[..1]) == -1
+    assert seed_model(p[..10],mut out) == -1
+    p[5] = 14.5
+    assert seed_model(p,mut out) == -1
+    p[5] = std.f64.NAN
+    assert seed_model(p,mut out) == -1
+}

@@ -2,8 +2,7 @@ namespace fieldwork
 
 // Building dimensions in inches. Keep the rise limit as a rational inequality.
 // Only ordinary, uniform, straight new interior stairs are in scope.
-@export("stair")
-pub fn stair(rise: f64, count: i32, tread: f64, key: i32) -> f64 {
+priv fn stair(rise: f64, count: i32, tread: f64, key: i32) -> f64 {
     if rise <= 0.0 || count < 2 || tread <= 0.0 { return -1.0 }
     let n = count.to_f64()
     match key {
@@ -21,8 +20,10 @@ pub fn stair(rise: f64, count: i32, tread: f64, key: i32) -> f64 {
 }
 
 // Rectangular floor with flat ceiling, after subtracting partitions.
-@export("room")
-pub fn room(w: f64, d: f64, h: f64, key: i32) -> f64 {
+priv fn room(w: f64, d: f64, h: f64, key: i32) -> f64 {
+    checked_room(w,d,h,key)
+}
+priv fn checked_room(w: f64, d: f64, h: f64, key: i32) -> f64 {
     if w <= 0.0 || d <= 0.0 || h <= 0.0 { return -1.0 }
     match key {
         0 => w * d / 144.0,
@@ -33,14 +34,12 @@ pub fn room(w: f64, d: f64, h: f64, key: i32) -> f64 {
     }
 }
 
-@export("roof")
-pub fn roof(depth: f64, rise: f64, pitch: f64) -> f64 {
+priv fn roof(depth: f64, rise: f64, pitch: f64) -> f64 {
     rise + 52.0 + depth * pitch / 24.0
 }
 
 // Site coordinates are in local feet. Positive y is south.
-@export("site")
-pub fn site(w: f64, d: f64, x: f64, y: f64, span: f64, depth: f64, porch: f64, key: i32) -> f64 {
+priv fn site(w: f64, d: f64, x: f64, y: f64, span: f64, depth: f64, porch: f64, key: i32) -> f64 {
     match key {
         0 => x,
         1 => w - x - span / 12.0,
@@ -52,8 +51,7 @@ pub fn site(w: f64, d: f64, x: f64, y: f64, span: f64, depth: f64, porch: f64, k
     }
 }
 
-@export("clearance")
-pub fn clearance(measured: f64, required: f64, uncertainty: f64) -> i32 {
+priv fn clearance(measured: f64, required: f64, uncertainty: f64) -> i32 {
     if uncertainty < 0.0 || required < 0.0 { return -1 }
     // Account for binary rounding at decimal foot boundaries.
     if measured + uncertainty < required - 0.0000000001 { return 0 }
@@ -61,16 +59,14 @@ pub fn clearance(measured: f64, required: f64, uncertainty: f64) -> i32 {
     2
 }
 
-@export("slope")
-pub fn slope(start: f64, end: f64, length: f64) -> f64 {
+priv fn slope(start: f64, end: f64, length: f64) -> f64 {
     if length <= 0.0 { return 0.0 }
     (end - start) * 100.0 / length
 }
 
 priv fn cross(x: f64, y: f64, u: f64, v: f64) -> f64 { x * v - y * u }
 
-@export("parcel_area")
-pub fn parcel_area(pts: [f64]) -> f64 { polygon_area(pts) }
+priv fn parcel_area(pts: [f64]) -> f64 { polygon_area(pts) }
 
 priv fn polygon_area(pts: [f64]) -> f64 {
     let n = pts.len()
@@ -85,8 +81,7 @@ priv fn polygon_area(pts: [f64]) -> f64 {
     if acc < 0.0 { -acc / 2.0 } else { acc / 2.0 }
 }
 
-@export("perimeter")
-pub fn perimeter(pts: [f64]) -> f64 {
+priv fn perimeter(pts: [f64]) -> f64 {
     let n = pts.len()
     if n < 6 || n % 2 != 0 { return -1.0 }
     let acc = 0.0
@@ -101,8 +96,7 @@ pub fn perimeter(pts: [f64]) -> f64 {
     acc
 }
 
-@export("inside")
-pub fn inside(pts: [f64], x: f64, y: f64) -> i32 { polygon_inside(pts,x,y) }
+priv fn inside(pts: [f64], x: f64, y: f64) -> i32 { polygon_inside(pts,x,y) }
 
 priv fn polygon_inside(pts: [f64], x: f64, y: f64) -> i32 {
     let n = pts.len()
@@ -122,8 +116,7 @@ priv fn polygon_inside(pts: [f64], x: f64, y: f64) -> i32 {
 }
 
 // Inclusive segment intersection. Treat boundary contact as a conflict for review.
-@export("intersects")
-pub fn intersects(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, dx: f64, dy: f64) -> i32 {
+priv fn intersects(ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64, dx: f64, dy: f64) -> i32 {
     if std.num.max(ax,bx) < std.num.min(cx,dx) || std.num.max(cx,dx) < std.num.min(ax,bx) { return 0 }
     if std.num.max(ay,by) < std.num.min(cy,dy) || std.num.max(cy,dy) < std.num.min(ay,by) { return 0 }
     let a = cross(bx - ax, by - ay, cx - ax, cy - ay)
@@ -159,8 +152,7 @@ test "boundary" {
 
 // Site visit records. Inputs are individual finished measurements in an ordinary
 // straight flight. The operation does not certify the source of measurements.
-@export("flight")
-pub fn flight(measures: [f64], key: i32) -> f64 {
+priv fn flight(measures: [f64], key: i32) -> f64 {
     if measures.len() == 0 { return -1.0 }
     let lo = measures[0]
     let hi = measures[0]
@@ -181,8 +173,7 @@ pub fn flight(measures: [f64], key: i32) -> f64 {
 }
 
 // Gross area under the main roof plane. No dormer or finish corrections.
-@export("head_area")
-pub fn head_area(w: f64, y: f64, length: f64, d: f64, pitch: f64, clear: f64) -> f64 {
+priv fn head_area(w: f64, y: f64, length: f64, d: f64, pitch: f64, clear: f64) -> f64 {
     if pitch <= 0.0 { return -1.0 }
     let margin = std.num.max(0.0, (clear - 52.0) * 12.0 / pitch)
     let extent = std.num.min(d - margin,y + length) - std.num.max(margin,y)
@@ -199,22 +190,19 @@ test "field_inspection" {
 
 // Single-family residential lot. Surveyor-reported distance and relative
 // positional accuracy are in feet. This is not a setback uncertainty.
-@export("survey_limit")
-pub fn survey_limit(distance: f64) -> f64 {
+priv fn survey_limit(distance: f64) -> f64 {
     if distance <= 0.0 { return -1.0 }
     0.13 + distance * 0.0001
 }
 
 // One 10 ft unobstructed, pervious transect starting at the foundation.
-@export("fall_inches")
-pub fn fall_inches(start: f64, end: f64) -> f64 {
+priv fn fall_inches(start: f64, end: f64) -> f64 {
     (start - end) * 12.0
 }
 
 // New rectangular escape windows above grade floor. Use verified net clear
 // dimensions at normal operating position. Glazing sizes are not valid inputs.
-@export("escape_window")
-pub fn escape_window(w: f64, h: f64, sill: f64, key: i32) -> f64 {
+priv fn escape_window(w: f64, h: f64, sill: f64, key: i32) -> f64 {
     if w <= 0.0 || h <= 0.0 || sill < 0.0 { return -1.0 }
     match key {
         0 => w * h / 144.0,
@@ -268,8 +256,8 @@ priv fn scaled_hypot(dx: f64, dy: f64) -> f64 {
 // BF-BLOOD. Increment on incompatible changes to the shared module contract.
 // The policy version of stored projects is independent of the transport ABI.
 @export("engine_abi")
-pub fn engine_abi() -> i32 { 6 }
+pub fn engine_abi() -> i32 { 7 }
 
 test "engine identifies the expected host contract" {
-    assert engine_abi() == 6
+    assert engine_abi() == 7
 }

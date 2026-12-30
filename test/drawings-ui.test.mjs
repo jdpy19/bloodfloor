@@ -89,6 +89,10 @@ test('Private set supports evidence, normalized pins, supersession and verified 
   await turn(()=>fireEvent.error(q('.fwPins img')));
   assert.ok(!q('.fwPins img'));
   const map=q('.fwPinMap');
+  for(const [width,height] of [[0,100],[100,0]]){
+    map.getBoundingClientRect=()=>({left:0,top:0,width,height});
+    await turn(()=>fireEvent.click(map,{clientX:110,clientY:90}));
+  }
   map.getBoundingClientRect=()=>({left:10,top:20,width:400,height:200});
   await turn(()=>fireEvent.click(map,{clientX:110,clientY:90}));
   assert.equal(field(/^Across/).value,'25');
@@ -294,6 +298,10 @@ test('Plan tracing rejects impossible scale, honors feet and only commits the se
   await until(()=>q('dialog img'));
   const image=q('dialog img').parentElement;
   const url=q('dialog img').src;
+  for(const [width,height] of [[0,100],[100,0]]){
+    image.getBoundingClientRect=()=>({left:0,top:0,width,height});
+    await turn(()=>fireEvent.click(image,{clientX:10,clientY:15}));
+  }
   image.getBoundingClientRect=()=>({width:800,height:600,left:0,top:0});
   const point=(x,y)=>turn(()=>fireEvent.click(image,{clientX:x,clientY:y}));
   await click('2×');
@@ -435,4 +443,21 @@ test('Removing a reference while reading its header cancels the pending preview'
   await turn(()=>header.resolve(bytes));
   assert.equal(objects.size,0);
   assert.equal(q('dialog img'),null);
+});
+
+test('Image calibration rechecks the live target at apply time',async t=>{
+  const {defaults}=await import('../domain/project.js');
+  const d={p:{...defaults}},applied=[];
+  await mounted(t,'trace',{d,apply:patch=>applied.push(patch)});
+  await file(q('input[type=file][hidden]'),png());
+  await until(()=>q('img[alt="Local plan for reference measurements"]'));
+  for(const [i,value] of [10,10,110,10,10,200,742,200].entries()){
+    await change(aria('ABCD'[i>>1]+' '+'XY'[i%2]+' pixels'),value);
+  }
+  await change(field(/^Known A/),100);
+  const button=btn('Apply 732″');
+  assert(!button.disabled);
+  d.p.width=732;
+  await click(button);
+  assert.deepEqual(applied,[]);
 });

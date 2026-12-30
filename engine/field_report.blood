@@ -1,0 +1,350 @@
+namespace fieldwork
+
+// BF-FIELD. A public report contains only aggregate findings. Private
+// names, notes and document identifiers are confined to the handover.
+priv fn register_kind(i:i32) -> str {
+    match i {
+        0 => "Design review",
+        1 => "Permit record",
+        2 => "Inspection",
+        3 => "As-built record",
+        4 => "Occupancy record",
+        5 => "Handover",
+        6 => "Request for information",
+        7 => "Change request",
+        8 => "Field discrepancy",
+        _ => "Punch item"
+    }
+}
+
+priv fn register_state(row:std.json.DocNode) -> str {
+    let state=coord_string(row,"status")
+    if state=="closed" {"Closed in log"} else if state=="hold" {"Hold"} else {"Open"}
+}
+
+priv fn register_detail(mut out:std.bytes.Bytes,summary:[f64],i:u64) {
+    if i==0 {
+        if summary[0]==0.0 {out.push_str("No current PDF sets indexed.");return}
+        out.push_str("Latest sets · ")
+        fmt_uint(mut out,summary[0].to_u64())
+        out.push_str(". Linked to a different design · ")
+        fmt_uint(mut out,summary[1].to_u64())
+        out.push_str(". Verify editions, contents and signatures with their issuers.")
+    } else if i==1 {
+        fmt_uint(mut out,summary[4].to_u64())
+        out.push_str(" holds recorded. Unreported work is outside this count.")
+    } else if i==2 {
+        fmt_uint(mut out,summary[5].to_u64())
+        out.push_str(" tickets refer to an earlier design or superseded PDF.")
+    } else if i==3 {
+        out.push_str("Outstanding tickets · ")
+        fmt_uint(mut out,summary[3].to_u64())
+        out.push_str(" / Unresolved discrepancies · ")
+        fmt_uint(mut out,summary[7].to_u64())
+        out.push_str(" / Overdue · ")
+        fmt_uint(mut out,summary[6].to_u64())
+        out.push_byte(46)
+    } else {
+        fmt_uint(mut out,summary[8+i].to_u64())
+        out.push_str(" current closures with a source attachment. Confirm scope, authenticity and applicability with the responsible party.")
+    }
+}
+
+priv fn register_findings(mut out:std.bytes.Bytes,summary:[f64],states:[i32],html:bool) {
+    let keys=["SETS","HOLDS","CURRENT","OUTSTANDING","REVIEW","PERMIT","INSPECTION","ASBUILT","OCCUPANCY","HANDOVER"]
+    let titles=["Drawing register","Reported holds","Record links","Outstanding work"]
+    let labels=["unknown","review","fail","pass"]
+    if !html {out.push_str("{\"checks\":[")}
+    for i in 0..10 {
+        if html {out.push_str("<section><strong>")}
+        else {
+            if i>0 {out.push_byte(44)}
+            out.push_str("{\"id\":\"LOG-")
+            out.push_str(keys[i])
+            out.push_str("\",\"title\":\"")
+        }
+        if i<4 {out.push_str(titles[i])}
+        else {
+            out.push_str(register_kind(i.to_i32()-4))
+            out.push_str(" evidence")
+        }
+        out.push_str(if html {" · "} else {"\",\"state\":\""})
+        out.push_str(labels[states[i].to_u64()])
+        out.push_str(if html {"</strong><p>"} else {"\",\"detail\":\""})
+        register_detail(mut out,summary,i)
+        if html {out.push_str("</p></section>")}
+        else {out.push_str("\",\"ref\":\"Private register · User-reported records\"}")}
+    }
+    if html {return}
+    out.push_str("],\"approval\":false")
+    let names=["sets","plansToCheck","tickets","active","holds","recheck","overdue","discrepancies"]
+    for i in 0..8 {
+        out.push_str(",\"")
+        out.push_str(names[i])
+        out.push_str("\":")
+        fmt_uint(mut out,summary[i].to_u64())
+    }
+    out.push_byte(125)
+}
+
+priv fn register_escape(mut out:std.bytes.Bytes,value:str) {
+    fmt_escape(mut out,std.bytes.of_str(value).view_of())
+}
+
+priv fn register_link(mut out:std.bytes.Bytes,file:std.json.DocNode,title:str,page:u64,linked:bool) {
+    if linked {
+        out.push_str("<a href=\"")
+        let kind=checked_service_type(std.bytes.of_str(coord_string(file,"type")).view_of())
+        archive_link(mut out,std.bytes.of_str(coord_string(file,"id")).view_of(),kind)
+        if page>0 {out.push_str("#page=");fmt_uint(mut out,page)}
+        out.push_str("\">")
+    }
+    register_escape(mut out,title)
+    if linked {out.push_str("</a>")}
+}
+
+priv fn register_original(mut out:std.bytes.Bytes,file:std.json.DocNode,linked:bool) {
+    out.push_str("<p>Original · ")
+    register_link(mut out,file,coord_string(file,"name"),0,linked)
+    out.push_str(" · ")
+    fmt_uint(mut out,register_num(file,"size").to_u64())
+    out.push_str(" bytes<br>SHA-256 · <code>")
+    out.push_str(coord_string(file,"digest"))
+    out.push_str("</code></p>")
+}
+
+priv fn register_drawings(mut out:std.bytes.Bytes,plans:std.json.DocNode,editions:[f64],linked:bool) {
+    let labels=["","","Superseded","Recheck design","Confirm edition with issuer"]
+    if plans.len()==0 {out.push_str("<p>No sets indexed.</p>")}
+    for i in 0..plans.len() {
+        let plan=plans.at(i).unwrap_or(plans)
+        let file=plan.get("file").unwrap_or(plan)
+        out.push_str("<section><strong>")
+        register_escape(mut out,coord_string(plan,"title"))
+        out.push_str(" · ")
+        register_escape(mut out,coord_string(plan,"edition"))
+        out.push_str(" · ")
+        out.push_str(coord_string(plan,"date"))
+        out.push_str("</strong><p><b>")
+        out.push_str(labels[editions[i].to_u64()])
+        out.push_str("</b></p>")
+        register_original(mut out,file,linked)
+        out.push_str("<small>Design · ")
+        out.push_str(coord_string(plan,"basis"))
+        out.push_str("</small>")
+        let pages=plan.get("pages").unwrap_or(plan)
+        let items=pages.elems()
+        while items.next(pages) is .Some(sheet) {
+            let page=register_num(sheet,"page").to_u64()
+            out.push_str("<p>")
+            register_link(mut out,file,coord_string(sheet,"code"),page,linked)
+            out.push_str(" · ")
+            register_escape(mut out,coord_string(sheet,"title"))
+            out.push_str(" · p. ")
+            fmt_uint(mut out,page)
+            out.push_str("</p>")
+        }
+        out.push_str("</section>")
+    }
+}
+
+priv fn register_entry(mut out:std.bytes.Bytes,plans:std.json.DocNode,row:std.json.DocNode,linked:bool) {
+    out.push_str("<section><strong>Entry ")
+    fmt_uint(mut out,register_num(row,"id").to_u64())
+    out.push_str(" · ")
+    out.push_str(coord_string(row,"date"))
+    out.push_str(" · ")
+    out.push_str(register_state(row))
+    out.push_str("</strong><p>")
+    register_escape(mut out,coord_string(row,"owner"))
+    let due=coord_string(row,"due")
+    if due!="" {out.push_str(" · Due ");out.push_str(due)}
+    let reference=coord_string(row,"reference")
+    if reference!="" {out.push_str(" · ");register_escape(mut out,reference)}
+    out.push_str("</p><p>")
+    register_escape(mut out,coord_string(row,"note"))
+    out.push_str("</p>")
+    let pos=register_plan(plans,plans.len(),row.get("plan").unwrap_or(row))
+    if pos<plans.len() {
+        let plan=plans.at(pos).unwrap_or(plans)
+        let file=plan.get("file").unwrap_or(plan)
+        let number=register_num(row,"page").to_u64()
+        let code=register_page(plan,row.get("page").unwrap_or(row))
+        out.push_str("<p>")
+        register_escape(mut out,coord_string(plan,"title"))
+        out.push_str(" · ")
+        register_escape(mut out,coord_string(plan,"edition"))
+        out.push_str(" · ")
+        register_link(mut out,file,code,number,linked)
+        out.push_str(" · PDF page ")
+        fmt_uint(mut out,number)
+        let pin=row.get("pin").unwrap_or(row)
+        if pin.is_array() {
+            out.push_str(" · Pin ")
+            out.push_bytes(pin.at(0).unwrap_or(pin).raw_bytes())
+            out.push_str("% across / ")
+            out.push_bytes(pin.at(1).unwrap_or(pin).raw_bytes())
+            out.push_str("% down")
+        }
+        out.push_str("</p>")
+    }
+    let file=row.get("file").unwrap_or(row)
+    if file.is_object() {register_original(mut out,file,linked)}
+    out.push_str("<small>Linked design · ")
+    out.push_str(coord_string(row,"basis"))
+    out.push_str("</small></section>")
+}
+
+// Ticket order follows the same review queue as the browser. Build a
+// reverse index so printing all entries takes one pass over each chain.
+priv fn register_tickets(mut out:std.bytes.Bytes,plans:std.json.DocNode,events:std.json.DocNode,table:[f64],linked:bool) {
+    let next:[u64;501]=[0;501]
+    let head:[u64;501]=[0;501]
+    for i in 0..events.len() {
+        let id=events.len()-i
+        let ticket=register_num(events.at(id-1).unwrap_or(events),"ticket").to_u64()
+        next[id]=head[ticket]
+        head[ticket]=id
+    }
+    if table[0]==0.0 {out.push_str("<p>No entries.</p>")}
+    for i in 0..table[0].to_u64() {
+        let row=events.at(table[1+i*2].to_u64()).unwrap_or(events)
+        let flags=table[2+i*2].to_i32()
+        let ticket=register_num(row,"ticket").to_u64()
+        out.push_str("<h3>#")
+        fmt_uint(mut out,ticket)
+        out.push_str(" · ")
+        out.push_str(register_kind(register_category(coord_string(row,"kind"))))
+        out.push_str(" · ")
+        register_escape(mut out,coord_string(row,"title"))
+        out.push_str("</h3><b>")
+        if flags&1!=0 {out.push_str("Recheck · ")}
+        if flags&4!=0 {out.push_str("Overdue · ")}
+        out.push_str(register_state(row))
+        out.push_str("</b>")
+        let id=head[ticket]
+        while id>0 {
+            register_entry(mut out,plans,events.at(id-1).unwrap_or(events),linked)
+            id=next[id]
+        }
+    }
+}
+
+priv fn register_intro(mut out:std.bytes.Bytes,today:str,hash:str,summary:[f64],linked:bool) {
+    out.push_str("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src &apos;none&apos;;style-src &apos;unsafe-inline&apos;\"><title>Private field register</title>")
+    out.push_str("<style>body{margin:2rem auto;max-width:54rem;padding:0 1rem;font:16px/1.48 system-ui;color:#143730;overflow-wrap:anywhere}h1,h2{font-family:Georgia}h2,h3{break-after:avoid}section{padding:.65rem 0;border-top:1px solid #ccdeda;break-inside:avoid}p{white-space:pre-wrap;margin:.35rem 0}small,code{color:#45615b}b{color:#9b4019}@media print{body{margin:0;padding:0;font-size:10pt}@page{margin:.65in}}</style>")
+    out.push_str("<body><b>Private snapshot · Verify original documents before use. No permit, signature or release is issued here.</b><h1>Field register</h1><p>")
+    out.push_str(today)
+    out.push_str(" · ")
+    fmt_uint(mut out,summary[3].to_u64())
+    out.push_str(" outstanding · ")
+    fmt_uint(mut out,summary[4].to_u64())
+    out.push_str(" on hold · ")
+    fmt_uint(mut out,summary[5].to_u64())
+    out.push_str(" to recheck</p><small>Design · ")
+    register_escape(mut out,hash)
+    out.push_str("</small><p>Sheet references and pins are manually entered. Pins use percentages measured from the top left corner. ")
+    if linked {out.push_str("Keep this index with the files folder. The archive includes superseded editions and is unencrypted.")}
+    else {out.push_str("Keep original files separately.")}
+    out.push_str(" This snapshot may become outdated.</p><h2>Drawing index</h2>")
+}
+
+priv fn register_bit(value:bool) -> f64 {if value {1.0} else {0.0}}
+
+// 0 browser row positions, 1 aggregate JSON, 2 private HTML, 3 private
+// HTML with generated links. Validate the record before using any index
+// or interpolating dates, UUIDs, hashes or numeric values into markup.
+@export("field_publish")
+pub fn field_publish(raw:[u8],mode:i32,mut dst:[u8]) -> i32 {
+    if mode<0 || mode>3 || raw.len()>510000 {return -1}
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !coord_exact(root,["data","hash","today"]) {return -1}
+    let data=root.get("data").unwrap_or(root)
+    let hash=coord_string(root,"hash")
+    let today=register_day(root,"today")
+    let files:[f64;17]=[0.0;17]
+    let status=field_register(data.raw_bytes(),today,false,mut files)
+    if status!=0 {return -status}
+    let plans=data.get("plans").unwrap_or(data)
+    let events=data.get("events").unwrap_or(data)
+    let editions:[f64;16]=[0.0;16]
+    let rows:[f64;3500]=[0.0;3500]
+    let table:[f64;1001]=[0.0;1001]
+    for i in 0..plans.len() {
+        let plan=plans.at(i).unwrap_or(plans)
+        let id=plan.get("file").unwrap_or(plan).get("id").unwrap_or(plan)
+        let old=false
+        for j in (i+1)..plans.len() {
+            let other=plans.at(j).unwrap_or(plans)
+            if rev_same(id,other.get("replaces").unwrap_or(other)) {old=true}
+        }
+        editions[i]=record_plan(1,1,register_bit(old).to_i32(),register_bit(coord_string(plan,"basis")==hash).to_i32()).to_f64()
+    }
+    for i in 0..events.len() {
+        let row=events.at(i).unwrap_or(events)
+        let pos=register_plan(plans,plans.len(),row.get("plan").unwrap_or(row))
+        let state=coord_string(row,"status")
+        rows[i*7]=register_num(row,"ticket")
+        rows[i*7+1]=register_bit(coord_string(row,"basis")==hash)
+        rows[i*7+2]=register_bit(pos<plans.len() && editions[pos]==2.0)
+        rows[i*7+3]=register_bit(pos<plans.len() && editions[pos]==3.0)
+        rows[i*7+4]=register_bit(state=="closed")
+        rows[i*7+5]=std.num.max(register_day(row,"due"),0).to_f64()
+        rows[i*7+6]=register_bit(state=="hold")
+    }
+    if history_rows(rows[..events.len()*7],today,mut table)!=1 {return -1}
+    let out=std.bytes.Bytes.new()
+    let count=table[0].to_u64()
+    if mode==0 {
+        out.push_byte(91)
+        for i in 0..count {
+            if i!=0 {out.push_byte(44)}
+            out.push_byte(91)
+            fmt_uint(mut out,table[1+i*2].to_u64())
+            out.push_byte(44)
+            fmt_uint(mut out,table[2+i*2].to_u64())
+            out.push_byte(93)
+        }
+        out.push_byte(93)
+        return fmt_finish(out,mut dst)
+    }
+    let flags:[f64;2000]=[0.0;2000]
+    for i in 0..count {
+        let row=events.at(table[1+i*2].to_u64()).unwrap_or(events)
+        let kind=register_category(coord_string(row,"kind"))
+        flags[4*i]=table[2+i*2]
+        flags[4*i+1]=register_bit(coord_string(row,"status")=="hold")
+        flags[4*i+2]=register_bit(kind==8)
+        flags[4*i+3]=if kind<6 {kind.to_f64()} else {-1.0}
+    }
+    let summary:[f64;18]=[0.0;18]
+    if record_summary(editions[..plans.len()],flags[..count*4],mut summary)!=1 {return -1}
+    let states:[i32;10]=[0;10]
+    for i in 0..10 {
+        let value=summary[8+i].to_i32()
+        states[i]=if i<4 {value} else {record_document(value)}
+    }
+    if mode==1 {register_findings(mut out,summary,states,false)}
+    else {
+        let linked=mode==3
+        register_intro(mut out,coord_string(root,"today"),hash,summary,linked)
+        register_drawings(mut out,plans,editions,linked)
+        out.push_str("<h2>Ticket history</h2>")
+        register_tickets(mut out,plans,events,table,linked)
+        out.push_str("<h2>Manual checks</h2>")
+        register_findings(mut out,summary,states,true)
+        out.push_str("</body></html>")
+    }
+    fmt_finish(out,mut dst)
+}
+
+test "register publication requires validated input and a recognizable output mode" {
+    let dst:[u8;12]=[0;12]
+    let raw=b"{\"data\":{\"plans\":[],\"events\":[]},\"hash\":\"\",\"today\":\"2026-01-02\"}"
+    assert field_publish(raw,0,mut dst)==3
+    assert std.bytes.eq(dst[..2],b"[]")
+    assert field_publish(raw,1,mut dst)>1000
+    assert field_publish(raw,4,mut dst)<0
+    assert field_publish(b"{}",2,mut dst)<0
+}

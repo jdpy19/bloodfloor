@@ -1,0 +1,448 @@
+namespace fieldwork
+
+// BF-DRAW / NIST SP 800-53 AC-4. Derive both the host projection and
+// publishing checks from one explicit field list. New columns default
+// to private. User labels, specifications and datums are never copied.
+priv const GALLERY_KINDS:[u64;8]=[0,9,1,2,3,4,5,8]
+
+priv fn gallery_keys(kind:u64) -> Vec<str> {
+    match kind {
+        0=>["z","height"].to_vec(),
+        9=>["thickness"].to_vec(),
+        1=>["x","y","w","d","use"].to_vec(),
+        2=>["axis","x","y","length","side","support"].to_vec(),
+        3=>["type","offset","w","h","sill"].to_vec(),
+        4=>["x","y","w","d","shape","pitch","knee"].to_vec(),
+        5=>["x","y","dir","width","risers","tread"].to_vec(),
+        _=>["x","y","w","d"].to_vec()
+    }
+}
+
+@export("gallery_fields")
+pub fn gallery_fields(mut out:[u8]) -> i32 {
+    let data=std.bytes.Bytes.new()
+    data.push_byte(123)
+    for kind in GALLERY_KINDS {
+        if kind!=0 {data.push_byte(44)}
+        data.push_str(std.json.encode(model_group(kind)))
+        // Include only the required reference keys for this collection.
+        // Empty slots stay null without reading any property on the row.
+        let refs=["id","","","",""]
+        if kind==3 {refs[3]="host"}
+        else if kind!=0 && kind!=9 {refs[1]="level"}
+        if kind==1 || kind==2 || kind==4 {refs[2]="assembly"}
+        if kind==5 {refs[4]="to"}
+        data.push_str(":[")
+        data.push_str(std.json.encode(gallery_keys(kind)))
+        data.push_byte(44)
+        data.push_str(std.json.encode(refs.to_vec()))
+        data.push_byte(93)
+    }
+    data.push_byte(125)
+    seed_result(data.view_of(),mut out)
+}
+
+// Raw values are positional, never key/value spreads. Only exact enum
+// members and finite dimensions can become public geometry. The project
+// elevation becomes a new relative z in gallery_map.
+priv fn gallery_geometry_row(values:std.json.DocNode,keys:[str],cols:[ModelColumn],mut out:std.bytes.Bytes) -> bool {
+    if !values.is_array() || values.len()!=keys.len() {return false}
+    for i in 0..keys.len() {
+        let key=keys[i]
+        let value=values.at(i).unwrap_or(values)
+        let accepted=false
+        for c in cols {
+            if c.key!=key {continue}
+            if c.kind==MODEL_CHOICE {
+                let text=value.as_str().unwrap_or("")
+                for option in c.choices {if text==option {accepted=true;break}}
+            } else if c.kind>=0 {accepted=value.as_f64().unwrap_or(std.f64.NAN).is_finite()}
+            break
+        }
+        if !accepted {return false}
+        if key!="z" {
+            out.push_str(",\"$key\":")
+            out.push_bytes(value.raw_bytes())
+        }
+    }
+    true
+}
+
+@export("gallery_geometry")
+pub fn gallery_geometry(packet:[u8]) -> bool {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return false}
+    let root=doc.root()
+    let name=eng_label(root,0)
+    for kind in GALLERY_KINDS {
+        if name==model_group(kind) {
+            let out=std.bytes.Bytes.new()
+            let keys=gallery_keys(kind)
+            let cols=model_columns(kind)
+            return gallery_geometry_row(root.at(1).unwrap_or(root),keys.view_of(),cols.view_of(),mut out)
+        }
+    }
+    false
+}
+
+priv fn gallery_z(levels:std.json.DocNode, index:u64) -> f64 {
+    let row = levels.at(index).unwrap_or(levels)
+    row.at(5).unwrap_or(row).at(0).unwrap_or(row).as_f64().unwrap_or(std.f64.NAN)
+}
+
+// Order stories by elevation and retain input order on equal elevations.
+// A tall structure may need a negative lower story to stay in the valid
+// interval. Remove the project datum without changing floor separation.
+priv fn gallery_stories(levels:std.json.DocNode, mut order:[u64]) -> f64 {
+    let n = levels.len()
+    if !levels.is_array() || n == 0 || n > order.len() { return std.f64.NAN }
+    for i in 0..n {
+        let z = gallery_z(levels,i)
+        if !ge_bound(z,-1200.0,3600.0,false) { return std.f64.NAN }
+        let at = i
+        while at > 0 && gallery_z(levels,order[at-1]) > z {
+            order[at] = order[at-1]
+            at -= 1
+        }
+        order[at] = i
+    }
+    std.num.max(gallery_z(levels,order[0]),gallery_z(levels,order[n-1])-3600.0)
+}
+
+// Rows carry only [id, level, assembly, host, to, projected values].
+// Use private identifiers only as lookup keys. Output contains generated
+// aliases, neutral labels, relative elevations and checked geometry.
+priv fn gallery_map(packet:[u8],mut data:std.bytes.Bytes) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(packet)? } catch { std.json.Bad{..} => return false }
+    let root = doc.root()
+    let prefixes = ["L","A","F","W","O","R","ST","Z"]
+    if !root.is_object() || root.len() != 8 { return false }
+    let levels = root.get("levels").unwrap_or(root)
+    let order = [0u64;6]
+    let datum = gallery_stories(levels,mut order)
+    if !datum.is_finite() { return false }
+    let ids = Map.new<str,str>()
+    data.push_str("{\"version\":\"building/1\",\"members\":[],\"footings\":[]")
+    for k in 0u64..8u64 {
+        let kind = GALLERY_KINDS[k]
+        let name = model_group(kind)
+        let keys = gallery_keys(kind)
+        let cols = model_columns(kind)
+        let rows = root.get(name).unwrap_or(root)
+        if !rows.is_array() || rows.len() > ge_limit(kind) { return false }
+        data.push_byte(44)
+        data.push_str("\"${name}\":[")
+        for i in 0..rows.len() {
+            let index = if k == 0 { order[i] } else { i }
+            let row = rows.at(index).unwrap_or(root)
+            if !row.is_array() || row.len() != 6 { return false }
+            let id = json_cell(row,0)
+            if !ge_identifier(std.bytes.of_str(id).view_of()) || ids.lookup(id).is_some() { return false }
+            let alias = "${prefixes[k]}${i+1}"
+            ids.insert(id,alias.clone())
+            if i != 0 { data.push_str(",") }
+            data.push_str("{\"id\":\"${alias}\"")
+            let values=row.at(5).unwrap_or(row)
+            if !gallery_geometry_row(values,keys.view_of(),cols.view_of(),mut data) {return false}
+            if k == 0 {
+                let z = gallery_z(levels,index)-datum
+                data.push_str(",\"name\":\"Level ${i+1}\",\"z\":${z}")
+            } else if k == 1 {
+                data.push_str(",\"name\":\"Study ${i+1}\",\"spec\":\"Study ${i+1}\"")
+            } else {
+                let host = k == 4
+                let key = json_cell(row,if host { 3 } else { 1 })
+                let target = ids.lookup(key).unwrap_or("")
+                if target == "" { return false }
+                if host {
+                    data.push_str(",\"host\":\"${target}\",\"detail\":\"Study ${i+1}\"")
+                } else {
+                    data.push_str(",\"level\":\"${target}\"")
+                }
+                if k == 2 || k == 3 || k == 5 {
+                    let assembly = ids.lookup(json_cell(row,2)).unwrap_or("")
+                    if assembly == "" { return false }
+                    data.push_str(",\"assembly\":\"${assembly}\"")
+                }
+                if k == 2 { data.push_str(",\"name\":\"Study ${i+1}\"") }
+                if k == 6 {
+                    let to = ids.lookup(json_cell(row,4)).unwrap_or("")
+                    if to == "" || to == target { return false }
+                    data.push_str(",\"to\":\"${to}\"")
+                }
+                if k == 7 { data.push_str(",\"name\":\"Room ${i+1}\"") }
+            }
+            data.push_str("}")
+        }
+        data.push_str("]")
+    }
+    data.push_str("}")
+    true
+}
+
+// Only elevations, floor plans and roof plans, in that order. A newly
+// introduced schedule cannot appear simply by being adjacent in the set.
+priv fn gallery_pages(packet:[u8], mut out:[f64]) -> i32 {
+    let doc = try { std.json.Doc.parse_bytes(packet)? } catch { std.json.Bad{..} => return -1 }
+    let codes = doc.root()
+    if !codes.is_array() || codes.len() > out.len() { return -1 }
+    let count = 0u64
+    for prefix in ["A2","A1","A3"] {
+        let items = codes.elems()
+        let index = 0u64
+        while items.next(codes) is .Some(row) {
+            let value = row.as_str().unwrap_or("")
+            let code = std.bytes.of_str(value)
+            let bytes = code.view_of()
+            if bytes.len() == 4 && std.bytes.starts_with(bytes,std.bytes.of_str(prefix).view_of()) &&
+                bytes[2] >= 48 && bytes[2] <= 57 && bytes[3] >= 48 && bytes[3] <= 57 {
+                out[count] = index.to_f64()
+                count += 1
+            }
+            index += 1
+        }
+    }
+    count.to_i32()
+}
+
+test "gallery admits only numbered elevations, floor and roof plans" {
+    let out = [0.0f64;10]
+    let used = gallery_pages(b"[\"A101\",\"A302\",\"A2xx\",\"A2\",\"A201\",\"A401\",\"B201\",\"A201X\",\"A102\",\"A203\"]",mut out)
+    assert used == 5
+    assert out[0] == 4.0 && out[1] == 9.0 && out[2] == 0.0 && out[3] == 8.0 && out[4] == 1.0
+    assert gallery_pages(b"{}",mut out) == -1
+    assert gallery_pages(b"[\"A101\"]",mut out[..0]) == -1
+}
+
+test "gallery reorders levels and rewrites aliases without publishing labels" {
+    let data = b"{\"levels\":[[\"PRIVATE2\",null,null,null,null,[3600,96]],[\"PRIVATE1\",null,null,null,null,[-1200,108]]],\"assemblies\":[],\"floors\":[],\"walls\":[],\"openings\":[],\"roofs\":[],\"stairs\":[[\"PRIVATE3\",\"PRIVATE1\",null,null,\"PRIVATE2\",[2,3,\"North\",42,16,10]]],\"spaces\":[]}"
+    let out=std.bytes.Bytes.new()
+    assert gallery_map(data,mut out)
+    let doc=std.json.Doc.parse_bytes(out.view_of())?
+    let levels = doc.root().get("levels").get()?
+    assert levels.at(0).get()?.get("height").get()?.as_u64().get()? == 108
+    assert levels.at(0).get()?.get("z").get()?.as_f64().get()? == -1200.0
+    let stairs = doc.root().get("stairs").get()?.at(0).get()?
+    assert stairs.get("id").get()?.as_str().get()? == "ST1"
+    assert stairs.get("level").get()?.as_str().get()? == "L1"
+    assert stairs.get("to").get()?.as_str().get()? == "L2"
+    assert !gallery_map(b"{}",mut out)
+    assert !gallery_map(b"?",mut out)
+}
+
+// BF-DRAW. The self-contained gallery receives only projected sheets from
+// publicModel. Codes must come from the numbered drawing sequence above.
+// Retain the drawing order within each group. Convert the generated level
+// suffix only at the end of the title and escape the entire accessible label.
+priv fn gallery_label(mut dst:std.bytes.Bytes, title:[u8]) {
+    let i=title.len()
+    while i>0 && title[i-1]>=48 && title[i-1]<=57 {i-=1}
+    let prefix=std.bytes.of_str(" · L")
+    if i<title.len() && i>=prefix.len() && std.bytes.eq(title[i-prefix.len()..i],prefix.view_of()) {
+        fmt_escape(mut dst,title[..i-prefix.len()])
+        dst.push_str(" · Level ")
+        dst.push_bytes(title[i..])
+    } else {fmt_escape(mut dst,title)}
+}
+
+// Strip model-selection handles from generated art. A missing closing
+// quote invalidates the whole export, never return a partial drawing.
+priv fn gallery_art(mut dst:std.bytes.Bytes,art:[u8]) -> bool {
+    let tag=b" data-entity=\""
+    let i=0u64
+    let first=0u64
+    while i<art.len() {
+        if art[i]==32 && std.bytes.starts_with(art[i..],tag) {
+            dst.push_bytes(art[first..i])
+            i+=tag.len()
+            while i<art.len() && art[i]!=34 {i+=1}
+            if i==art.len() {return false}
+            i+=1
+            first=i
+        } else {i+=1}
+    }
+    dst.push_bytes(art[first..])
+    true
+}
+
+priv fn gallery_head(mut out:std.bytes.Bytes) {
+    out.push_str("<!doctype html>\n")
+    out.push_str("<html lang=\"en\">\n")
+    out.push_str("<head>\n")
+    out.push_str("<meta charset=\"utf-8\">\n")
+    out.push_str("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
+    out.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\">\n")
+    out.push_str("<meta name=\"referrer\" content=\"no-referrer\">\n")
+    out.push_str("<title>Bloodfloor Studio · House studies</title>\n")
+    out.push_str("<style>\n")
+    out.push_str("*{box-sizing:border-box}\n")
+    out.push_str(":root{color-scheme:light;--ink:#183f34;--line:#d4d9d0;--garden:#154c39;--earth:#8a401e;--paper:#f6f5ef}\n")
+    out.push_str("body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 system-ui,sans-serif}\n")
+    out.push_str("header,footer,nav,footer div,.wordmark{display:flex;align-items:center}\n")
+    out.push_str("header,footer{justify-content:space-between;gap:16px;padding:16px clamp(16px,4vw,60px)}\n")
+    out.push_str("header{border-bottom:1px solid var(--line)}\n")
+    out.push_str(".wordmark{gap:15px}\n")
+    out.push_str("h1{margin:0;font:normal clamp(24px,3vw,37px)/1.1 Georgia,serif;letter-spacing:-.04em}\n")
+    out.push_str(".mark{width:44px;height:44px;flex:none}\n")
+    out.push_str("small{display:block;text-transform:uppercase;letter-spacing:.17em;font-weight:650;font-size:10px;margin-top:5px}\n")
+    out.push_str("aside{color:var(--earth);font-size:13px;font-weight:550;text-align:right}\n")
+    out.push_str("nav{gap:6px;padding:13px clamp(14px,4vw,60px);overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}\n")
+    out.push_str("a,button{color:inherit;border-radius:6px;padding:10px 14px;text-decoration:none;font:600 14px/1.3 system-ui,sans-serif;white-space:nowrap;cursor:pointer;flex:none;min-height:42px}\n")
+    out.push_str("a:hover,button:hover{background:#e7ebe2}\n")
+    out.push_str("a[aria-current=page]{background:var(--garden);color:white}\n")
+    out.push_str("a:focus-visible,button:focus-visible,#viewport:focus-visible{outline:3px solid #b56534;outline-offset:-3px}\n")
+    out.push_str("#viewport{background:#e5e9e3;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line);min-height:0;min-width:0}\n")
+    out.push_str("article{padding:16px;min-width:100%;display:flex;justify-content:center}\n")
+    out.push_str(".paper{background:white;width:100%;flex:none;box-shadow:0 2px 15px #1d3d331a}\n")
+    out.push_str(".paper svg{width:100%;height:auto;display:block}\n")
+    out.push_str("footer{display:none;background:#fff;padding-block:max(12px,env(safe-area-inset-bottom))}\n")
+    out.push_str("footer div{gap:6px}\n")
+    out.push_str("button{border:1px solid var(--line);background:white;min-width:42px;padding:9px 12px}\n")
+    out.push_str("button:disabled{opacity:.42;cursor:default}\n")
+    out.push_str("output{font-size:13px;font-variant-numeric:tabular-nums;padding:0 8px;white-space:nowrap}\n")
+    out.push_str("#caption{font:normal 20px/1.15 Georgia,serif;text-align:center}\n")
+    out.push_str("#fit{min-width:72px;font-variant-numeric:tabular-nums}\n")
+    out.push_str("@media screen{\n")
+    out.push_str(".ready{height:100vh;height:100dvh;min-height:320px;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr)}\n")
+    out.push_str(".ready footer{display:flex}\n")
+    out.push_str(".ready article{display:none}\n")
+    out.push_str(".ready article.active{display:flex;width:max(100%,var(--span,100%));min-height:100%;align-items:center}\n")
+    out.push_str(".ready .paper{width:var(--width,100%)}\n")
+    out.push_str("}\n")
+    out.push_str("@media(max-width:720px){\n")
+    out.push_str("header{gap:8px;padding:12px 14px;align-items:flex-start;flex-direction:column}\n")
+    out.push_str(".mark{width:34px;height:34px}\n")
+    out.push_str(".wordmark{gap:10px}\n")
+    out.push_str("aside{font-size:12px}\n")
+    out.push_str("small{font-size:9px;margin-top:3px}\n")
+    out.push_str("nav{padding:8px 12px}\n")
+    out.push_str("footer{padding-inline:10px;gap:6px;flex-wrap:wrap}\n")
+    out.push_str("footer div{gap:3px}\n")
+    out.push_str("output{padding:0 3px;font-size:12px}\n")
+    out.push_str("button{padding-inline:9px}\n")
+    out.push_str("#caption{display:none}\n")
+    out.push_str("#fit{min-width:57px}\n")
+    out.push_str("}\n")
+    out.push_str("@media(max-height:480px) and (orientation:landscape){\n")
+    out.push_str("header{padding-block:5px;flex-direction:row;align-items:center}\n")
+    out.push_str("h1{font-size:20px}\n")
+    out.push_str("small,.mark{display:none}\n")
+    out.push_str("nav,footer{padding-block:4px}\n")
+    out.push_str("}\n")
+    out.push_str("@page{size:36in 24in;margin:0}\n")
+    out.push_str("@media print{\n")
+    out.push_str("header,nav,footer{display:none}\n")
+    out.push_str("#viewport{overflow:visible;border:0}\n")
+    out.push_str("article,.paper,.paper svg{display:block;width:36in;height:24in;box-shadow:none;padding:0}\n")
+    out.push_str("article{break-after:page}\n")
+    out.push_str("article:last-child{break-after:auto}\n")
+    out.push_str("}\n")
+    out.push_str("</style>\n")
+    out.push_str("</head>\n")
+    out.push_str("<body>\n")
+    out.push_str("<header>\n")
+    out.push_str("<div class=\"wordmark\">\n")
+    out.push_str("<svg class=\"mark\" viewBox=\"0 0 44 44\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\">\n")
+    out.push_str("<path d=\"M3 20 17 6l14 14M7 16v13m20-13v10M17 6h11l13 14H30m8 0v7M13 26v-8h8v6M2 31q17-10 40 0M3 36q16-9 38 0M8 40q14-7 28 0\"/>\n")
+    out.push_str("</svg>\n")
+    out.push_str("<div><h1>Bloodfloor Studio</h1><small>Residential studies</small></div>\n")
+    out.push_str("</div>\n")
+    out.push_str("<aside>Concept only · No construction or permit approval</aside>\n")
+    out.push_str("</header>\n")
+}
+
+priv fn gallery_foot(mut out:std.bytes.Bytes) {
+    out.push_str("\n")
+    out.push_str("<footer>\n")
+    out.push_str("<div><button id=\"back\" aria-label=\"Previous drawing\">←</button><output id=\"position\" aria-live=\"polite\"></output><button id=\"next\" aria-label=\"Next drawing\">→</button></div>\n")
+    out.push_str("<strong id=\"caption\" aria-live=\"polite\"></strong>\n")
+    out.push_str("<div><button id=\"less\" aria-label=\"Zoom out\">−</button><button id=\"fit\" aria-label=\"Fit drawing\">Fit</button><button id=\"more\" aria-label=\"Zoom in\">+</button></div>\n")
+    out.push_str("</footer>\n")
+}
+
+// Keep large SVGs outside JSON. The generated drawings contain no NULs,
+// making offsets unambiguous and avoiding a second escaped copy per sheet.
+priv fn gallery_book(keys:[u8],titles:[u8],art:[u8],mut dst:[u8]) -> i32 {
+    let order=[0.0f64;128]
+    let count=gallery_pages(keys,mut order)
+    if count<1 {return -1}
+    let codes=try {std.json.Doc.parse_bytes(keys)?} catch {std.json.Bad{..} => return -1}
+    let labels=try {std.json.Doc.parse_bytes(titles)?} catch {std.json.Bad{..} => return -1}
+    let n=codes.root().len()
+    if !labels.root().is_array() || labels.root().len()!=n {return -1}
+    let starts=[0u64;129]
+    let rows=1u64
+    for i in 0..art.len() {
+        if art[i]==0 {
+            if rows>=n {return -1}
+            starts[rows]=i+1
+            rows+=1
+        }
+    }
+    if rows!=n {return -1}
+    starts[n]=art.len()+1
+    let out=std.bytes.Bytes.new()
+    gallery_head(mut out)
+    for pass in 0..2u64 {
+        if pass==0 {out.push_str("<nav aria-label=\"Choose a drawing\">")}
+        else {out.push_str("</nav><div id=\"viewport\" tabindex=\"0\" role=\"region\" aria-label=\"Scrollable drawing\">")}
+        for i in 0..count.to_u64() {
+            let index=order[i].to_u64()
+            let code=json_cell(codes.root(),index)
+            let label=std.bytes.of_str(json_cell(labels.root(),index))
+            if label.len()==0 {return -1}
+            if pass==0 {
+                out.push_str("<a href=\"#${code}\">")
+                gallery_label(mut out,label.view_of())
+                out.push_str("</a>")
+            } else {
+                out.push_str("<article id=\"${code}\" aria-label=\"")
+                gallery_label(mut out,label.view_of())
+                out.push_str("\"><div class=\"paper\">")
+                let raw=art[starts[index]..starts[index+1]-1]
+                if !std.bytes.starts_with(raw,b"<svg") || !gallery_art(mut out,raw) {return -1}
+                out.push_str("</div></article>")
+            }
+        }
+    }
+    out.push_str("</div>")
+    gallery_foot(mut out)
+    fmt_finish(out,mut dst)
+}
+
+test "public document rejects truncated or mismatched parallel metadata" {
+    let out=[0u8;2]
+    let codes=b"[\"A201\"]"
+    let titles=b"[\"Side\"]"
+    assert gallery_book(codes,titles,b"<svg/>",mut out)>2
+    assert gallery_book(codes,b"[]",b"<svg/>",mut out)<0
+    assert gallery_book(codes,titles,b"<svg data-entity=\"A/>",mut out)<0
+    assert gallery_book(codes,titles,b"",mut out)<0
+    assert gallery_book(b"[\"S101\"]",titles,b"<svg/>",mut out)<0
+}
+
+// BF-DRAW / AC-4. Render only floor, roof and elevation drawings from the
+// projected model. No full private drawing set or schedule crosses the
+// gallery boundary. The final writer rechecks eligible sheet codes.
+@export("gallery_public")
+pub fn gallery_public(packet:[u8],mut dst:[u8]) -> i32 {
+    if packet.len()>1048576 {return -1}
+    let buffer=std.bytes.Bytes.new()
+    if !gallery_map(packet,mut buffer) {return -1}
+    let doc=try {std.json.Doc.parse_bytes(buffer.view_of())?} catch {std.json.Bad{..}=>return -1}
+    let input=doc.root()
+    let wire=Vec.new<f64>()
+    let ids=Vec.new<str>()
+    if model_pack(input,mut wire,mut ids)!="" {return -1}
+    let bytes=model_rows(input)
+    let dict=try {std.json.Doc.parse_bytes(bytes.view_of())?} catch {std.json.Bad{..}=>return -1}
+    let m=ge_decode(wire.view_of())
+    let envelope=md_bounds(m,0.0,4)
+    if envelope.w<0.0 {return -1}
+    let book=ModelBook{pages:std.bytes.Bytes.with_capacity(131072),stamp:"",gallery:true}
+    book.codes.push_byte(91)
+    book.titles.push_byte(91)
+    md_views(mut book,m,dict.root(),envelope)
+    book.codes.push_byte(93)
+    book.titles.push_byte(93)
+    gallery_book(book.codes.view_of(),book.titles.view_of(),book.pages.view_of(),mut dst)
+}

@@ -1,0 +1,164 @@
+namespace fieldwork
+
+// BF-TRACE / BF-UI. Keep source, applicability, unresolved evidence and
+// limitations together. Filters never modify the downloadable register.
+priv fn regv_join(items:std.json.DocNode,separator:str) -> str {
+    let out=std.bytes.Bytes.new()
+    let all=items.elems()
+    while all.next(items) is .Some(item) {
+        if out.len()>0 {out.push_str(separator)}
+        out.push_str(item.as_str().unwrap_or(""))
+    }
+    out.into_str_lossy()
+}
+
+priv fn regv_context(mut ui:Ui,meta:std.json.DocNode) {
+    let jurisdiction=eng_text(meta,"jurisdiction")
+    let day=eng_text(meta,"asOf")
+    let date=if day=="" {"No governing date"} else {day}
+    let policy=eng_text(meta,"policy")
+    let reviewed=eng_text(meta,"reviewedOn")
+    let notice=eng_text(meta,"notice")
+    ui_open(mut ui,"div","bfContext")
+    ui_label(mut ui,"strong","","$jurisdiction · $date")
+    ui_label(mut ui,"p","",if nav_flag(meta,"profileInScope") {
+        "Selected profile is within the review window. Verify adoption with the authority."
+    } else {"Code profile unconfirmed or outside the review window. Treat results as illustrative."})
+    ui_label(mut ui,"small","","$policy · Source review $reviewed")
+    ui_end(mut ui)
+    ui_label(mut ui,"p","","$notice No result authorizes construction.")
+    let missing=meta.get("unmapped").unwrap_or(meta)
+    if missing.is_array() && missing.len()>0 {
+        let ids=regv_join(missing,", ")
+        ui_open(mut ui,"p","")
+        ui_prop(mut ui,"role","alert")
+        ui_text(mut ui,"Unmapped findings require manual review · $ids")
+        ui_end(mut ui)
+    }
+}
+
+priv fn regv_filters(mut ui:Ui,root:std.json.DocNode,count:u64) {
+    let stages=root.get("stages").unwrap_or(root)
+    let total=me_value(root,"total")
+    ui_open(mut ui,"div","bfFilters")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Find a source or check")
+    ui_open(mut ui,"input","control")
+    ui_prop(mut ui,"type","search")
+    ui_prop(mut ui,"aria-label","Find a source or check")
+    ui_prop(mut ui,"placeholder","IN-16, R311, ISO, survey…")
+    ui_prop(mut ui,"value",eng_text(root,"query"))
+    ui_prop(mut ui,"change","search")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Project stage")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"aria-label","Project stage")
+    ui_prop(mut ui,"value",eng_text(root,"stage"))
+    ui_prop(mut ui,"change","stage")
+    ui_option(mut ui,"","All stages")
+    let choices=stages.elems()
+    while choices.next(stages) is .Some(stage) {ui_label(mut ui,"option","",stage.as_str().unwrap_or(""))}
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","bfOptions")
+    ui_open(mut ui,"label","")
+    ui_open(mut ui,"input","")
+    ui_prop(mut ui,"type","checkbox")
+    ui_flag(mut ui,"checked",nav_flag(root,"onlyOpen"))
+    ui_prop(mut ui,"change","open")
+    ui_end(mut ui)
+    ui_text(mut ui,"Linked to open findings")
+    ui_end(mut ui)
+    me_action(mut ui,"reset","Reset filters","textlink")
+    ui_end(mut ui)
+    ui_open(mut ui,"div","bfOptions")
+    ui_open(mut ui,"strong","")
+    ui_prop(mut ui,"role","status")
+    ui_text(mut ui,"$count of $total references")
+    ui_end(mut ui)
+    ui_button(mut ui,"outline","download")
+    ui_slot(mut ui,"download")
+    ui_text(mut ui,"Full register")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn regv_pair(mut ui:Ui,label:str,text:str) {
+    ui_label(mut ui,"dt","",label)
+    ui_label(mut ui,"dd","",text)
+}
+
+priv fn regv_source(mut ui:Ui,row:std.json.DocNode) {
+    let s=row.get("source").unwrap_or(row)
+    let checks=row.get("findings").unwrap_or(row)
+    let id=eng_text(s,"id")
+    let kind=eng_text(s,"kind")
+    let pending=me_value(row,"pending")
+    let author=eng_text(s,"authority")
+    let edition=eng_text(s,"edition")
+    let url=eng_text(s,"url")
+    let bytes:[u8]=url
+    if bytes.len()<9 || !std.bytes.eq(bytes[..8],b"https://") {ui.valid=false;return}
+    ui_open(mut ui,"details","")
+    ui_prop(mut ui,"key",id)
+    ui_open(mut ui,"summary","")
+    ui_open(mut ui,"span","")
+    ui_label(mut ui,"strong","",eng_text(s,"title"))
+    ui_label(mut ui,"small","","$id · $kind · $pending open")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"dl","")
+    ui_label(mut ui,"dt","","Source")
+    ui_open(mut ui,"dd","")
+    ui_text(mut ui,"$author · $edition")
+    ui_open(mut ui,"br","")
+    ui_end(mut ui)
+    ui_open(mut ui,"a","textlink")
+    ui_prop(mut ui,"href",url)
+    ui_prop(mut ui,"target","_blank")
+    ui_prop(mut ui,"rel","noopener noreferrer")
+    ui_text(mut ui,eng_text(s,"reference"))
+    ui_slot(mut ui,"arrow")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    regv_pair(mut ui,"Use",eng_text(s,"scope"))
+    regv_pair(mut ui,"Limits",eng_text(s,"limitations"))
+    regv_pair(mut ui,"Evidence to obtain",eng_text(s,"evidence"))
+    regv_pair(mut ui,"Stages",regv_join(s.get("stages").unwrap_or(s)," · "))
+    ui_label(mut ui,"dt","","Linked checks")
+    ui_open(mut ui,"dd","")
+    if !checks.is_array() || checks.len()==0 {
+        ui_text(mut ui,"No linked check in this design. Review the evidence independently.")
+    } else {
+        let list=checks.elems()
+        while list.next(checks) is .Some(c) {
+            let code=eng_text(c,"id")
+            let state=eng_text(c,"state")
+            ui_label(mut ui,"span","bfCheck","$code · $state")
+        }
+    }
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+@export("standards_view")
+pub fn standards_view(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let meta=root.get("meta").unwrap_or(root)
+    let rows=root.get("rows").unwrap_or(root)
+    if !root.is_object() || !rows.is_array() || !meta.is_object() {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"section","bfSources")
+    ui_prop(mut ui,"aria-label","Standards register")
+    regv_context(mut ui,meta)
+    regv_filters(mut ui,root,rows.len())
+    let all=rows.elems()
+    while all.next(rows) is .Some(row) {regv_source(mut ui,row)}
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

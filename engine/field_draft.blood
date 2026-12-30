@@ -1,0 +1,198 @@
+namespace fieldwork
+
+// BF-FIELD and BF-HISTORY. A draft appends a new event. Existing
+// evidence remains with its recorded event, never silently reused for
+// a decision on a different day, page or plan edition.
+priv fn draft_property(key:str) -> bool {
+    for allowed in ["ticket","kind","title","owner","date","due","status","note","reference","file","plan","page","pin"] {
+        if key==allowed {return true}
+    }
+    false
+}
+
+priv fn draft_error(message:str,mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"error\":")
+    out.push_str(std.json.encode(message))
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+@export("field_append")
+pub fn field_append(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let events=input.get("events").unwrap_or(input)
+    let patch=input.get("patch").unwrap_or(input)
+    if !events.is_array() || events.len()>500 || !patch.is_object() {return draft_error("Unknown field update.",mut dst)}
+    let fields=patch.fields()
+    while fields.next(patch) is .Some(field) {
+        if !draft_property(field.key_str()) {return draft_error("Unknown field update.",mut dst)}
+    }
+    let id=events.len()+1
+    let ticket=id
+    let pos=events.len()
+    if patch.get("ticket") is .Some(value) {
+        if !register_null(value) {
+            ticket=value.as_u64().unwrap_or(0)
+            for i in 0..events.len() {
+                let index=events.len()-i-1
+                if fw_number(events.at(index).unwrap_or(events),"ticket")==ticket {pos=index;break}
+            }
+            if ticket==0 || pos==events.len() {return draft_error("Ticket to update does not exist.",mut dst)}
+        }
+    }
+    let previous=events.at(pos).unwrap_or(events)
+    let same_plan=patch.get("plan").is_none() ||
+        rev_same(patch.get("plan").unwrap_or(patch),previous.get("plan").unwrap_or(previous))
+    let same_page=patch.get("page").is_none() ||
+        rev_same(patch.get("page").unwrap_or(patch),previous.get("page").unwrap_or(previous))
+    let inherit=history_inherit(pos<events.len() && same_plan,same_page)
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"id\":${id},\"ticket\":${ticket},\"defaults\":{\"kind\":")
+    out.push_str(std.json.encode(coord_string(previous,"kind")))
+    out.push_str(",\"title\":")
+    out.push_str(std.json.encode(coord_string(previous,"title")))
+    out.push_str(",\"status\":\"open\",\"date\":")
+    out.push_str(std.json.encode(coord_string(input,"today")))
+    out.push_str(",\"due\":")
+    out.push_str(std.json.encode(coord_string(previous,"due")))
+    out.push_str(",\"reference\":\"\",\"file\":null")
+    for key in ["plan","page","pin"] {
+        out.push_str(",\"${key}\":")
+        let keep=key=="plan" || (key=="page" && inherit>0) || (key=="pin" && inherit==2)
+        if keep && previous.get(key).is_some() {out.push_bytes(previous.get(key).unwrap_or(previous).raw_bytes())}
+        else {out.push_str("null")}
+    }
+    out.push_str("}}")
+    fmt_finish(out,mut dst)
+}
+
+// BF-FILES. Preflight once before any upload. A provisional reference is
+// used only to validate the complete prospective register. The host must
+// replace it with a verified storage receipt before saving a revision.
+@export("field_stage")
+pub fn field_stage(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let pdf=nav_flag(input,"pdf")
+    let chosen=coord_string(input,"chosen")
+    let files=input.get("files").unwrap_or(input)
+    if !files.is_array() || files.len()>16 {return -1}
+    let out=std.bytes.Bytes.new()
+    if !pdf && input.get("size").is_none() {
+        if chosen=="upload" {return draft_error("Choose a file to upload or select “Do not attach”.",mut dst)}
+        out.push_str("{\"upload\":false,\"file\":")
+        if chosen=="" {out.push_str("null")}
+        else {
+            let found=false
+            let items=files.elems()
+            while items.next(files) is .Some(file) {
+                if rev_id(file)==chosen && register_file(file)==0 {out.push_bytes(file.raw_bytes());found=true;break}
+            }
+            if !found {return draft_error("Choose an existing file or select “Do not attach”.",mut dst)}
+        }
+        out.push_byte(125)
+        return fmt_finish(out,mut dst)
+    }
+    let size=register_num(input,"size")
+    let code=field_upload(size,pdf,coord_string(input,"header")=="%PDF-")
+    if code==1 {
+        if pdf {return draft_error("Choose one PDF up to 12 MB.",mut dst)}
+        return draft_error("Choose a file up to 12 MB.",mut dst)
+    }
+    if code!=0 {return draft_error("This file is missing a PDF header.",mut dst)}
+    let normalize=pdf && coord_string(input,"type")!="application/pdf"
+    out.push_str("{\"upload\":true,\"normalize\":${normalize},\"file\":{")
+    out.push_str("\"id\":\"00000000-0000-4000-8000-000000000000\",\"name\":\"new.pdf\",\"type\":\"application/pdf\",")
+    out.push_str("\"size\":12,\"digest\":\"0000000000000000000000000000000000000000000000000000000000000000\"}}")
+    fmt_finish(out,mut dst)
+}
+
+@export("field_location")
+pub fn field_location(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let action=coord_string(input,"action")
+    let value=input.get("value").unwrap_or(input)
+    let pin=input.get("pin").unwrap_or(input)
+    let out=std.bytes.Bytes.new()
+    if action=="plan" {
+        let plans=input.get("plans").unwrap_or(input)
+        if !plans.is_array() || plans.len()>16 {return -1}
+        let pos=register_plan(plans,plans.len(),value)
+        if pos==plans.len() {out.push_str("{\"plan\":null,\"page\":null,\"pin\":null}")}
+        else {
+            let plan=plans.at(pos).unwrap_or(plans)
+            let pages=plan.get("pages").unwrap_or(plan)
+            let page=nav_page(pages.at(0).unwrap_or(pages))
+            if page<1 || page>5000 {return -1}
+            out.push_str("{\"plan\":")
+            out.push_bytes(value.raw_bytes())
+            out.push_str(",\"page\":${page},\"pin\":null}")
+        }
+    } else if action=="page" {
+        let page=service_integer(coord_string(input,"value"),false)
+        if !review_pdf_page(page) {return -1}
+        out.push_str("{\"page\":")
+        fmt_uint(mut out,page.to_u64())
+        out.push_str(",\"pin\":null}")
+    } else if action=="toggle" {
+        out.push_str(if pin.is_array() {"{\"pin\":null}"} else {"{\"pin\":[50,50]}"})
+    } else if action=="pin" {
+        let axis=input.get("axis").unwrap_or(input).as_u64().unwrap_or(2)
+        if axis>1 || !pin.is_array() || pin.len()!=2 {return -1}
+        out.push_str("{\"pin\":[")
+        for i in 0..2 {
+            if i>0 {out.push_byte(44)}
+            if i==axis {out.push_bytes(value.raw_bytes())} else {out.push_bytes(pin.at(i).unwrap_or(pin).raw_bytes())}
+        }
+        out.push_str("]}")
+    } else {return -1}
+    fmt_finish(out,mut dst)
+}
+
+@export("field_picker")
+pub fn field_picker(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let pdf=nav_flag(input,"pdf")
+    let name=coord_string(input,"name")
+    let size=register_num(input,"size")
+    let prompt=if pdf {"Choose a PDF"} else {"Attach evidence"}
+    let ui=ui_new()
+    ui_open(mut ui,"label","fwPick")
+    ui_slot(mut ui,"file")
+    ui_open(mut ui,"span","")
+    ui_label(mut ui,"b","",if name=="" {prompt} else {name})
+    if access_integer(size) {
+        let bytes=std.bytes.Bytes.new()
+        fmt_fixed(mut bytes,size/1048576.0,2,false)
+        let number=bytes.to_str() ?? ""
+        ui_label(mut ui,"small","","${number} MB · Replace file")
+    } else {
+        ui_label(mut ui,"small","",if pdf {"PDF up to 12 MB"} else {"PDF, JPG, WebP or PNG up to 12 MB"})
+    }
+    ui_end(mut ui)
+    ui_open(mut ui,"input","")
+    ui_prop(mut ui,"type","file")
+    ui_prop(mut ui,"aria-label",prompt)
+    ui_prop(mut ui,"accept",if pdf {"application/pdf,.pdf"} else {"application/pdf,image/png,image/webp,image/jpeg"})
+    ui_prop(mut ui,"change","pick")
+    fw_pair_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+test "a fresh event has no inherited evidence and no client-controlled identity" {
+    let out=[0u8;512]
+    assert field_append(b"{\"events\":[],\"patch\":{\"id\":1}}",mut out)>0
+    assert std.bytes.starts_with(out,b"{\"error\":\"Unknown field update.")
+    assert field_append(b"{\"events\":[],\"patch\":{\"ticket\":1}}",mut out)>0
+    assert std.bytes.starts_with(out,b"{\"error\":\"Ticket to update")
+    assert field_append(b"{\"events\":[],\"patch\":{},\"today\":\"2026-02-28\"}",mut out)>0
+    assert std.bytes.find(out,0,out.len(),b"\"file\":null")<out.len()
+    assert field_location(b"{\"action\":\"page\",\"value\":\"5001\"}",mut out)<0
+    assert field_stage(b"{\"pdf\":true,\"files\":[]}",mut out)>0
+    assert std.bytes.starts_with(out,b"{\"error\":\"Choose one PDF")
+    assert field_picker(b"{\"pdf\":true}",mut out)>0
+}

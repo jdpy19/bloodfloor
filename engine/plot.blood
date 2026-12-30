@@ -3,8 +3,7 @@ namespace fieldwork
 // BF-MODEL / RFC 7946. A repeated final corner closes a parcel. Check the
 // limit on the open ring, but reject an invalid geographic coordinate even
 // in a short ring. Input ends with two slots for measured width and depth.
-@export("plot_parcel")
-pub fn plot_parcel(mut data:[f64], geographic:i32) -> i32 {
+priv fn plot_parcel(mut data:[f64], geographic:i32) -> i32 {
     if data.len() < 2 || data.len() > 1004 || data.len()%2 != 0 { return -4 }
     let n = data.len()-2
     if n >= 4 && data[0] == data[n-2] && data[1] == data[n-1] { n -= 2 }

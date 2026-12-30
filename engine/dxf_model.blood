@@ -1,0 +1,270 @@
+namespace fieldwork
+
+// BF-CAD. Model-space records are generated in inches from the verified
+// model, never from an SVG screenshot. All levels share the same origin.
+priv struct DxBody { data:std.bytes.Bytes, points:Vec<f64> }
+
+priv fn dx_body() -> DxBody {
+    DxBody{data:std.bytes.Bytes.new(),points:Vec.new<f64>()}
+}
+
+priv fn dx_size(n:f64) -> str {
+    let value=std.bytes.Bytes.new()
+    fmt_fixed(mut value,n,9,true)
+    value.into_str_lossy()
+}
+
+// Input has been decomposed by the platform's Unicode normalizer (NFKD).
+// Suppress combining diacritics, CAD formatting controls and line breaks.
+// Only a printable, allowlisted 96-character label reaches a TEXT group.
+priv fn dx_plain(s:[u8]) -> str {
+    let value=std.bytes.Bytes.new()
+    let pending=false
+    let i:u64=0
+    while i<s.len() && value.len()<96 {
+        let c=s[i]
+        if i+1<s.len() && (c==204 || (c==205 && s[i+1]<=175)) {
+            i+=2
+            continue
+        }
+        let punctuation=match c {46|58|61|44|43|95|40|41|47|39|45=>true,_=>false}
+        if cp_letter(c) || cp_digit(c) || punctuation {
+            if pending && value.len()>0 {value.push_byte(32)}
+            if value.len()<96 {value.push_byte(c)}
+            pending=false
+        } else {pending=true}
+        i+=1
+    }
+    value.into_str_lossy()
+}
+
+priv fn dx_draw_line(mut body:DxBody,layer:str,x:f64,y:f64,X:f64,Y:f64) {
+    if dx_size(x)==dx_size(X) && dx_size(y)==dx_size(Y) {return}
+    dw_append(mut body.points,[x,y,X,Y])
+    dx_line(mut body.data,layer,x,-y,X,-Y)
+}
+
+priv fn dx_stroke(mut body:DxBody,layer:str,line:[f64]) {
+    dx_draw_line(mut body,layer,line[0],line[1],line[2],line[3])
+}
+
+priv fn dx_rect(mut body:DxBody,layer:str,r:GeRect) {
+    if r.w==0.0 || r.d==0.0 {return}
+    let right=r.x+r.w
+    let bottom=r.y+r.d
+    dw_append(mut body.points,[r.x,r.y,right,bottom])
+    dx_polyline(mut body.data,layer,1.0)
+    dx_vertex(mut body.data,layer,r.x,-r.y,0.0,0.0)
+    dx_vertex(mut body.data,layer,right,-r.y,0.0,0.0)
+    dx_vertex(mut body.data,layer,right,-bottom,0.0,0.0)
+    dx_vertex(mut body.data,layer,r.x,-bottom,0.0,0.0)
+    dx_entity(mut body.data,"SEQEND",layer)
+}
+
+priv fn dx_note(mut body:DxBody,layer:str,x:f64,y:f64,value:[u8],height:f64,rotation:f64) {
+    let content=dx_plain(value)
+    if content=="" {return}
+    let bounds:[f64;4]=[0.0;4]
+    let valid=draw_text_bounds(x,y,height,svg_count(content),rotation!=0.0,mut bounds)
+    dw_append(mut body.points,bounds)
+    dx_label(mut body.data,layer,x,-y,content,height,rotation,2.0)
+}
+
+priv fn dx_angle(vertical:bool) -> f64 {if vertical {90.0} else {0.0}}
+
+// Public planWriter adapter reuses the model writer, including suppression
+// of zero-size entities and the exact text footprint used by the viewport.
+@export("dxf_record")
+pub fn dxf_record(input:[f64],name:[u8],content:[u8],mut bounds:[f64],mut dst:[u8]) -> i32 {
+    if input.len()!=5 || bounds.len()!=4 || name.len()>250 {return -1}
+    for c in name {if c<32 || c>126 {return -1}}
+    let raw=std.bytes.Bytes.new()
+    raw.push_bytes(name)
+    let layer=raw.into_str_lossy()
+    let body=dx_body()
+    let v=input[1..]
+    if input[0]==1.0 {
+        if !(v[2]>=0.0 && v[3]>=0.0) || !v[2].is_finite() || !v[3].is_finite() {return -2}
+        if v[2]==0.0 || v[3]==0.0 {return fmt_finish(body.data,mut dst)}
+    }
+    for x in v {if !x.is_finite() {return -1}}
+    if input[0]==0.0 {dx_stroke(mut body,layer,v)}
+    else if input[0]==1.0 {dx_rect(mut body,layer,ge_read(v,0))}
+    else {dx_note(mut body,layer,v[0],v[1],content,v[2],v[3])}
+    for i in 0..body.points.len() {bounds[i]=body.points[i]}
+    fmt_finish(body.data,mut dst)
+}
+
+priv fn dx_walls(mut body:DxBody,m:GeModel,rows:std.json.DocNode,level:GeLevel,id:str) {
+    for w in m.walls {
+        if w.level!=level.id {continue}
+        let holes=dm_holes(w,m)
+        let solids=Vec.filled<f64>(7+2*holes.len(),0.0)
+        let ok=draw_wall(holes,w.x,w.y,w.axis_y,w.length,w.thickness,1.0,mut solids)
+        let at:u64=3
+        for o in m.openings {
+            if o.host!=w.id {continue}
+            dx_rect(mut body,"$id-A-WALL",ge_read(solids,at))
+            at+=4
+            let r=ge_line(w.x,w.y,w.axis_y,w.thickness,o.offset,o.w)
+            let v:[f64;22]=[0.0;22]
+            let valid=draw_opening([r.x,r.y,r.w,r.d,w.x,w.y,w.thickness],w.axis_y,w.side==4,w.side==1,mut v)
+            let glass=o.kind==0 || o.kind==3
+            let layer=if glass {"$id-A-GLAZ"} else {"$id-A-OPEN"}
+            if glass {
+                dx_rect(mut body,layer,r)
+                dx_stroke(mut body,layer,v[..4])
+            } else {
+                dx_stroke(mut body,layer,v[4..8])
+                dx_stroke(mut body,layer,v[8..12])
+            }
+            dx_note(mut body,layer,v[16],v[17],dm_id(rows,o.id),4.0,dx_angle(w.axis_y))
+        }
+        dx_rect(mut body,"$id-A-WALL",ge_read(solids,at))
+        let axis=ge_line(w.x,w.y,w.axis_y,0.0,0.0,w.length)
+        let tag="${dm_id(rows,w.id)} / ${dm_id(rows,w.assembly)}"
+        dx_note(mut body,"$id-A-TAGS",draw_mid(axis.x,axis.w),draw_mid(axis.y,axis.d),tag,3.0,dx_angle(w.axis_y))
+    }
+}
+
+priv fn dx_frame(mut body:DxBody,layer:str,name:str,r:GeRect,vertical:bool,count:u64,spacing:f64,width:f64,pending:bool) {
+    let v:[f64;6]=[0.0;6]
+    for i in 0..count {
+        let x=ge_repeat(r.x,vertical,i.to_f64(),spacing)
+        let y=ge_repeat(r.y,!vertical,i.to_f64(),spacing)
+        if width>0.0 {dx_rect(mut body,layer,ge_line(x,y,vertical,width,0.0,r.w+r.d))}
+        let ok=draw_member([x,y,r.w,r.d],vertical,mut v)
+        dx_stroke(mut body,layer,v)
+    }
+    let ok=draw_member(dm_box(r),vertical,mut v)
+    let value=if pending {"$name TBD"} else {name.clone()}
+    dx_note(mut body,layer,v[4],v[5],value,4.0,dx_angle(vertical))
+}
+
+priv fn dx_level(mut body:DxBody,m:GeModel,rows:std.json.DocNode,names:std.json.DocNode,level:GeLevel) {
+    let id=dm_id(rows,level.id)
+    let labels="$id-A-TEXT"
+    let floors=Vec.new<f64>()
+    for floor in m.floors {
+        if floor.level!=level.id {continue}
+        let r=floor.rect
+        dm_push(mut floors,r)
+        dx_rect(mut body,"$id-A-PLATE",r)
+        if floor.porch {
+            dx_rect(mut body,"$id-A-PORCH",r)
+            dx_note(mut body,labels,draw_mid(r.x,r.w),draw_mid(r.y,r.d),"${dm_id(rows,floor.id)} Porch",5.0,0.0)
+        }
+    }
+    for space in m.spaces {
+        if space.level!=level.id {continue}
+        let r=space.rect
+        dx_rect(mut body,"$id-A-ZONE",r)
+        let name=eng_text(names,dm_id(rows,space.id))
+        let title=dx_plain("${dm_id(rows,space.id)} $name")
+        let size=draw_room_size(r.w,r.d,svg_count(title))
+        dx_note(mut body,labels,draw_mid(r.x,r.w),draw_mid(r.y,r.d),title,size,0.0)
+    }
+    dx_walls(mut body,m,rows,level,id)
+    for s in m.flights {
+        if s.level!=level.id && s.to!=level.id {continue}
+        let layer="$id-A-STAIR"
+        let (vertical,label)=dm_flight(rows,s,level.id)
+        let v=Vec.filled<f64>(4*(s.risers.to_u64()-1),0.0)
+        let valid=draw_stairs(dm_box(s.rect),vertical,s.tread,mut v)
+        dx_rect(mut body,layer,s.rect)
+        for j in 1..(v.len()/4) {dx_stroke(mut body,layer,v[j*4..])}
+        dx_note(mut body,layer,v[2],v[3],"${dm_id(rows,s.id)} $label",4.0,dx_angle(vertical))
+    }
+    for r in m.roofs {
+        if r.level!=level.id {continue}
+        let layer="$id-A-ROOF"
+        let v:[f64;6]=[0.0;6]
+        let ok=draw_ridge(dm_box(r.rect),r.shape==1,mut v)
+        dx_rect(mut body,layer,r.rect)
+        if r.shape!=2 {dx_stroke(mut body,layer,v)}
+        dx_note(mut body,layer,v[4],v[5],"${dm_id(rows,r.id)} ${dm_shape(r)} ${dx_size(r.pitch)}/12",5.0,0.0)
+    }
+    for f in m.footings {
+        if f.level==level.id {
+            let r=ge_line(f.x,f.y,f.axis_y,0.0,0.0,f.length)
+            dx_frame(mut body,"$id-S-BASE",dm_id(rows,f.id),r,f.axis_y,1,0.0,f.width,
+                f.width==0.0 || f.depth==0.0 || !f.has_base)
+        }
+    }
+    for member in m.members {
+        if member.level==level.id {
+            let r=ge_line(member.x,member.y,member.axis_y,0.0,0.0,member.length)
+            dx_frame(mut body,"$id-S-FRAME",dm_id(rows,member.id),r,member.axis_y,member.count,
+                member.spacing,member.width,member.width==0.0 || member.depth==0.0)
+        }
+    }
+    if floors.len()>0 {
+        let bounds:[f64;6]=[0.0;6]
+        let v:[f64;30]=[0.0;30]
+        let ok=dm_bounds(floors,false,mut bounds) && draw_plan_dims(bounds,mut v)
+        let layer="$id-A-DIMS"
+        for j in 0..6u64 {dx_stroke(mut body,layer,v[j*4..])}
+        dx_note(mut body,layer,v[24],v[25],"${dx_size(bounds[4])} IN",5.0,0.0)
+        dx_note(mut body,layer,v[26],v[27],"${dx_size(bounds[5])} IN",5.0,90.0)
+        let name=eng_text(names,id)
+        dx_note(mut body,"$id-A-NOTES",v[28],v[29],"$id $name / FLOOR ${dx_size(level.z)} IN / PRELIMINARY",7.0,0.0)
+    }
+}
+
+@export("dxf_model")
+pub fn dxf_model(raw:[u8],mut dst:[u8]) -> i32 {
+    if raw.len()>2097152 {return -1}
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let input=root.at(0).unwrap_or(root)
+    let names=root.at(1).unwrap_or(root)
+    let wire=Vec.new<f64>()
+    let ids=Vec.new<str>()
+    if model_pack(input,mut wire,mut ids)!="" || !names.is_object() {return -1}
+    let bytes=model_rows(input)
+    let dict=try {std.json.Doc.parse_bytes(bytes.view_of())?} catch {std.json.Bad{..}=>return -1}
+    let rows=dict.root()
+    let data=[0.0f64;2336]
+    if !geom_report(wire.view_of(),mut data) {return -1}
+    let issues=0u64
+    for index in 1u64..13u64 {
+        let state=data[ge_screen(index)]
+        if state!=0.0 && state!=4.0 {issues+=1}
+    }
+    let model=ge_decode(wire.view_of())
+    let body=dx_body()
+    for level in model.levels {dx_level(mut body,model,rows,names,level)}
+    if body.points.len()==0 {return -1}
+    let limits:[f64;6]=[0.0;6]
+    let notes:[f64;11]=[0.0;11]
+    let plan=dm_bounds(body.points,true,mut limits) && draw_notices(limits[0],limits[2],limits[3],mut notes)
+    let notice="A-STATUS"
+    let x=notes[0]
+    let first=dm_id(rows,model.levels[0].id)
+    dx_note(mut body,notice,x,notes[1],"FIELDWORK / PRELIMINARY - NOT FOR CONSTRUCTION OR PERMIT / $issues OPEN MODEL CHECKS",8.0,0.0)
+    dx_note(mut body,notice,x,notes[2],b"1 UNIT = 1 INCH / MODEL SPACE 1:1 / NW ORIGIN / EAST +X / NORTH +Y / ALL PLANS AT Z 0",6.0,0.0)
+    dx_note(mut body,notice,x,notes[3],"LEVELS SHARE ORIGIN. TO CHANGE LEVELS, TOGGLE LAYERS BY LEVEL ID. FIRST LEVEL $first",6.0,0.0)
+    dx_note(mut body,notice,x,notes[4],b"SHOW PLATE, ZONE, TAGS, ROOF, BASE AND FRAME BY LAYER. VERIFY ALL TBD SIZES.",6.0,0.0)
+    dx_note(mut body,notice,x,notes[5],b"STATIC FLOOR EXTENTS. OPENINGS PROJECTED. NO SWINGS, ROOF CUTS OR ENGINEERED DETAILS.",6.0,0.0)
+    dx_stroke(mut body,notice,notes[6..10])
+    dx_note(mut body,notice,x,notes[10],b"120 IN SCALE CHECK",5.0,0.0)
+    let view:[f64;7]=[0.0;7]
+    let sheet=dm_bounds(body.points,true,mut limits) && draw_model_view(limits[0],limits[1],limits[2],limits[3],mut view)
+    let out=std.bytes.Bytes.with_capacity(body.data.len()+2048)
+    let layers=["A-WALL","A-OPEN","A-GLAZ","A-STAIR","A-TEXT","A-DIMS","A-NOTES","A-PORCH","A-TAGS","A-PLATE","A-ZONE","A-ROOF","S-BASE","S-FRAME"]
+    let colors=[7.0f64,30.0,4.0,3.0,7.0,2.0,1.0,33.0,9.0,8.0,9.0,5.0,6.0,3.0]
+    dx_header(mut out,[view[0],-view[1],view[2],-view[3],x,view[4],view[5],view[6]],2+14*model.levels.len(),5.0)
+    dx_layer(mut out,"0",7.0)
+    dx_layer(mut out,notice,1.0)
+    for i in 0..model.levels.len() {
+        let id=dm_id(rows,model.levels[i].id)
+        for j in 0..14u64 {
+            let color=if i>0 || j>=8 {-colors[j]} else {colors[j]}
+            dx_layer(mut out,"$id-${layers[j]}",color)
+        }
+    }
+    dx_entities_start(mut out)
+    out.push_bytes(body.data)
+    dx_finish(mut out)
+    fmt_finish(out,mut dst)
+}

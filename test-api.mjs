@@ -336,3 +336,14 @@ await test('Tool discovery, input contract and custom model reads preserve read-
   assert.equal(actual.data.work.model.stairs[0].risers,16);
   assert.equal(actual.data.p.x,data.p.x);
 });
+
+await test('An overflowing JSON-RPC number cannot become a missing ID or nullable measurement',async()=>{
+  setUser('rpc');
+  const request=body=>union('/mcp',{method:'POST',headers:{'Content-Type':'application/json'},body});
+  const malformed=await request('{"jsonrpc":"2.0","id":1e999,"method":"tools/list"}');
+  assert.equal(malformed.error.code,-32600);
+  assert.equal(malformed.id,null);
+  const proposal=await request('{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"design_propose","arguments":{"project":"sample","changes":{"rise":1e999}}}}');
+  assert.equal(proposal.id,7);
+  assert.equal(proposal.result.isError,true);
+});

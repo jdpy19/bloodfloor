@@ -1,6 +1,12 @@
 # Security policy and audit
 
-**Review date** 30 December 2026. Scope covers the 0.4.0 standalone distribution, its build, data paths, recovery tools and sample exports. Evidence comes from source review and defensive tests. This is an internal assessment. It excludes independent penetration testing, operator infrastructure and professional certification. See [release decisions](READINESS.md) and [control traceability](STANDARDS.md).
+**Review date** 30 December 2026. Scope covers the standalone distribution through 0.7.0, its build, data paths, recovery tools and sample exports. Evidence comes from source review and defensive tests. This is an internal assessment. It excludes independent penetration testing, operator infrastructure and professional certification. See [release decisions](READINESS.md) and [control traceability](STANDARDS.md).
+
+## 0.7.0 review
+
+ABI 7 moves request, export and view decisions into Blood. The host still owns token and certificate verification, filesystem access, scanner transport, hashing and the storage transaction. Only deploy matching, reviewed JavaScript and WebAssembly together. The trusted module chooses the control tree and action names. Treat a module change as executable code, including changes to tag names, links and event bindings.
+
+[Service tests](service.test.mjs) exercise request refusal and output projections. [Studio tests](studio-engine.test.mjs) check revision-bound proposals, changed site data, local file identifiers and restricted templates. [Field tests](field-view.test.mjs) cover stale selections and evidence references. The public gallery builds from allowlisted geometry. The private verification report and backup can contain sensitive project information.
 
 ## 0.6.0 review
 

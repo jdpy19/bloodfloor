@@ -1,0 +1,93 @@
+namespace fieldwork
+
+// BF-TRACE / BF-FIELD. Expose current file metadata and exclusions before
+// download. The host owns archive I/O. Names and hashes are text nodes.
+priv fn packet_files(mut ui:Ui,files:std.json.DocNode,disabled:bool) {
+    ui_open(mut ui,"p","")
+    ui_label(mut ui,"strong","","Whole PDFs are included.")
+    ui_text(mut ui," Files are unchanged. Check every page for owner contacts, unrelated sheets and notes before sharing.")
+    ui_end(mut ui)
+    ui_open(mut ui,"ol","")
+    let it=files.elems()
+    while it.next(files) is .Some(file) {
+        ui_open(mut ui,"li","")
+        let id=rev_id(file)
+        let name=eng_text(file,"name")
+        if disabled || !service_uuid(std.bytes.of_str(id).view_of()) {ui_text(mut ui,name)}
+        else {
+            ui_open(mut ui,"a","textlink")
+            ui_prop(mut ui,"href","/api/files?id=$id&inline=1")
+            ui_prop(mut ui,"target","_blank")
+            ui_prop(mut ui,"rel","noreferrer")
+            ui_text(mut ui,name)
+            ui_end(mut ui)
+        }
+        let size=std.bytes.Bytes.new()
+        fmt_fixed(mut size,eng_cell(file,"size")/1048576.0,2,false)
+        let mb=size.to_str() ?? ""
+        let digest=std.bytes.of_str(eng_text(file,"digest"))
+        let prefix=std.bytes.to_str(digest.view_of()[..std.num.min(10u64,digest.len())]) ?? ""
+        ui_text(mut ui," · $mb MB · $prefix")
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn packet_omissions(mut ui:Ui,rows:std.json.DocNode) {
+    let it=rows.elems()
+    let started=false
+    while it.next(rows) is .Some(row) {
+        if eng_text(row,"path")!="" {continue}
+        if started {ui_text(mut ui," · ")}
+        else {
+            ui_open(mut ui,"p","")
+            ui_text(mut ui,"Omitted from the enclosed files · ")
+            started=true
+        }
+        let category=eng_text(row,"category")
+        let qualifier=if nav_flag(row,"conditional") {" (if applicable)"} else {""}
+        let status=eng_text(row,"status")
+        ui_text(mut ui,"$category$qualifier — $status")
+    }
+    if started {ui_end(mut ui)}
+}
+
+priv fn ws_error(mut ui:Ui,message:str) {
+    if message=="" {return}
+    ui_open(mut ui,"p","error")
+    ui_prop(mut ui,"role","alert")
+    ui_text(mut ui,message)
+    ui_end(mut ui)
+}
+
+@export("packet_view")
+pub fn packet_view(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let files=root.get("files").unwrap_or(root)
+    let rows=root.get("rows").unwrap_or(root)
+    if !files.is_array() || !rows.is_array() {return -1}
+    let status=eng_text(root,"status")
+    let disabled=nav_flag(root,"locked") || files.len()==0 || !nav_flag(root,"design") || status!=""
+    let ui=ui_new()
+    ui_open(mut ui,"section","wsBox")
+    ui_key(mut ui,"style")
+    ui.data.push_str("{\"overflowWrap\":\"anywhere\"}")
+    ui_label(mut ui,"h3","","Private permit packet")
+    ui_label(mut ui,"p","","Download an unencrypted ZIP with a printable preliminary index and file hashes. Nothing is sent to the office.")
+    if files.len()>0 {packet_files(mut ui,files,disabled)}
+    else if eng_text(root,"authority")!="" {ui_label(mut ui,"p","","Link a sheet from a current PDF above.")}
+    else {ui_label(mut ui,"p","","Select a supported office and link a current PDF.")}
+    packet_omissions(mut ui,rows)
+    ui_button(mut ui,"outline","save")
+    ui_flag(mut ui,"disabled",disabled)
+    ui_slot(mut ui,"download")
+    ui_open(mut ui,"span","")
+    ui_prop(mut ui,"aria-live","polite")
+    ui_text(mut ui,if status=="" {"Download permit ZIP"} else {status.clone()})
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ws_error(mut ui,eng_text(root,"error"))
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

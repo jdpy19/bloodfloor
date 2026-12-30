@@ -1,0 +1,38 @@
+namespace fieldwork
+
+// BF-DRAW / BF-CAD. The validated model geometry and the display dictionary
+// share the same ordered local keys. Never interpolate unchecked identifiers.
+priv fn dm_field(rows:std.json.DocNode,key:f64,name:str) -> str {
+    if rows.at(key.to_u64()) is .Some(row) {
+        if row.get(name) is .Some(value) {return value.as_str().unwrap_or("")}
+    }
+    ""
+}
+
+priv fn dm_id(rows:std.json.DocNode,key:f64) -> str {dm_field(rows,key,"id")}
+
+priv fn dm_holes(w:GeWall,m:GeModel) -> Vec<f64> {
+    let holes=Vec.new<f64>()
+    for o in m.openings {
+        if o.host==w.id {holes.push(o.offset);holes.push(o.w)}
+    }
+    holes
+}
+
+priv fn dm_shape(r:GeRoof) -> str {
+    match r.shape {0=>"Gable X",1=>"Gable Y",_=>"Flat"}
+}
+
+priv fn dm_flight(rows:std.json.DocNode,s:GeFlight,level:f64) -> (bool,str) {
+    let dir=dm_field(rows,s.id,"dir")
+    let vertical=dir=="North" || dir=="South"
+    let up=level==s.level
+    let word=if dir=="North" {if up {"NORTH"} else {"SOUTH"}}
+        else if dir=="South" {if up {"SOUTH"} else {"NORTH"}}
+        else if dir=="West" {if up {"WEST"} else {"EAST"}}
+        else {if up {"EAST"} else {"WEST"}}
+    (vertical,if up {"UP $word"} else {"DN $word"})
+}
+
+priv fn dm_box(r:GeRect) -> [f64;4] {[r.x,r.y,r.w,r.d]}
+priv fn dm_push(mut boxes:Vec<f64>,r:GeRect) {dw_append(mut boxes,dm_box(r))}

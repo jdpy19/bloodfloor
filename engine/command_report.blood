@@ -1,0 +1,248 @@
+namespace fieldwork
+
+priv fn command_results(mut out:std.bytes.Bytes,results:std.json.DocNode,keys:Map<str,bool>) {
+    let fields=results.fields()
+    let comma=false
+    out.push_str(",\"results\":{")
+    while fields.next(results) is .Some(item) {
+        if keys.lookup(eng_text(item.value,"key")).is_none() {continue}
+        if comma {out.push_byte(44)}
+        out.push_str(std.json.encode(item.key_str()))
+        out.push_byte(58)
+        out.push_bytes(item.value.raw_bytes())
+        comma=true
+    }
+    out.push_byte(125)
+}
+
+// BF-TRACE. The worksheet and area have distinct meanings. A clash report
+// includes all model findings but only the easement and boundary studies.
+priv fn command_accepts(kind:i32,row:std.json.DocNode) -> bool {
+    let area=eng_text(row,"area")
+    let key=eng_text(row,"key")
+    match kind {
+        2 => area=="model",
+        3 => area=="code" || area=="concept",
+        4 => key=="beams",
+        5 => key=="thermal" || key=="power" || key=="water",
+        6 => area=="civil",
+        7 => area=="model" || key=="easements" || key=="boundary",
+        10 => area=="code" || area=="plans" || area=="reviews",
+        _ => true
+    }
+}
+
+priv fn command_verdict(row:std.json.DocNode) -> i32 {
+    match rev_state(row) {
+        "fail" => RULE_FAIL, "pass" => RULE_PASS, "unknown" => RULE_UNKNOWN,
+        "review" => RULE_REVIEW, "unimplemented" => RULE_UNSUPPORTED,
+        _ => -1
+    }
+}
+
+// BF-AGENT. Legacy parameter proposals expose only the stair results and
+// check IDs, grouped in first-seen order. Never copy notes or private rows.
+priv fn command_summary(mut out:std.bytes.Bytes,report:std.json.DocNode) -> bool {
+    let checks=report.get("checks").unwrap_or(report)
+    if !checks.is_array() {return false}
+    let order=Vec.new<u64>()
+    let groups=Vec.new<Vec<str>>()
+    for i in 0u64..5u64 {groups.push(Vec.new<str>())}
+    let it=checks.elems()
+    while it.next(checks) is .Some(check) {
+        let code=command_verdict(check)
+        if code<0 {return false}
+        let index=code.to_u64()
+        if groups[index].len()==0 {order.push(index)}
+        groups[index].push(rev_id(check))
+    }
+    let rise=report.get("riser").unwrap_or(report)
+    let run=report.get("run").unwrap_or(report)
+    if !rise.is_number() || !run.is_number() {return false}
+    out.push_str("{\"riserInches\":")
+    out.push_bytes(rise.raw_bytes())
+    out.push_str(",\"runInches\":")
+    out.push_bytes(run.raw_bytes())
+    out.push_str(",\"states\":{")
+    for i in 0..order.len() {
+        let code=order[i]
+        if i>0 {out.push_byte(44)}
+        out.push_str("\"${code_verdict(code.to_i32())}\":${std.json.encode(groups[code])}")
+    }
+    out.push_str("}}")
+    true
+}
+
+priv fn command_diagnostics(mut out:std.bytes.Bytes,kind:i32,scope:str,root:std.json.DocNode) -> bool {
+    let diff=root.get("diff").unwrap_or(root)
+    if !diff.is_array() || diff.len()==0 {return false}
+    out.push_str(",\"diagnostics\":{")
+    if kind==8 {out.push_str("\"scope\":\"$scope\",")}
+    out.push_str("\"diff\":")
+    out.push_bytes(diff.raw_bytes())
+    if kind==8 {
+        command_copy(mut out,root,"effects","effects")
+        command_copy(mut out,root,"before","before")
+        command_copy(mut out,root,"after","after")
+        out.push_str(",\"approval\":false")
+    } else {
+        out.push_str(",\"before\":")
+        if !command_summary(mut out,root.get("before").unwrap_or(root)) {return false}
+        out.push_str(",\"after\":")
+        if !command_summary(mut out,root.get("after").unwrap_or(root)) {return false}
+    }
+    out.push_byte(125)
+    true
+}
+
+priv fn command_evidence(mut out:std.bytes.Bytes,root:std.json.DocNode,agent:bool) -> bool {
+    out.push_str(",\"evidence\":")
+    if agent {out.push_str("null");return true}
+    let milestones=root.get("tasks").unwrap_or(root)
+    let records=root.get("records").unwrap_or(root)
+    let design=eng_text(root,"design")
+    if !milestones.is_array() || !records.is_object() || design=="" {return false}
+    let states=["open","blocked","outdated","recorded"]
+    out.push_byte(123)
+    for i in 0..milestones.len() {
+        let key=eng_label(milestones,i)
+        let status=0i32
+        if records.get(key) is .Some(record) {
+            let blocked=record.get("blocked").unwrap_or(record).as_bool().unwrap_or(false)
+            status=record_state(1,if blocked {1} else {0},if eng_text(record,"basis")==design {1} else {0})
+        }
+        if i>0 {out.push_byte(44)}
+        out.push_str("${std.json.encode(key)}:\"${states[status.to_u64()]}\"")
+    }
+    out.push_byte(125)
+    true
+}
+
+// One selection pass controls stdout, stderr and the exit disposition.
+// Non-strict exports can include unresolved findings. A release always
+// blocks because local software cannot authorize construction.
+@export("cli_report")
+pub fn cli_report(kind:i32,agent:bool,strict:bool,packet:[u8],mut dst:[u8]) -> i32 {
+    if kind<1 || kind>25 || kind>14 && kind<20 {return -1}
+    if agent && kind<=14 && command_route(std.bytes.of_str(command_name(kind)).view_of(),-1,true)!=kind {return -1}
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let rows=root.get("checks").unwrap_or(root)
+    if !rows.is_array() {return -1}
+    let unmapped=root.get("unmapped").unwrap_or(root).as_bool().unwrap_or(false)
+    let blocked=kind==11 || kind==1 && unmapped
+    let gates=root.get("gates").unwrap_or(root)
+    if kind==10 {
+        if !gates.is_array() || gates.len()<2 {return -1}
+        for i in 0u64..2u64 {
+            let gate=gates.at(i).unwrap_or(root)
+            let missing=gate.get("missing").unwrap_or(root)
+            let blockers=gate.get("blockers").unwrap_or(root)
+            if !missing.is_array() || !blockers.is_array() {return -1}
+            if strict && !rule_ready(missing.len().to_i32(),blockers.len().to_i32()) {blocked=true}
+        }
+    }
+    let scoped=kind>=2 && kind<=7 || kind==10
+    let export_only=kind==8 || kind==9 || kind>=12 && kind!=20
+    let checks=std.bytes.Bytes.new()
+    let conflicts=std.bytes.Bytes.new()
+    let keys=Map.new<str,bool>()
+    let totals=[0u64;5]
+    let findings=rows.elems()
+    while findings.next(rows) is .Some(row) {
+        let state=command_verdict(row)
+        if state<0 {return -1}
+        if !command_accepts(kind,row) {continue}
+        if (!export_only || strict) && rule_blocks(state,if strict {1} else {0})!=0 {blocked=true}
+        if !scoped {continue}
+        totals[state.to_u64()]+=1
+        if checks.len()>0 {checks.push_byte(44)}
+        checks.push_bytes(row.raw_bytes())
+        if state==RULE_FAIL {
+            if conflicts.len()>0 {conflicts.push_byte(44)}
+            conflicts.push_str(std.json.encode(rev_id(row)))
+        }
+        if row.get("key") is .Some(key) {keys.insert(key.as_str().unwrap_or(""),true)}
+    }
+    let scope=if agent {"Reduced agent input. Identity supplied by caller. Private records omitted."} else {"Project backup"}
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"blocked\":$blocked")
+    if !scoped {
+        if (kind==8 || kind==21) && !command_diagnostics(mut out,kind,scope,root) {return -1}
+        if kind==9 {
+            if agent {out.push_str(",\"name\":\"Agent preview\"")} else {command_copy(mut out,root,"name","name")}
+        }
+        if kind==11 {out.push_str(",\"scope\":\"$scope\",\"released\":false")}
+        if kind==20 && !command_evidence(mut out,root,agent) {return -1}
+        out.push_byte(125)
+        return fmt_finish(out,mut dst)
+    }
+    out.push_str(",\"data\":")
+
+    let name=command_name(kind)
+    out.push_str("{\"command\":\"${name}\"")
+    command_copy(mut out,root,"policy","policy")
+    out.push_str(",\"scope\":\"$scope\"")
+    out.push_str(",\"approval\":false,\"allowedToBuild\":false")
+    command_copy(mut out,root,"note","note")
+    out.push_str(",\"summary\":{\"pass\":${totals[1]},\"fail\":${totals[0]},\"unknown\":${totals[3]},\"review\":${totals[2]},\"unimplemented\":${totals[4]}},\"checks\":[")
+    out.push_bytes(checks.view_of())
+    out.push_byte(93)
+    match kind {
+        2 => {
+            let model=root.get("model").unwrap_or(root)
+            command_copy(mut out,root,"modelVersion","modelVersion")
+            command_copy(mut out,root,"custom","custom")
+            command_copy(mut out,model,"quantities","quantities")
+            command_copy(mut out,model,"flights","flights")
+            command_copy(mut out,model,"footprint","footprint")
+        },
+        3 => {
+            let code=root.get("code").unwrap_or(root)
+            command_copy(mut out,root,"jurisdiction","jurisdiction")
+            command_copy(mut out,code,"scope","inScope")
+            command_copy(mut out,code,"reviewed","reviewed")
+        },
+        7 => {
+            out.push_str(",\"conflicts\":[")
+            out.push_bytes(conflicts.view_of())
+            out.push_byte(93)
+        },
+        10 => {
+            command_copy(mut out,root,"jurisdiction","jurisdiction")
+            out.push_str(",\"gates\":[")
+            for j in 0u64..2u64 {
+                if j!=0 {out.push_byte(44)}
+                out.push_bytes(gates.at(j).unwrap_or(root).raw_bytes())
+            }
+            out.push_byte(93)
+        },
+        _ => {
+            let eng=root.get("eng").unwrap_or(root)
+            let results=eng.get("results").unwrap_or(rows)
+            if !results.is_object() {return -1}
+            command_results(mut out,results,keys)
+            if kind==6 {
+                command_copy(mut out,eng,"site","site")
+                command_copy(mut out,eng,"summary","totals")
+            }
+        }
+    }
+    out.push_str("}}")
+    fmt_finish(out,mut dst)
+}
+
+test "CLI dispositions reject invalid verdicts and missing review gates" {
+    let dst=[0u8;1024]
+    assert cli_report(1,true,false,b"{\"checks\":[]}",mut dst)== -1
+    assert cli_report(8,false,false,b"{\"checks\":[],\"diff\":[]}",mut dst)== -1
+    assert cli_report(10,false,true,b"{\"checks\":[],\"gates\":[]}",mut dst)== -1
+    assert cli_report(9,false,false,b"{\"checks\":[{\"state\":\"approved\"}]}",mut dst)== -1
+    let data=b"{\"checks\":[{\"state\":\"unknown\"}]}"
+    let count=cli_report(13,false,false,data,mut dst)
+    assert count>0 && std.bytes.eq(dst[..count.to_u64()-1],b"{\"blocked\":false}")
+    let strict=cli_report(13,false,true,data,mut dst)
+    assert strict>0 && std.bytes.eq(dst[..strict.to_u64()-1],b"{\"blocked\":true}")
+    let release=cli_report(11,false,false,b"{\"checks\":[]}",mut dst)
+    assert release>0 && std.bytes.eq(dst[..release.to_u64()-1],b"{\"blocked\":true,\"scope\":\"Project backup\",\"released\":false}")
+}

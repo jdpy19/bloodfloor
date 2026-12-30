@@ -177,9 +177,8 @@ test "document links and local inspection routes use separate evidence" {
 }
 
 // A mismatched office and packet cannot establish local applicability.
-@export("standard_office")
-pub fn standard_office(name: [u8], packet: i32) -> i32 {
-    let office = rule_office(name)
+priv fn standard_office(name: [u8], packet: i32) -> i32 {
+    let office = verified_office(name)
     if office == packet { office } else { 0 }
 }
 
@@ -196,8 +195,7 @@ test "a URL cannot establish authority for a different jurisdiction" {
 // the intermediate verdict so its original meaning is retained in text.
 // Four triples in order final, access, boundary, civil. No record contents
 // are needed, just presence, design currency and open issue flags.
-@export("standard_evidence")
-pub fn standard_evidence(id: [u8], state: i32, other: bool, records: [f64], mut out: [f64]) -> i32 {
+priv fn standard_evidence(id: [u8], state: i32, other: bool, records: [f64], mut out: [f64]) -> i32 {
     if records.len() != 12 || out.len() < 4 || state < RULE_FAIL || state > RULE_UNSUPPORTED { return -1 }
     for flag in records {
         if flag != 0.0 && flag != 1.0 { return -1 }
@@ -400,9 +398,8 @@ priv fn review_pdf_page(number: f64) -> bool {
 // Sets have one-based indices. Links use zero for absent and -1 for an
 // unknown file. Edition pairs are (current, replaces). Page pairs are
 // (set, PDF number). No filenames or file contents enter the engine.
-@export("standard_documents")
-pub fn standard_documents(name: [u8], links: [f64], sets: [f64], pages: [f64], mut out: [f64]) -> i32 {
-    let office = rule_office(name)
+priv fn standard_documents(name: [u8], links: [f64], sets: [f64], pages: [f64], mut out: [f64]) -> i32 {
+    let office = verified_office(name)
     let checklist = rule_checklist(office,false)
     let optional = rule_checklist(office,true)
     let count = sets.len()/2
@@ -530,8 +527,7 @@ test "only linked current pages enter the authority packet in first-included PDF
 
 // R311. A reading can only conflict with the opposite rail arrangement
 // for this same stair. The host only looks up the returned record key.
-@export("standard_alternative")
-pub fn standard_alternative(key: [u8], mut out: [u8]) -> i32 {
+priv fn standard_alternative(key: [u8], mut out: [u8]) -> i32 {
     if out.len() == 0 { return -1 }
     let one = trace_edge(key,b"railOne.",false)
     if !one && !trace_edge(key,b"railTwo.",false) {
@@ -549,8 +545,7 @@ pub fn standard_alternative(key: [u8], mut out: [u8]) -> i32 {
 // R304–305 and R310. Each row is (use, current, width, depth, height,
 // clear window width and height, sill), in inches. Omit missing reviews,
 // and never evaluate remembered bedroom windows for an obsolete design.
-@export("standard_rooms")
-pub fn standard_rooms(rows: [f64], mut out: [f64]) -> i32 {
+priv fn standard_rooms(rows: [f64], mut out: [f64]) -> i32 {
     let count = rows.len()/8
     if rows.len()%8 != 0 || out.len() < 2+3*count { return -1 }
     let missing: i32 = 0

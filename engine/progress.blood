@@ -1,0 +1,153 @@
+namespace fieldwork
+
+// BF-HISTORY. Compose the complete progress report from the reviewed
+// stage catalog, three flags per record, and the ordered public finding
+// identifiers. No private narrative or attachment metadata is copied.
+priv fn progress_row(mut out:std.bytes.Bytes, task:std.json.DocNode,stage:u64,state:u64,annotated:bool) {
+    let labels=["open","blocked","outdated","recorded"]
+    out.push_str("{\"id\":")
+    out.push_bytes(task.get("id").unwrap_or(task).raw_bytes())
+    out.push_str(",\"title\":")
+    out.push_bytes(task.get("title").unwrap_or(task).raw_bytes())
+    out.push_str(",\"role\":")
+    out.push_bytes(task.get("role").unwrap_or(task).raw_bytes())
+    out.push_str(",\"state\":\"")
+    out.push_str(labels[state])
+    out.push_byte(34)
+    if annotated {out.push_str(",\"stage\":${stage}")}
+    out.push_byte(125)
+}
+
+priv fn progress_checks(mut out:std.bytes.Bytes,rows:std.json.DocNode,indices:[f64]) {
+    out.push_byte(91)
+    for i in 0..indices.len() {
+        if i!=0 {out.push_byte(44)}
+        let item=rows.at(indices[i].to_u64()).unwrap_or(rows)
+        out.push_bytes(item.at(0).unwrap_or(item).raw_bytes())
+    }
+    out.push_byte(93)
+}
+
+// Derive an index once. This keeps priority resolution in history_progress
+// and avoids re-reading records while formatting the blocked and stale lists.
+priv fn progress_inputs(stages:std.json.DocNode,records:std.json.DocNode,mut counts:[f64],mut states:[f64]) -> i32 {
+    let index=0u64
+    for i in 0..stages.len() {
+        let stage=stages.at(i).unwrap_or(stages)
+        let tasks=stage.get("tasks").unwrap_or(stage)
+        if !tasks.is_array() || stage.get("name").is_none() {return -1}
+        counts[i]=tasks.len().to_f64()
+        let iter=tasks.elems()
+        while iter.next(tasks) is .Some(task) {
+            let name=rev_id(task)
+            if name=="" || task.get("title").is_none() || task.get("role").is_none() || index>=states.len() {return -1}
+            let code=0i32
+            if records.get(name) is .Some(flags) {
+                if !flags.is_array() || flags.len()!=2 {return -1}
+                let hold=flags.at(0).unwrap_or(flags).as_u64().unwrap_or(2)
+                let current=flags.at(1).unwrap_or(flags).as_u64().unwrap_or(2)
+                if hold>1 || current>1 {return -1}
+                code=record_state(1,hold.to_i32(),current.to_i32())
+            }
+            states[index]=code.to_f64()
+            index+=1
+        }
+    }
+    index.to_i32()
+}
+
+priv fn progress_stages(mut out:std.bytes.Bytes,stages:std.json.DocNode,states:[f64],summary:[f64]) {
+    let index=0u64
+    for i in 0..stages.len() {
+        let stage=stages.at(i).unwrap_or(stages)
+        let tasks=stage.get("tasks").unwrap_or(stage)
+        if i>0 {out.push_byte(44)}
+        out.push_str("{\"stage\":${i},\"name\":")
+        out.push_bytes(stage.get("name").unwrap_or(stage).raw_bytes())
+        out.push_str(",\"entries\":[")
+        for j in 0..tasks.len() {
+            if j>0 {out.push_byte(44)}
+            progress_row(mut out,tasks.at(j).unwrap_or(tasks),i,states[index].to_u64(),false)
+            index+=1
+        }
+        out.push_str("],\"recorded\":")
+        fmt_uint(mut out,summary[6+i].to_u64())
+        out.push_byte(125)
+    }
+}
+
+// Indices in each list are ordered. Only the next action uses a single
+// priority-selected pointer, which may be absent on a complete register.
+priv fn progress_positions(mut out:std.bytes.Bytes,stages:std.json.DocNode,states:[f64],wanted:[f64]) {
+    let start=0u64
+    let cursor=0u64
+    for i in 0..stages.len() {
+        let stage=stages.at(i).unwrap_or(stages)
+        let tasks=stage.get("tasks").unwrap_or(stage)
+        while cursor<wanted.len() && wanted[cursor]<(start+tasks.len()).to_f64() {
+            let index=wanted[cursor].to_u64()
+            if cursor>0 {out.push_byte(44)}
+            progress_row(mut out,tasks.at(index-start).unwrap_or(tasks),i,states[index].to_u64(),true)
+            cursor+=1
+        }
+        start+=tasks.len()
+    }
+}
+
+@export("history_progress")
+pub fn progress_report(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=3 {return -1}
+    let stages=root.at(0).unwrap_or(root)
+    let records=root.at(1).unwrap_or(root)
+    let findings=root.at(2).unwrap_or(root)
+    if !stages.is_array() || stages.len()>64 || !records.is_object() || !findings.is_array() {return -1}
+    let counts=[0.0f64;64]
+    let states=[0.0f64;512]
+    let n=progress_inputs(stages,records,mut counts,mut states)
+    if n<0 {return -1}
+    let checks=Vec.new<f64>()
+    let rows=findings.elems()
+    while rows.next(findings) is .Some(row) {
+        if !row.is_array() || row.len()!=2 {return -1}
+        let state=json_cell(row,1)
+        checks.push(if state=="pass" {0.0f64} else if state=="fail" {1.0} else {-1.0})
+    }
+    let blocked=6+stages.len()
+    let stale=blocked+n.to_u64()
+    let failed=stale+n.to_u64()
+    let pending=failed+checks.len()
+    let plan=Vec.new<f64>()
+    for i in 0..pending+checks.len() {plan.push(0.0)}
+    if history_progress(states[..n.to_u64()],counts[..stages.len()],checks[..],mut plan[..])!=1 {return -1}
+    let result=plan[..]
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"approval\":")
+    out.push_str(if checked_rule_release() {"true"} else {"false"})
+    out.push_str(",\"states\":[")
+    progress_stages(mut out,stages,states,result)
+    out.push_str("],\"blocked\":[")
+    progress_positions(mut out,stages,states,result[blocked..blocked+result[2].to_u64()])
+    out.push_str("],\"stale\":[")
+    progress_positions(mut out,stages,states,result[stale..stale+result[3].to_u64()])
+    out.push_str("],\"outstanding\":")
+    fmt_uint(mut out,result[1].to_u64())
+    out.push_str(",\"next\":")
+    if result[0]<0.0 {out.push_str("null")}
+    else {progress_positions(mut out,stages,states,result[..1])}
+    out.push_str(",\"failed\":")
+    progress_checks(mut out,findings,result[failed..failed+result[4].to_u64()])
+    out.push_str(",\"pending\":")
+    progress_checks(mut out,findings,result[pending..pending+result[5].to_u64()])
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+test "incomplete progress packets cannot produce partial status" {
+    let buf=[0u8;8]
+    assert progress_report(b"[[],{},[]]",mut buf)>8
+    assert progress_report(b"[[],{},[[]]]",mut buf)<0
+    assert progress_report(b"[[{}],{},[]]",mut buf)<0
+    assert progress_report(b"[[],[],[]]",mut buf)<0
+}

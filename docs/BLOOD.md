@@ -1,6 +1,6 @@
 # Blood engine
 
-Bloodfloor 0.6 uses the same compiled Blood module for the studio, API, command line, exported kit and assistant reviews. A project contains the inputs and evidence. Each review recalculates the results. A saved fingerprint identifies the design. Record the software commit, module digest and policy version with any comparison you intend to reproduce.
+Bloodfloor 0.7 uses the same compiled Blood module for the studio, API, command line, exported kit and assistant reviews. A project contains the inputs and evidence. Each review recalculates the results. A saved fingerprint identifies the design. Record the software commit, module digest and policy version with any comparison you intend to reproduce.
 
 ## Where to make a change
 
@@ -23,14 +23,23 @@ Bloodfloor 0.6 uses the same compiled Blood module for the studio, API, command 
 | Area, stair, parcel, elevation and measurement comparisons | [check.blood](../engine/check.blood) |
 | Scope, authority, requirements, findings, checklists, gate routing and release policy | [verification.blood](../engine/verification.blood) |
 | Plan editions, stale records, closure requirements, handover and milestone order | [records.blood](../engine/records.blood) |
+| Template evidence, room profiles, indexed permit sheets and source references | [template_report.blood](../engine/template_report.blood), [review_input.blood](../engine/review_input.blood), [code_report.blood](../engine/code_report.blood) and [register.blood](../engine/register.blood) |
+| Component and worksheet edits, including stale drafts | [model_edit.blood](../engine/model_edit.blood) and [worksheet_edit.blood](../engine/worksheet_edit.blood) |
+| Studio navigation, dimensions, findings and evidence controls | [studio_route.blood](../engine/studio_route.blood), [panel_view.blood](../engine/panel_view.blood), [studio_input.blood](../engine/studio_input.blood) and [task_view.blood](../engine/task_view.blood) |
+| Web gallery, printable sets, R12 and IFC4 output | [gallery.blood](../engine/gallery.blood), [paper.blood](../engine/paper.blood), [dxf.blood](../engine/dxf.blood) and [ifc.blood](../engine/ifc.blood) |
+| Field edits, status, export and ZIP entry metadata | [field_draft.blood](../engine/field_draft.blood), [field_report.blood](../engine/field_report.blood) and [field_archive.blood](../engine/field_archive.blood) |
+| CLI requests, assistant scope and output | [commands.blood](../engine/commands.blood), [command_report.blood](../engine/command_report.blood) and [gateway.blood](../engine/gateway.blood) |
+| Request checks, responses and recovery conditions | [service.blood](../engine/service.blood), [http_responses.blood](../engine/http_responses.blood) and [retention.blood](../engine/retention.blood) |
 
-JavaScript and TypeScript supply the host. They handle browser events and file I/O, authentication, persistence, object schemas, form metadata, revision identities, reference text and the rendering of results in JSON, HTML, SVG, DXF and IFC. Blood validates object links. Host adapters marshal values and map returned codes to text. The CLI retains an independent unconditional denial of release. The previous calculation engine is absent from the distribution.
+Blood emits a tree of elements, scalar properties, local action identifiers and slots. [The React adapter](../app/native.jsx) binds those names to local controls and events. Project text is a leaf. A selected file and an image URL stay in the browser. Load the reviewed module before computing the design key, because even the default engineering cases come from Blood.
 
-The offline kit includes three data catalogs. [Engineering labels](../domain/engineering.json) and [workflow stages](../domain/stages.json) supply display text. The [standards register](../domain/standards.json) supplies the evidence and limits of each reference. Selecting a source is a Blood decision. A URL alone cannot establish jurisdiction.
+The host still provides browser input and gestures, standalone web viewer controls, storage, identity verification, cryptographic operations, clocks, network and process I/O. It checks for values such as nonfinite numbers that JSON would silently turn into null. Each edit still passes through project validation. The service independently checks ownership, expected revision and attachment metadata before writing.
+
+The offline kit includes [engineering labels](../domain/engineering.json), [template finding labels](../domain/checks.json), [workflow stages](../domain/stages.json) and the [standards register](../domain/standards.json). The engine selects the reference and determines applicability. Use the register to identify assumptions and supporting evidence.
 
 ## Contract
 
-[The adapter](../domain/blood.js) checks ABI revision 6 and the release guard on installation. The web client must finish loading the module before opening a project. Offline Node clients can load the same file synchronously. Missing or incompatible modules stop the operation. Keep the entire kit together when copying it.
+[The adapter](../domain/blood.js) checks ABI revision 7 and the release guard on installation. The web client must finish loading the module before opening a project. Offline Node clients can load the same file synchronously. Missing or incompatible modules stop the operation. Keep the entire kit together when copying it. Deploy the host and ABI 7 module together. Saved project and building formats are unchanged. Low-level ABI 6 calls are incompatible.
 
 The host bounds and validates the input shape. It passes numeric arrays as binary64 values, identifiers as UTF-8 bytes, and lengths as element counts. A transfer owns its allocation for one call and frees it on return or exception. Copy outputs before freeing the slice. Reacquire views after calls that can grow memory. Each discipline decodes its own status codes. Never interpret an unknown code as a pass.
 
@@ -52,13 +61,13 @@ npm run coverage:blood
 npm run standards -- BF-BLOOD
 ```
 
-The [differential suite](../test/qa/equivalence.mjs) extracts releases 0.4 and 0.5 from pinned Git commits into separate temporary directories. Each run resets the generator to the same seed. It compares generated projects, unrounded numbers, statuses, evidence, packet rows, design identity, proposed edits, full model imports, SVG and DXF. Numeric comparisons use exact equality, including the sign of zero. The test fixes generated IFC IDs and removes the export timestamp for comparison. It checks results on both sides of a beam limit and tests an east wall touching a freshly projected parcel. A one-bit difference can change the decision. The reference platform matters because host math libraries can round differently.
+The [differential suite](../test/qa/equivalence.mjs) extracts releases 0.4, 0.5 and 0.6 from pinned Git commits into separate temporary directories. Each run resets the generator to the same seed. It compares generated projects, unrounded numbers, statuses, evidence, packet rows, design identity, proposed edits, full model imports, SVG and DXF. Numeric comparisons use exact equality, including the sign of zero. The test fixes generated IFC IDs and removes the export timestamp for comparison. It checks results on both sides of a beam limit and tests an east wall touching a freshly projected parcel. A one-bit difference can change the decision. The reference platform matters because host math libraries can round differently.
 
 The [coverage test](../test/qa/blood_coverage.py) inventories source functions, requires every name in a separate symbolized WebAssembly build and inserts entry counters into that temporary module. It runs the extracted kit against the instrumented module. Missing and unexecuted functions fail the check. Production bytes receive no counters. The normal tests and differential suite run against the distributed module.
 
 Coverage measures Blood function entry. It cannot establish Blood line or branch coverage. The independent [V8 gate](../scripts/coverage.mjs) checks executable lines, functions and branches across the enumerated host runtime. Native and VM tests run with the verdict cache disabled. These checks sample a finite input space. Preserve prior reference commits and document any intentional change in behavior with its standard, new tests and policy implications.
 
-The coverage command also reports the language mix by physical lines in authored runtime sources, including comments and blank lines. It uses the full host inventory from the coverage gate. It excludes Blood test blocks, the package manifest, other tests, build tooling, JSON data, dependencies and generated artifacts. The share measures source size. It does not measure time spent in WebAssembly or test completeness.
+The coverage command also reports the language mix by physical lines and UTF-8 bytes in authored runtime sources, including comments and blank lines. It uses the full host inventory from the coverage gate. It excludes Blood test blocks, the package manifest, other tests, build tooling, JSON data, dependencies and generated artifacts. The share measures source size. It does not measure time spent in WebAssembly or test completeness.
 
 ## Decision and notices
 

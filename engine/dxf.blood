@@ -1,0 +1,284 @@
+namespace fieldwork
+
+// BF-CAD. Autodesk DXF R12 (AC1009). Every group code and value occupies
+// its own CRLF-terminated line. Coordinates are inch model units. Only
+// numeric values, fixed constants and checked ASCII labels reach this writer.
+priv fn dx_code(mut out:std.bytes.Bytes,code:u64) {
+    if code<100 {out.push_byte(32)}
+    if code<10 {out.push_byte(32)}
+    fmt_uint(mut out,code)
+    out.push_str("\r\n")
+}
+
+priv fn dx_value(mut out:std.bytes.Bytes,code:u64,x:f64) {
+    dx_code(mut out,code)
+    fmt_fixed(mut out,x,9,true)
+    out.push_str("\r\n")
+}
+
+priv fn dx_text(mut out:std.bytes.Bytes,code:u64,s:[u8]) {
+    dx_code(mut out,code)
+    out.push_bytes(s)
+    out.push_str("\r\n")
+}
+
+priv fn dx_position(mut out:std.bytes.Bytes,index:u64,x:f64,y:f64) {
+    dx_value(mut out,index,x)
+    dx_value(mut out,index+10,y)
+    dx_value(mut out,index+20,0.0)
+}
+
+priv fn dx_entity(mut out:std.bytes.Bytes,kind:str,layer:str) {
+    dx_text(mut out,0,kind)
+    dx_text(mut out,8,layer)
+}
+
+priv fn dx_table(mut out:std.bytes.Bytes,name:str,count:u64) {
+    dx_text(mut out,0,b"TABLE")
+    dx_text(mut out,2,name)
+    dx_value(mut out,70,count.to_f64())
+}
+
+// Extents and viewport have already been projected to north-positive CAD.
+priv fn dx_header(mut out:std.bytes.Bytes,view:[f64],layers:u64,precision:f64) {
+    dx_text(mut out,0,b"SECTION")
+    dx_text(mut out,2,b"HEADER")
+    dx_text(mut out,9,b"$ACADVER")
+    dx_text(mut out,1,b"AC1009")
+    dx_text(mut out,9,b"$LUNITS")
+    dx_value(mut out,70,4.0)
+    dx_text(mut out,9,b"$LUPREC")
+    dx_value(mut out,70,precision)
+    dx_text(mut out,9,b"$INSBASE")
+    dx_position(mut out,10,0.0,0.0)
+    dx_text(mut out,9,b"$EXTMIN")
+    dx_position(mut out,10,view[0],view[1])
+    dx_text(mut out,9,b"$EXTMAX")
+    dx_position(mut out,10,view[2],view[3])
+    dx_text(mut out,0,b"ENDSEC")
+    dx_text(mut out,0,b"SECTION")
+    dx_text(mut out,2,b"TABLES")
+    dx_table(mut out,"VPORT",1)
+    dx_text(mut out,0,b"VPORT")
+    dx_text(mut out,2,b"*ACTIVE")
+    dx_value(mut out,70,0.0)
+    dx_value(mut out,10,0.0)
+    dx_value(mut out,20,0.0)
+    dx_value(mut out,11,1.0)
+    dx_value(mut out,21,1.0)
+    dx_value(mut out,12,view[4])
+    dx_value(mut out,22,view[5])
+    dx_value(mut out,16,0.0)
+    dx_value(mut out,26,0.0)
+    dx_value(mut out,36,1.0)
+    dx_position(mut out,17,0.0,0.0)
+    dx_value(mut out,40,view[6])
+    dx_value(mut out,41,view[7])
+    dx_text(mut out,0,b"ENDTAB")
+    dx_table(mut out,"LTYPE",1)
+    dx_text(mut out,0,b"LTYPE")
+    dx_text(mut out,2,b"CONTINUOUS")
+    dx_value(mut out,70,0.0)
+    dx_text(mut out,3,b"Solid line")
+    dx_value(mut out,72,65.0)
+    dx_value(mut out,73,0.0)
+    dx_value(mut out,40,0.0)
+    dx_text(mut out,0,b"ENDTAB")
+    dx_table(mut out,"LAYER",layers)
+}
+
+priv fn dx_layer(mut out:std.bytes.Bytes,name:str,color:f64) {
+    dx_text(mut out,0,b"LAYER")
+    dx_text(mut out,2,name)
+    dx_value(mut out,70,0.0)
+    dx_value(mut out,62,color)
+    dx_text(mut out,6,b"CONTINUOUS")
+}
+
+priv fn dx_entities_start(mut out:std.bytes.Bytes) {
+    dx_text(mut out,0,b"ENDTAB")
+    dx_table(mut out,"STYLE",1)
+    dx_text(mut out,0,b"STYLE")
+    dx_text(mut out,2,b"STANDARD")
+    dx_value(mut out,70,0.0)
+    dx_value(mut out,40,0.0)
+    dx_value(mut out,41,1.0)
+    dx_value(mut out,50,0.0)
+    dx_value(mut out,71,0.0)
+    dx_value(mut out,42,2.5)
+    dx_text(mut out,3,b"txt")
+    dx_text(mut out,4,b"")
+    dx_text(mut out,0,b"ENDTAB")
+    dx_text(mut out,0,b"ENDSEC")
+    dx_text(mut out,0,b"SECTION")
+    dx_text(mut out,2,b"BLOCKS")
+    dx_text(mut out,0,b"ENDSEC")
+    dx_text(mut out,0,b"SECTION")
+    dx_text(mut out,2,b"ENTITIES")
+}
+
+priv fn dx_finish(mut out:std.bytes.Bytes) {
+    dx_text(mut out,0,b"ENDSEC")
+    dx_text(mut out,0,b"EOF")
+}
+
+priv fn dx_line(mut out:std.bytes.Bytes,layer:str,x:f64,y:f64,X:f64,Y:f64) {
+    dx_entity(mut out,"LINE",layer)
+    dx_position(mut out,10,x,y)
+    dx_position(mut out,11,X,Y)
+}
+
+priv fn dx_label(mut out:std.bytes.Bytes,layer:str,x:f64,y:f64,content:[u8],size:f64,rotation:f64,alignment:f64) {
+    dx_entity(mut out,"TEXT",layer)
+    dx_position(mut out,10,x,y)
+    dx_value(mut out,40,size)
+    dx_text(mut out,1,content)
+    dx_value(mut out,50,rotation)
+    dx_text(mut out,7,b"STANDARD")
+    dx_value(mut out,72,1.0)
+    dx_position(mut out,11,x,y)
+    dx_value(mut out,73,alignment)
+}
+
+priv fn dx_polyline(mut out:std.bytes.Bytes,layer:str,flags:f64) {
+    dx_entity(mut out,"POLYLINE",layer)
+    dx_value(mut out,66,1.0)
+    dx_position(mut out,10,0.0,0.0)
+    dx_value(mut out,70,flags)
+}
+
+priv fn dx_vertex(mut out:std.bytes.Bytes,layer:str,x:f64,y:f64,flag:f64,bulge:f64) {
+    dx_entity(mut out,"VERTEX",layer)
+    dx_position(mut out,10,x,y)
+    dx_value(mut out,70,flag)
+    if bulge!=0.0 {dx_value(mut out,42,bulge)}
+}
+
+// Convert prime marks, common eighth-inch fractions and the multiplication
+// sign to portable R12 ASCII. Line breaks can never create new groups.
+priv fn dx_ascii(mut out:std.bytes.Bytes,s:[u8]) {
+    let i:u64=0
+    while i<s.len() {
+        let c=s[i]
+        if c>=32 && c<=126 {out.push_byte(c)}
+        else if c==194 && i+1<s.len() && s[i+1]>=188 && s[i+1]<=190 {
+            out.push_str(match s[i+1] {188=>" 1/4",189=>" 1/2",_=>" 3/4"})
+        } else if c==195 && i+1<s.len() && s[i+1]==151 {out.push_byte(120)}
+        else if c==226 && i+2<s.len() && s[i+1]==133 && s[i+2]>=155 && s[i+2]<=158 {
+            out.push_str(match s[i+2] {155=>" 1/8",156=>" 3/8",157=>" 5/8",_=>" 7/8"})
+        } else if c==226 && i+2<s.len() && s[i+1]==128 && (s[i+2]==178 || s[i+2]==179) {
+            out.push_byte(if s[i+2]==178 {39} else {34})
+        } else if c<128 || c>=192 {
+            out.push_byte(32)
+            if c>=240 {out.push_byte(32)}
+        }
+        i+=1
+    }
+}
+
+priv fn dx_path(mut out:std.bytes.Bytes,layer:str,v:[f64]) {
+    let i:u64=0
+    while i<v.len() {
+        let op=v[i]
+        i+=1
+        if op==1.0 {
+            dx_line(mut out,layer,v[i],v[i+1],v[i+2],v[i+3])
+            i+=4
+        } else if op==2.0 {
+            dx_entity(mut out,"ARC",layer)
+            dx_position(mut out,10,v[i],v[i+1])
+            dx_value(mut out,40,v[i+2])
+            dx_value(mut out,50,v[i+3])
+            dx_value(mut out,51,v[i+4])
+            i+=5
+        } else {
+            dx_polyline(mut out,layer,4.0)
+            dx_value(mut out,75,5.0)
+            for j in 0..20u64 {
+                dx_vertex(mut out,layer,v[i],v[i+1],if j<17 {8.0} else {16.0},0.0)
+                i+=2
+            }
+            dx_entity(mut out,"SEQEND",layer)
+        }
+    }
+}
+
+priv fn dx_floor(mut out:std.bytes.Bytes,layers:[str],v:[f64],svg:[u8]) -> bool {
+    let i:u64=0
+    while i<v.len() {
+        let kind=v[i]
+        let layer=layers[v[i+1].to_u64()].clone()
+        i+=2
+        if kind==5.0 {
+            let first=v[i+4].to_u64()
+            let label=std.bytes.Bytes.new()
+            dx_ascii(mut label,svg[first..first+v[i+5].to_u64()])
+            if label.len()>250 {return false}
+            dx_label(mut out,layer,v[i],v[i+1],label,v[i+2],v[i+3],0.0)
+            i+=6
+        } else if kind==3.0 {
+            dx_entity(mut out,"CIRCLE",layer)
+            dx_position(mut out,10,v[i],v[i+1])
+            dx_value(mut out,40,v[i+2])
+            i+=3
+        } else {
+            let end=i+1+v[i].to_u64()
+            i+=1
+            if kind==2.0 {
+                dx_polyline(mut out,layer,1.0)
+                while i<end {
+                    dx_vertex(mut out,layer,v[i],v[i+1],0.0,v[i+2])
+                    i+=3
+                }
+                dx_entity(mut out,"SEQEND",layer)
+            } else {dx_path(mut out,layer,v[i..end])}
+            i=end
+        }
+    }
+    true
+}
+
+// Empty parameters select the existing primitive-only API. Full export
+// computes and consumes its own plan without a host SVG round trip.
+@export("dxf_exchange")
+pub fn dxf_exchange(p:[f64],source:[u8],mut dst:[u8]) -> i32 {
+    let layers=["0","A-WALL","A-DOOR","A-GLAZ","A-STAIR","A-PORCH","A-FURN","A-FIXT","A-TEXT","A-DIMS","A-TITLE"]
+    let colors=[7.0f64,7.0,30.0,4.0,3.0,33.0,9.0,151.0,7.0,2.0,1.0]
+    let view:[f64;11]=[0.0;11]
+    let out=std.bytes.Bytes.with_capacity(65536)
+    let xml=std.bytes.Bytes.new()
+    if p.len()>0 {
+        let status=draw_template(p,mut view)
+        if status<0 {return status}
+        let model=[p[0],p[1],p[3],p[2],p[5],p[7],p[6],1.0,1.0,p[4],1.0]
+        xml.resize(65536,0)
+        let capacity=svg_plan(model,false,mut xml.slice_mut(0,65536))
+        if capacity<1 {return -10}
+        let size=capacity.to_u64()
+        if size>65536 {
+            xml.resize(size,0)
+            if svg_plan(model,false,mut xml.slice_mut(0,size))!=capacity {return -10}
+        }
+        xml.truncate(size-1)
+        dx_header(mut out,view,11,3.0)
+        for i in 0..11u64 {dx_layer(mut out,layers[i],colors[i])}
+        dx_entities_start(mut out)
+    } else {xml.push_bytes(source)}
+    let count=xml.len()+32
+    let tape=Vec.filled<f64>(count,0.0)
+    let used=cad_entities(xml,mut tape)
+    if used== -4 {
+        // Even separator-free implicit quadratics need at most six words
+        // per source byte. The normal generated floor fits the first pass.
+        tape=Vec.filled<f64>(xml.len()*6+32,0.0)
+        used=cad_entities(xml,mut tape)
+    }
+    if used<0 {return -10+used}
+    if !dx_floor(mut out,layers,tape[..used.to_u64()],xml) {return -18}
+    if p.len()>0 {
+        dx_label(mut out,"A-TITLE",view[8],view[9],b"A101   GROUND FLOOR   /   CONCEPT ONLY - NOT FOR CONSTRUCTION",10.5,0.0,0.0)
+        dx_label(mut out,"A-TITLE",view[8],view[10],b"1 UNIT = 1 INCH   |   NORTH +Y   |   FIXTURES SYMBOLIC   |   DIMENSIONS ARE STATIC TEXT",7.0,0.0,0.0)
+        dx_finish(mut out)
+    }
+    fmt_finish(out,mut dst)
+}

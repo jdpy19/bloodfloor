@@ -1,0 +1,160 @@
+namespace fieldwork
+
+// BF-UI, BF-MODEL. Project the same local sheet into a movable viewport.
+// DOM coordinates are resolved by the browser before crossing this boundary.
+// Modes: draw current frame, fit/zoom, anchor zoom, drag, pinch.
+priv fn studio_clamp(n:f64,low:f64,high:f64) -> f64 {
+    if n<low {low} else if n>high {high} else {n}
+}
+
+@export("studio_view")
+pub fn studio_view(p:[f64],mut out:[f64]) -> i32 {
+    if p.len() < 8 || out.len() != 10 { return -1 }
+    for v in p { if !v.is_finite() { return -1 } }
+    let mode=p[0]
+    let w=p[3]
+    let h=p[4]
+    let z=p[5]
+    if w<=0.0 || h<=0.0 || z<1.0 || z>12.0 { return -1 }
+    let scale=z
+    let x=p[6]
+    let y=p[7]
+    let moved=false
+    if mode==1.0 || mode==2.0 {
+        if p.len()!=9 && mode==1.0 || p.len()!=11 && mode==2.0 { return -1 }
+        scale=studio_clamp(p[8],1.0,12.0)
+        if mode==2.0 {
+            x+=(p[9]-p[1]-w/2.0-x)*(1.0-z/scale)
+            y+=(p[10]-p[2]-h/2.0-y)*(1.0-z/scale)
+        }
+    } else if mode==3.0 {
+        if p.len()!=12 || p[10]<=0.0 { return -1 }
+        moved=p[11]!=0.0 || scaled_hypot(p[8],p[9])>4.0
+        if moved {
+            x-=p[8]/p[10]
+            y-=p[9]/p[10]
+        }
+    } else if mode==4.0 {
+        if p.len()!=11 || p[10]<1.0 { return -1 }
+        scale=studio_clamp(z*scaled_hypot(p[8],p[9])/p[10],1.0,12.0)
+        moved=true
+    } else if mode!=0.0 || p.len()!=8 { return -1 }
+    if mode!=0.0 {
+        let mx=(1.0-1.0/scale)*w*0.64
+        let my=(1.0-1.0/scale)*h*0.64
+        x=studio_clamp(x,-mx,mx)
+        y=studio_clamp(y,-my,my)
+    }
+    out[0]=scale
+    out[1]=x
+    out[2]=y
+    out[3]=p[1]+(w-w/scale)/2.0+x
+    out[4]=p[2]+(h-h/scale)/2.0+y
+    out[5]=w/scale
+    out[6]=h/scale
+    out[7]=w/(scale*100.0)
+    out[8]=if moved {1.0} else {0.0}
+    out[9]=std.f64.floor(scale*100.0+0.5)
+    0
+}
+
+// A measurement label is explicitly approximate. Preserve the two-decimal
+// sheet convention without rounding the points used by the tool.
+@export("studio_distance")
+pub fn studio_distance(x:f64,y:f64,u:f64,v:f64,site:bool,mut dst:[u8]) -> i32 {
+    let dist=scaled_hypot(x-u,y-v)
+    if !dist.is_finite() { return -1 }
+    let out=std.bytes.Bytes.new()
+    if site {
+        fmt_fixed(mut out,dist,2,true)
+        out.push_str(" ft")
+    } else {
+        let feet=std.f64.floor(dist/12.0)
+        fmt_number(mut out,feet)
+        out.push_str("′ ")
+        fmt_fixed(mut out,dist-12.0*feet,2,true)
+        out.push_str("″")
+    }
+    fmt_finish(out,mut dst)
+}
+
+// Pixel coordinates are inclusive of the image edge. Page pins instead
+// use tenths of a percent so the reference survives a change of scale.
+@export("studio_pixel")
+pub fn studio_pixel(offset:f64,extent:f64,pixels:f64) -> f64 {
+    if !(extent>0.0 && extent.is_finite() && offset.is_finite()) { return std.f64.NAN }
+    if pixels==0.0 {
+        return studio_clamp(std.f64.floor(offset/extent*1000.0+0.5)/10.0,0.0,100.0)
+    }
+    if pixels<0.0 || !pixels.is_finite() { return std.f64.NAN }
+    studio_clamp(std.f64.floor(offset*pixels/extent+0.5),0.0,pixels)
+}
+
+// Width, height, four points, reference, inches per unit, lower and upper
+// limits and current template value. Missing coordinate cells are NaN.
+// A rejected point remains editable, but cannot enable Apply measurement.
+@export("studio_trace")
+pub fn studio_trace(p:[f64],mut out:[f64]) -> i32 {
+    if p.len()!=15 || out.len()!=19 || !(p[11]==1.0 || p[11]==12.0) || !(p[12]<=p[13]) {return -1}
+    let w=p[0]
+    let h=p[1]
+    let image=w>0.0 && h>0.0 && w.is_finite() && h.is_finite()
+    let next = -1.0f64
+    for i in 0..4u64 {
+        let x=p[2+i*2]
+        let y=p[3+i*2]
+        let valid=image && x>=0.0 && x<=w && y>=0.0 && y<=h
+        if !valid && next<0.0 { next=i.to_f64() }
+        out[7+i]=if valid {1.0} else {0.0}
+        out[11+2*i]=if valid {100.0*x/w} else {std.f64.NAN}
+        out[12+2*i]=if valid {100.0*y/h} else {std.f64.NAN}
+    }
+    out[0]=next
+    for i in 0..2u64 {
+        let s=2+4*i
+        out[1+i]=if out[7+2*i]==1.0 && out[8+2*i]==1.0 {
+            scaled_hypot(p[s+2]-p[s],p[s+3]-p[s+1])
+        } else {std.f64.NAN}
+    }
+    let reference=p[10]*p[11]
+    let result=measure_length(out[1],out[2],p[10],p[11],0)
+    let rounded=measure_length(out[1],out[2],p[10],p[11],1)
+    let allowed=rounded.is_finite() && within_bounds(rounded,p[12],p[13])==1
+    out[3]=result
+    out[4]=rounded
+    out[5]=if allowed {1.0} else {0.0}
+    out[6]=if out[1]==0.0 {0.0}
+        else if out[2]==0.0 {1.0}
+        else if !(reference>0.0 && reference.is_finite()) {2.0}
+        else if !result.is_finite() {3.0}
+        else if !allowed {4.0}
+        else if rounded==p[14] {5.0}
+        else {6.0}
+    0
+}
+
+test "anchored zoom keeps a sheet point fixed and clips a drag to the paper" {
+    let out=[0.0f64;10]
+    let anchored=[2.0f64,10.0,10.0,800.0,400.0,1.0,0.0,0.0,2.0,610.0,110.0]
+    assert studio_view(anchored,mut out)==0
+    assert out[0]==2.0 && out[1]==100.0 && out[2]==-50.0
+    assert out[3]+0.75*out[5]==610.0 && out[4]+0.25*out[6]==110.0
+    assert studio_view(anchored[..10],mut out)<0
+    assert studio_view(anchored,mut out[..9])<0
+    let drag=[3.0f64,10.0,10.0,800.0,400.0,2.0,0.0,0.0,2000.0,-2000.0,1.0,0.0]
+    assert studio_view(drag,mut out)==0
+    assert out[1]==-256.0 && out[2]==128.0 && out[8]==1.0
+    drag[10]=0.0
+    assert studio_view(drag,mut out)<0
+}
+
+test "calibration requires two complete segments and a legal unit" {
+    let out=[0.0f64;19]
+    let p=[20.0f64,20.0,0.0,0.0,0.0,4.0,2.0,0.0,2.0,3.0,10.0,1.0,1.0,100.0,8.0]
+    assert studio_trace(p,mut out)==0 && out[3]==7.5 && out[4]==8.0 && out[6]==5.0
+    p[9]=20.1
+    assert studio_trace(p,mut out)==0 && out[0]==3.0 && out[5]==0.0
+    p[11]=0.0
+    assert studio_trace(p,mut out)<0
+    assert studio_pixel(5.0,0.0,0.0).is_nan()
+}

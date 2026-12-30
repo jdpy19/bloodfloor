@@ -1,6 +1,6 @@
 {
   "name": "bloodfloor",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Residential design, review, and field records with a Blood verification engine",

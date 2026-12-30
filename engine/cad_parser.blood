@@ -1,0 +1,332 @@
+namespace fieldwork
+
+// BF-CAD. Strict parser for the internal floor SVG dialect. It accepts
+// decimal coordinates and rigid transforms only. This is not an XML reader.
+priv fn cp_decimal(v:[u8]) -> f64 {
+    let value=try {std.num.parse_f64_bytes(v)?} catch { _ => return std.f64.NAN }
+    value
+}
+
+test "BF-CAD numeric tokens" {
+    assert cp_decimal(b".5")==0.5
+    assert cp_decimal(b"2.")==2.0
+    assert cp_decimal(b"+2.5")==2.5
+    assert cp_decimal(b"-.1e-2")== -0.001
+}
+
+priv fn cp_letter(c:u8) -> bool { (c>=65 && c<=90) || (c>=97 && c<=122) }
+priv fn cp_digit(c:u8) -> bool { c>=48 && c<=57 }
+priv fn cp_space(v:[u8],start:u64) -> u64 {
+    let i=start
+    while i<v.len() && (v[i]==32 || (v[i]>=9 && v[i]<=13)) {i+=1}
+    i
+}
+
+priv fn cp_digits(v:[u8],start:u64) -> u64 {
+    let i=start
+    while i<v.len() && cp_digit(v[i]) {i+=1}
+    i
+}
+
+priv fn cp_number(v:[u8],start:u64) -> (f64,u64) {
+    let i=start
+    if i<v.len() && (v[i]==43 || v[i]==45) {i+=1}
+    let digits=i
+    i=cp_digits(v,i)
+    let whole=i>digits
+    if i<v.len() && v[i]==46 {
+        let before=i+1
+        i=cp_digits(v,before)
+        if !whole && i==before {return (std.f64.NAN,start)}
+    } else if !whole {return (std.f64.NAN,start)}
+    if i<v.len() && (v[i]==69 || v[i]==101) {
+        i+=1
+        if i<v.len() && (v[i]==43 || v[i]==45) {i+=1}
+        let before=i
+        i=cp_digits(v,i)
+        if i==before {return (std.f64.NAN,start)}
+    }
+    (cp_decimal(v[start..i]),i)
+}
+
+priv fn cp_scalar(v:[u8]) -> f64 {
+    let (number,end)=cp_number(v,cp_space(v,0))
+    if cp_space(v,end)!=v.len() {std.f64.NAN} else {number}
+}
+
+// Transform lists apply right to left. Compose in source order and reject
+// non-rigid transforms before generating any partial exchange entities.
+@export("cad_matrix")
+pub fn cad_matrix(initial:[f64],v:[u8],mut out:[f64]) -> i32 {
+    if initial.len()!=6 || out.len()!=6 {return -1}
+    let m:[f64;6]=[0.0;6]
+    for j in 0..6u64 {
+        if !initial[j].is_finite() {return -1}
+        m[j]=initial[j]
+    }
+    let i=cp_space(v,0)
+    while i<v.len() {
+        let start=i
+        while i<v.len() && cp_letter(v[i]) {i+=1}
+        if i==start || i==v.len() || v[i]!=40 {return -1}
+        let name=v[start..i]
+        let kind:i32=if std.bytes.eq(name,b"translate") {0} else if std.bytes.eq(name,b"rotate") {1}
+            else if std.bytes.eq(name,b"scale") {2} else {return -1}
+        let (x,end)=cp_number(v,cp_space(v,i+1))
+        if !x.is_finite() {return -1}
+        i=cp_space(v,end)
+        let pair=i<v.len() && v[i]!=41
+        let y=0.0
+        if pair {
+            if v[i]==44 {i=cp_space(v,i+1)} else if i==end {return -1}
+            let (second,last)=cp_number(v,i)
+            if !second.is_finite() {return -1}
+            y=second
+            i=cp_space(v,last)
+        }
+        if i==v.len() || v[i]!=41 {return -1}
+        if draw_transform(m,kind,x,y,pair,mut out)<0 {return -1}
+        for j in 0..6u64 {m[j]=out[j]}
+        i=cp_space(v,i+1)
+    }
+    for j in 0..6u64 {out[j]=m[j]}
+    1
+}
+
+// Lexical boundary for SVG path numbers. A sign or second decimal point
+// can begin the next token without whitespace. Commas cannot stand alone.
+priv fn cp_path(v:[u8],mut tokens:Vec<f64>) -> i32 {
+    let i=cp_space(v,0)
+    let arc=false
+    let number=false
+    while i<v.len() {
+        let c=v[i]
+        if cp_letter(c) {
+            if c==65 || c==97 {arc=true}
+            tokens.push(c.to_f64())
+            tokens.push(0.0)
+            number=false
+            i+=1
+        } else {
+            if c==44 {
+                if !number {return -1}
+                i=cp_space(v,i+1)
+            }
+            let (value,end)=cp_number(v,i)
+            if !value.is_finite() {return -1}
+            tokens.push(0.0)
+            tokens.push(value)
+            number=true
+            i=end
+        }
+        i=cp_space(v,i)
+    }
+    if arc {1} else {0}
+}
+
+@derive(Copy)
+priv struct CadSpan { start:u64, end:u64 }
+@derive(Copy)
+priv struct CadFrame { matrix:[f64;6], layer:f64 }
+
+priv fn cp_attr(name:[u8]) -> u64 {
+    if std.bytes.eq(name,b"transform") {return 0}
+    if std.bytes.eq(name,b"data-part") {return 1}
+    if std.bytes.eq(name,b"x") {return 2}
+    if std.bytes.eq(name,b"y") {return 3}
+    if std.bytes.eq(name,b"width") {return 4}
+    if std.bytes.eq(name,b"height") {return 5}
+    if std.bytes.eq(name,b"rx") {return 6}
+    if std.bytes.eq(name,b"cx") {return 7}
+    if std.bytes.eq(name,b"cy") {return 8}
+    if std.bytes.eq(name,b"r") {return 9}
+    if std.bytes.eq(name,b"d") {return 10}
+    if std.bytes.eq(name,b"fill") {return 11}
+    if std.bytes.eq(name,b"stroke") {return 12}
+    if std.bytes.eq(name,b"stroke-width") {return 13}
+    if std.bytes.eq(name,b"font-size") {return 14}
+    15
+}
+
+priv fn cp_get(v:[u8],span:CadSpan) -> [u8] {v[span.start..span.end]}
+
+priv fn cp_tag(v:[u8],start:u64,mut attr:[CadSpan]) -> (i32,u64) {
+    let i=start+1
+    if i>=v.len() {return (-1,start)}
+    let close=v[i]==47
+    if close {i+=1}
+    let begin=i
+    while i<v.len() && cp_letter(v[i]) {i+=1}
+    let name=v[begin..i]
+    let tag:i32=if std.bytes.eq(name,b"g") {1} else if std.bytes.eq(name,b"rect") {2}
+        else if std.bytes.eq(name,b"circle") {3} else if std.bytes.eq(name,b"path") {4}
+        else if std.bytes.eq(name,b"text") {5} else {return (-1,start)}
+    while i<v.len() {
+        let last=i
+        i=cp_space(v,i)
+        if i==v.len() {return (-1,start)}
+        if v[i]==62 {return (if close {tag+5} else {tag},i+1)}
+        if close {return (-1,start)}
+        if v[i]==47 && i+1<v.len() && v[i+1]==62 {
+            if tag==1 {return (-1,start)}
+            return (tag,i+2)
+        }
+        if last==i {return (-1,start)}
+        let first=i
+        while i<v.len() && (cp_letter(v[i]) || cp_digit(v[i]) || v[i]==45 || v[i]==95) {i+=1}
+        if first==i || i+1>=v.len() || v[i]!=61 || v[i+1]!=34 {return (-1,start)}
+        let key=cp_attr(v[first..i])
+        let at=i+2
+        i=at
+        while i<v.len() && v[i]!=34 && v[i]!=60 {i+=1}
+        if i==v.len() || v[i]!=34 {return (-1,start)}
+        if key<15 {
+            if attr[key].start!=0 {return (-1,start)}
+            attr[key]=CadSpan{start:at,end:i}
+        }
+        i+=1
+    }
+    (-1,start)
+}
+
+// A record starts with kind and R12 layer. Rectangle and path records
+// carry their own word length. Text refers to byte offsets in the input
+// so the host can use its existing Unicode-to-ASCII label formatter.
+// The output is consumed only after the complete document has passed.
+@export("cad_entities")
+pub fn cad_entities(v:[u8],mut out:[f64]) -> i32 {
+    let stack=Vec.new<CadFrame>()
+    stack.push(CadFrame{matrix:[1.0,0.0,0.0,-1.0,0.0,0.0],layer:3.0})
+    let exterior=false
+    let i=cp_space(v,0)
+    let n:u64=0
+    while i<v.len() {
+        if v[i]!=60 {return -1}
+        let attr:[CadSpan;15]=[CadSpan{start:0,end:0};15]
+        let (tag,end)=cp_tag(v,i,mut attr)
+        if tag<0 {return -1}
+        i=cp_space(v,end)
+        if tag==6 {
+            if stack.len()==1 {return -2}
+            let depth=stack.len()-1
+            stack.truncate(depth)
+            continue
+        }
+        if tag>6 {return -2}
+        let index=stack.len()-1
+        let frame=stack[index]
+        let layer=frame.layer
+        let m:[f64;6]=[0.0;6]
+        if cad_matrix(frame.matrix,cp_get(v,attr[0]),mut m)<0 {return -3}
+        if tag==1 {
+            let part=cp_get(v,attr[1])
+            if part.len()!=0 {
+                if std.bytes.eq(part,b"porch") {layer=5.0;exterior=true}
+                else if std.bytes.eq(part,b"stair") {layer=4.0}
+                else if std.bytes.eq(part,b"bath") || std.bytes.eq(part,b"kitchen") {layer=7.0}
+                else {layer=6.0}
+            } else if stack.len()==2 && exterior {layer=9.0}
+            stack.push(CadFrame{matrix:m,layer})
+            continue
+        }
+        // Paired elements are permitted, but only text can have content.
+        let content_start=end
+        let content_end=end
+        if v[end-2]!=47 {
+            if tag==5 {
+                content_end=std.bytes.find_byte(v,end,v.len(),60)
+                i=content_end
+            }
+            if i>=v.len() || v[i]!=60 {return -2}
+            let (closing,after)=cp_tag(v,i,mut attr)
+            if closing!=tag+5 {return -2}
+            i=cp_space(v,after)
+        }
+        if n+8>out.len() {return -4}
+        let fill=cp_get(v,attr[11])
+        let stroke=cp_get(v,attr[12])
+        if tag!=5 && (std.bytes.eq(stroke,b"none") || std.bytes.eq(fill,b"transparent")) {continue}
+        if tag==4 {
+            let words=Vec.new<f64>()
+            let arc=cp_path(cp_get(v,attr[10]),mut words)
+            if arc<0 {return -5}
+            if layer==3.0 && arc==1 {
+                layer=2.0
+                stack[index]=CadFrame{matrix:frame.matrix,layer}
+            }
+            let packed=Vec.new<f64>()
+            for j in 0..(words.len()/2*11) {packed.push(0.0)}
+            let used=draw_path(m,words,mut packed)
+            if used<0 {return -5}
+            let length=used.to_u64()
+            if n+3+length>out.len() {return -4}
+            out[n]=4.0
+            out[n+1]=layer
+            out[n+2]=used.to_f64()
+            for j in 0..length {out[n+3+j]=packed[j]}
+            n+=3+length
+            continue
+        }
+        let x=cp_scalar(cp_get(v,attr[if tag==3 {7u64} else {2u64}]))
+        let y=cp_scalar(cp_get(v,attr[if tag==3 {8u64} else {3u64}]))
+        if tag==2 {
+            let w=cp_scalar(cp_get(v,attr[4]))
+            let h=cp_scalar(cp_get(v,attr[5]))
+            let radius=if attr[6].start==0 {0.0} else {cp_scalar(cp_get(v,attr[6]))}
+            if !radius.is_finite() || radius<0.0 {return -6}
+            let corners:[f64;24]=[0.0;24]
+            let used=draw_rectangle(m,x,y,w,h,radius,mut corners)
+            if used<0 {return -6}
+            if used==0 {continue}
+            if !x.is_finite() || !y.is_finite() {return -6}
+            if layer==3.0 && std.bytes.eq(fill,stroke) && cp_scalar(cp_get(v,attr[13]))==0.45 {layer=1.0}
+            let length=used.to_u64()
+            if n+3+length>out.len() {return -4}
+            out[n]=2.0
+            out[n+1]=layer
+            out[n+2]=used.to_f64()
+            for j in 0..length {out[n+3+j]=corners[j]}
+            n+=3+length
+        } else {
+            let size=cp_scalar(cp_get(v,attr[if tag==3 {9u64} else {14u64}]))
+            if !x.is_finite() || !y.is_finite() || !size.is_finite() || size<0.0 {return -7}
+            let a:[f64;4]=[0.0;4]
+            if draw_anchor(m,x,y,size,mut a)<0 {return -7}
+            if tag==5 {
+                let prime=std.bytes.find(v,content_start,content_end,b"\xe2\x80\xb2")
+                out[n]=5.0
+                out[n+1]=if layer==9.0 || prime<content_end {9.0} else {8.0}
+                for j in 0..4u64 {out[n+2+j]=a[j]}
+                out[n+6]=content_start.to_f64()
+                out[n+7]=(content_end-content_start).to_f64()
+                n+=8
+            } else {
+                out[n]=3.0
+                out[n+1]=layer
+                out[n+2]=a[0]
+                out[n+3]=a[1]
+                out[n+4]=size
+                n+=5
+            }
+        }
+    }
+    if stack.len()!=1 {return -2}
+    for j in 0..n {if !out[j].is_finite() {return -7}}
+    n.to_i32()
+}
+
+test "BF-CAD grammatical boundaries reject malformed and incomplete records" {
+    let m:[f64;6]=[1.0,0.0,0.0,1.0,0.0,0.0]
+    let values:[f64;32]=[0.0;32]
+    assert cad_matrix(m,b"translate(1.25e1, -3.) scale(-1 1)",mut values[..6])==1
+    assert values[0]== -1.0 && values[3]==1.0 && values[4]==12.5 && values[5]== -3.0
+    assert cad_matrix(m,b"translate(3-4)",mut values[..6])<0
+    assert cad_matrix(m,b"rotate(1e)",mut values[..6])<0
+    assert cad_entities(b"<path d=\"M1 2h3\"/>",mut values)==8
+    assert values[3]==1.0 && values[4]==1.0 && values[5]== -2.0 && values[6]==4.0
+    assert cad_entities(b"<path d=\"M1 2h3\"/>",mut values[..7])== -4
+    assert cad_entities(b"<g><g></g>",mut values)== -2
+    assert cad_entities(b"<path d=\"M1 2h3,\"/>",mut values)== -5
+    assert cad_entities(b"<rect x=\"0\" y=\"0\" width=\"1\" height=\"2\"/>",mut values)==15
+    assert values[0]==2.0 && values[2]==12.0
+}

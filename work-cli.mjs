@@ -2,186 +2,90 @@
 // are sufficient for geometry and proposals. Other disciplines need originals.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { starter, validate, propose, delta, basis, policy, recordState, tasks } from './domain/project.js';
+import { starter, validate, propose, delta, basis, policy, tasks } from './domain/project.js';
 import { standardsReview } from './domain/standards.js';
-import { verifier, verdicts } from './domain/verify.js';
-import { blood } from './domain/blood.js';
-import { drawings, showcase, svgFile } from './drawings/deliver.js';
+import { verifier } from './domain/verify.js';
+import { blood, text, vector, outText, render as renderText } from './domain/blood.js';
+import { showcase, svgFile } from './drawings/deliver.js';
 import { dxf } from './drawings/cad.js';
 import { ifc } from './drawings/bim.js';
 import { canonical, coord, currentModel, withCoord } from './domain/contract.js';
-import { checkProject, counts, publicReview } from './domain/review.js';
+import { checkProject, publicReview } from './domain/review.js';
 import { previewProposal, matchesRevision } from './domain/proposals.js';
 import { documentSet } from './drawings/documents.js';
 import { modelDxf } from './drawings/model-cad.js';
 import { gallery } from './drawings/gallery.js';
 import { fieldHandover } from './domain/field.js';
 
-export const commands = [
-  'standards review', 'model validate', 'codes verify', 'structural analyze', 'systems analyze',
-  'civil analyze', 'clashes detect', 'proposal create', 'drawings generate',
-  'permit review', 'release check', 'field export', 'drawings dxf', 'drawings gallery'
-];
-export const workHelp = `  node cli.mjs standards review house.json [--strict]
-  node cli.mjs model validate house.json
-  node cli.mjs codes verify house.json [--strict]
-  node cli.mjs structural analyze house.json
-  node cli.mjs systems analyze house.json
-  node cli.mjs civil analyze house.json
-  node cli.mjs clashes detect house.json
-  node cli.mjs proposal create agent-input.json '{"objects":[{"collection":"levels","id":"L1","changes":{"name":"Entry"}}]}' > patch.json
-  node cli.mjs drawings generate house.json > model.html
-  node cli.mjs drawings dxf house.json > model.dxf
-  node cli.mjs drawings gallery house.json > gallery.html
-  node cli.mjs permit review house.json
-  node cli.mjs release check house.json
-  node cli.mjs field export house.json > private-field.html
-
-Model, clashes, drawings and proposals also accept reduced Agent input.
-For other new commands supply a trusted private project backup.
-Agent identity is echoed, not independently verified. Check proposals in Studio.
-Proposal input can be parameter edits, {"changes":{...}}, {"objects":[...]},
-or a complete proposal with project, base and design. Diff goes to stderr.
-JSON checks return 1 for conflicts. --strict returns 1 for any unresolved check
-in scope. Release stays nonzero while authorization or records are outstanding.
-HTML exports are preliminary. Keep field data private and originals separate.`;
+export const commands = outText(512,blood().cli_commands)[1].split('\n');
+const usage=full=>renderText((p,n)=>blood().cli_help(full,p,n),4096);
+export const workHelp=usage(false);
+const help=usage(true);
 
 export function restoreAgent(input, d) {
-  if (input.custom !== undefined && typeof input.custom !== 'boolean') throw Error('Invalid custom model flag');
-  if (input.custom) {
-    if (!input.building) throw Error('Missing edited building. Download current Agent input.');
-    return validate(withCoord(d, { model: input.building }));
+  const packet={custom:input.custom,present:!!input.building};
+  if(input.custom!==true&&input.building!==undefined){
+    packet.building=canonical(input.building);
+    packet.template=canonical(currentModel(d));
   }
-  if (input.building !== undefined &&
-      JSON.stringify(canonical(input.building)) !== JSON.stringify(canonical(currentModel(d)))) {
-    throw Error('Agent building disagrees with template. Download current Agent input.');
-  }
-  return d;
+  const action=text(JSON.stringify(packet),blood().cli_agent);
+  requireValue(action>=0,['','Invalid custom model flag','Missing edited building. Download current Agent input.',
+    'Agent building disagrees with template. Download current Agent input.'][-action]);
+  return action ? validate(withCoord(d,{model:input.building})) : d;
 }
 
-function envelope(edit, id) {
-  const has = key => Object.hasOwn(edit, key);
-  if (!has('changes') && !has('objects')) return { ...id, changes: edit };
-  if (has('changes') === has('objects')) throw Error('Use either changes or objects');
-  if (Object.keys(edit).length === 1) return { ...id, ...edit };
-  if (!matchesRevision(edit,id)) {
-    throw Error('Stale or malformed proposal. Check project, base and design against the current draft.');
-  }
-  return edit;
+function envelope(edit,id,legacy=false) {
+  const shape=blood().cli_edit(Object.hasOwn(edit,'changes'),Object.hasOwn(edit,'objects'),
+    Object.keys(edit).length,legacy,matchesRevision(edit,id));
+  requireValue(shape>=0,['','Use either changes or objects',
+    'Stale or malformed proposal. Check project, base and design against the current draft.',
+    'Stale or malformed proposal. Check project, base and design against current Agent input.'][-shape]);
+  if (shape===0) return {...id,changes:edit};
+  if (shape===1) return {...id,...edit};
+  return shape===4 ? edit.changes : edit;
 }
 
-function failed(checks, strict) {
-  return checks.some(c => blood().rule_blocks(verdicts.indexOf(c.state), strict));
+// BF-AGENT. The host resolves streams and renders the selected payload.
+// Blood controls command scope, conflict filters, gates and exit disposition.
+const route=(action,n,agent=false)=>text(action,(p,m)=>blood().cli_route(p,m,n,agent));
+function decision(kind,agent,strict,checks,metadata){
+  const packet=JSON.stringify({checks,...metadata});
+  return text(packet,(p,n)=>JSON.parse(renderText((q,m)=>blood().cli_report(kind,agent,strict,p,n,q,m))));
 }
 function json(data) {
   return JSON.stringify(data, null, 2) + '\n';
 }
 export async function coordinate(command, { d, id, agent }, verify, strict, edit) {
-  if (agent && !['model validate','clashes detect','drawings generate','drawings dxf','drawings gallery','proposal create'].includes(command)) {
-    throw Error('Use a private backup for this command. Agent input omits project evidence and criteria.');
-  }
-  const scope = agent ? 'Reduced agent input. Identity supplied by caller. Private records omitted.' : 'Project backup';
+  const kind=route(command,-1,agent);
+  requireValue(kind>=0,'Use a private backup for this command. Agent input omits project evidence and criteria.');
+  requireValue(kind,'Unknown command');
   const report = checkProject(d, id.design, verify);
   const { checks, policy, note } = report;
-  if (command === 'proposal create') {
+  if (kind===8) {
     const proposal = envelope(edit, id);
     // The studio's canonical digest includes data withheld from Agent input.
     // Validate the envelope first, preview a local copy, then return the
     // original identity for authoritative re-evaluation in the studio.
     const local = agent ? { ...proposal, design: await basis(d) } : proposal;
     const preview = await previewProposal(d, id.project, id.base, local, verify);
-    const diagnostics = {
-      scope, diff: preview.changes, effects: preview.effects,
-      before: report.summary, after: preview.result.summary, approval: false
-    };
-    return {
-      out: json(canonical(proposal)), diagnostics: json(diagnostics),
-      blocked: strict && failed(preview.result.checks, true)
-    };
+    const {blocked,diagnostics}=decision(kind,agent,strict,preview.result.checks,{
+      diff:preview.changes,effects:preview.effects,before:report.summary,after:preview.result.summary
+    });
+    return {out:json(canonical(proposal)),diagnostics:json(diagnostics),blocked};
   }
-  if (command === 'drawings dxf' || command === 'drawings gallery') {
-    return {out: (command==='drawings dxf'?modelDxf:gallery)(currentModel(d)),blocked:strict&&failed(checks,true)};
-  }
-  if (command === 'drawings generate' || command === 'field export') {
-    return {
-      out: command === 'drawings generate' ? documentSet(currentModel(d),{name:agent?'Agent preview':d.name,revision:'draft',hash:id.design}) : fieldHandover(coord(d).field, id.design),
-      blocked: strict && failed(checks, true)
-    };
-  }
-  if (command === 'standards review') {
-    const result=standardsReview(report);
-    return {out:json({...id,...result}),blocked:!!result.unmapped.length || failed(checks,strict)};
-  }
-  if (command === 'release check') {
-    // The local CLI never has authority to release a project. Keep this
-    // boundary explicit even if upstream reporting gains new states.
-    return {
-      out: json({ ...id, scope, ...publicReview(report), released: false }),
-      blocked: true
-    };
-  }
-  let selected, detail;
-  switch (command) {
-    case 'model validate':
-      selected = checks.filter(c => c.area === 'model');
-      detail = {
-        modelVersion: currentModel(d).version, custom: !!d.work?.model,
-        quantities: report.model.quantities, flights: report.model.flights, footprint: report.model.footprint
-      };
-      break;
-    case 'clashes detect':
-      selected = checks.filter(c => c.area === 'model' || c.key === 'easements' || c.key === 'boundary');
-      detail = { conflicts: selected.filter(c => c.state === 'fail').map(c => c.id) };
-      break;
-    case 'codes verify':
-      selected = checks.filter(c => c.area === 'code' || c.area === 'concept');
-      detail = { jurisdiction: d.jurisdiction, inScope: report.code.scope, reviewed: report.code.reviewed };
-      break;
-    case 'permit review':
-      selected = checks.filter(c => c.area === 'code' || c.area === 'plans' || c.area === 'reviews');
-      detail = { jurisdiction: d.jurisdiction, gates: report.gates.slice(0, 2) };
-      break;
-    case 'structural analyze':
-    case 'systems analyze':
-    case 'civil analyze': {
-      const accepts = c => command === 'structural analyze' ? c.key === 'beams'
-        : command === 'systems analyze' ? ['thermal','power','water'].includes(c.key)
-        : c.area === 'civil';
-      selected = checks.filter(accepts);
-      const keys = new Set(selected.map(c => c.key));
-      detail = { results: Object.fromEntries(Object.entries(report.eng.results).filter(([,r]) => keys.has(r.key))) };
-      if (command === 'civil analyze') Object.assign(detail, { site: report.eng.site, totals: report.eng.summary });
-      break;
-    }
-    default: throw Error('Unknown command');
-  }
-  const pending = strict && detail.gates?.some(g => !blood().rule_ready(g.missing.length,g.blockers.length));
-  return {
-    out: json({ ...id, command, policy, scope, approval: false, allowedToBuild: false, note,
-      summary: counts(selected), checks: selected, ...detail }),
-    blocked: failed(selected, strict) || !!pending
-  };
+  const refs=kind===1 ? standardsReview(report) : null;
+  const model=currentModel(d);
+  const {blocked,data,name,scope,released}=decision(kind,agent,strict,checks,{
+    unmapped:!!refs?.unmapped.length,policy,note,gates:report.gates,name:d.name,model:report.model,
+    modelVersion:model.version,custom:!!d.work?.model,jurisdiction:d.jurisdiction,code:report.code,eng:report.eng
+  });
+  if (refs) return {out:json({...id,...refs}),blocked};
+  if (kind===11) return {out:json({...id,scope,...publicReview(report),released}),blocked};
+  if (kind===9) return {out:documentSet(model,{name,revision:'draft',hash:id.design}),blocked};
+  if (kind===12) return {out:fieldHandover(coord(d).field,id.design),blocked};
+  if (kind===13 || kind===14) return {out:(kind===13?modelDxf:gallery)(model),blocked};
+  return {out:json({...id,...data}),blocked};
 }
-
-const help = `Fieldwork · local design review · Node 22+
-${workHelp}
-
-Legacy concept commands
-  node cli.mjs sample > house.json
-  node cli.mjs verify house.json [--strict]
-  node cli.mjs propose agent-input.json '{"risers":16}' > patch.json
-  node cli.mjs propose house.json changes.json [--project UUID --base N]
-  node cli.mjs export html house.json > drawings.html
-  node cli.mjs export svg house.json A101 > A101.svg
-  node cli.mjs export dxf house.json > plan.dxf
-  node cli.mjs export ifc house.json > house.ifc
-
-Supply a project backup or Agent input. Use - for one JSON stream on stdin.
-Agent input retains project, revision and draft identity but omits private records.
-A raw backup defaults to sample revision 0. Use Agent input to target a saved draft.
-Propose accepts parameter changes or a proposal to recheck against the input.
-Exit 1 for failed verify checks or any unresolved check with --strict.
-Exit 2 for invalid input or a mismatched proposal. No files are changed.`;
 
 function requireValue(ok, message) {
   if (!ok) throw new Error(message);
@@ -209,38 +113,19 @@ async function source(input, options) {
   const project = agent ? input.project : options.project ?? 'sample';
   const base = agent ? input.base : Number(options.base ?? 0);
   const design = agent ? input.design : await basis(d);
-  requireValue(typeof project === 'string' && /^(sample|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(project), 'Invalid project ID');
-  requireValue(Number.isSafeInteger(base) && base >= 0, 'Invalid base revision');
-  requireValue(typeof design === 'string' && /^[0-9a-f]{64}$/.test(design), 'Invalid design digest');
-  if (agent) requireValue(input.policy === policy, 'Different check policy. Download current Agent input.');
-  if (options.project !== undefined) {
-    requireValue(/^\d+$/.test(options.base) && options.project === project && Number(options.base) === base,
-      'Project or base revision mismatch');
-  }
+  const issue=text(JSON.stringify([project,base,design,!agent||input.policy===policy,options.project,options.base]),blood().cli_identity);
+  requireValue(!issue,['','Invalid project ID','Invalid base revision','Invalid design digest',
+    'Different check policy. Download current Agent input.','Project or base revision mismatch'][issue]);
   return { d, agent, id: { project, base, design } };
 }
 
-function changesFor(input, id) {
-  if (!Object.hasOwn(input, 'changes')) return input;
-  requireValue(matchesRevision(input,id),
-    'Stale or malformed proposal. Check project, base and design against current Agent input.');
-  return input.changes;
-}
-
-function summary(report) {
-  const states = {};
-  for (const { id, state } of report.checks) (states[state] ??= []).push(id);
-  return { riserInches: report.riser, runInches: report.run, states };
-}
-
-function render(format, d, sheet) {
-  if (format === 'html') return showcase(d, 'draft');
-  if (format === 'dxf') return dxf(d.p);
-  if (format === 'ifc') return ifc(d.p);
-  const ids = drawings(d.p).map(s => s.id);
-  const i = ids.indexOf(sheet.toUpperCase());
-  requireValue(i >= 0, 'Choose a sheet ID from ' + ids.join(', '));
-  return svgFile(d, 'draft', i);
+function render(kind, d, sheet) {
+  if (kind===22) return showcase(d, 'draft');
+  if (kind===24) return dxf(d.p);
+  if (kind===25) return ifc(d.p);
+  const {index,choices}=text(sheet,(p,n)=>JSON.parse(renderText((o,k)=>blood().cli_sheet(p,n,o,k),128)));
+  requireValue(index>=0,'Choose a sheet ID from '+choices);
+  return svgFile(d,'draft',index);
 }
 
 async function dispatch(argv, stdin) {
@@ -250,50 +135,35 @@ async function dispatch(argv, stdin) {
       help: {type: 'boolean', short: 'h'}
     }
   });
-  if (values.help || command === 'help') return { out: help + '\n' };
-  requireValue((values.project === undefined) === (values.base === undefined), 'Use --project and --base together');
-  if (command === 'sample' && !args.length && !Object.keys(values).length) return { out: json(starter()) };
-  const action = [command,args[0]].join(' ');
-  if (commands.includes(action)) {
-    const creating = action === 'proposal create';
-    requireValue(args.length === (creating ? 3 : 2), help);
-    requireValue(args[1] !== '-' || args[2] !== '-', 'Only one JSON stream may use stdin');
-    const input = await source(readJSON(args[1], stdin), values);
-    const verify = verifier();
-    return coordinate(action, input, verify, !!values.strict, creating ? readJSON(args[2], stdin) : null);
-  }
-  const format = command === 'export' ? args.shift() : undefined;
-  requireValue((command === 'verify' && args.length === 1) ||
-    (command === 'propose' && args.length === 2) ||
-    (command === 'export' && ['html','svg','dxf','ifc'].includes(format) && args.length === (format === 'svg' ? 2 : 1)), help);
-  requireValue(args[0] !== '-' || args[1] !== '-', 'Only one JSON stream may use stdin');
-  const { d, agent, id } = await source(readJSON(args[0], stdin), values);
-  const verify = verifier();
-  if (d.work?.model) {
-    requireValue(command !== 'export', 'Template export is disabled for edited buildings. Use drawings generate.');
-    if (command === 'propose') {
-      return coordinate('proposal create', {d, agent, id}, verify, !!values.strict, readJSON(args[1], stdin));
-    }
-  }
-  const report = d.work && command === 'verify' ? publicReview(checkProject(d,id.design,verify)) : verify(d,id.design);
-  if (command === 'verify') {
-    const evidence = agent ? null : Object.fromEntries(tasks.map(key => [key, recordState(d, key, id.design)]));
-    return { out: json({ ...id, ...report, evidence }), blocked: failed(report.checks, !!values.strict) };
+  const flags=[+!!values.help,+(values.project!==undefined),+(values.base!==undefined),+!!values.strict,
+    args.filter(v=>v==='-').length];
+  const {kind,index,error}=text(command??'',(p,n)=>text(args[0]?.slice(0,24)??'',(q,m)=>vector(flags,(a,b)=>
+    JSON.parse(renderText((o,k)=>blood().cli_request(p,n,q,m,args.length,a,b,o,k),128)))));
+  if(kind===30)return {out:help+'\n'};
+  if(kind===31)return {out:json(starter())};
+  requireValue(kind>0,error||help);
+  const [file,other]=args.slice(index);
+  const input=await source(readJSON(file,stdin),values),{d,agent,id}=input;
+  const plan=JSON.parse(renderText((o,k)=>blood().cli_mode(kind,!!d.work,!!d.work?.model,o,k),128));
+  requireValue(plan.allowed,'Template export is disabled for edited buildings. Use drawings generate.');
+  const verify=verifier();
+  if(plan.command)return coordinate(plan.command,input,verify,!!values.strict,plan.edit?readJSON(other,stdin):null);
+  const report=plan.coordinated?publicReview(checkProject(d,id.design,verify)):verify(d,id.design);
+  if (kind===20) {
+    const {blocked,evidence}=decision(kind,agent,values.strict,report.checks,{tasks,records:d.records,design:id.design});
+    return {out:json({...id,...report,evidence}),blocked};
   }
   requireValue(report.lot.valid, 'Invalid parcel geometry. Run verify for details.');
-  if (command === 'propose') {
-    const changes = changesFor(readJSON(args[1], stdin), id);
+  if (kind===21) {
+    const changes = envelope(readJSON(other, stdin),id,true);
     const next = propose(d, changes);
     const diff = delta(d, next);
     requireValue(diff.length, 'Proposal makes no changes');
     const after = verify(next,await basis(next));
-    return {
-      out: json({ ...id, changes }),
-      diagnostics: json({ diff, before: summary(report), after: summary(after) }),
-      blocked: values.strict && failed(after.checks, true)
-    };
+    const {blocked,diagnostics}=decision(kind,agent,values.strict,after.checks,{diff,before:report,after});
+    return {out:json({...id,changes}),diagnostics:json(diagnostics),blocked};
   }
-  return { out: render(format, d, args[1]), blocked: values.strict && failed(report.checks, true) };
+  return {out:render(kind,d,other),blocked:decision(kind,agent,values.strict,report.checks).blocked};
 }
 
 // Keep stream I/O in the executable. The dispatcher can run independently in

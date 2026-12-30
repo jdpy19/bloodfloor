@@ -9,9 +9,6 @@ priv const ENG_UNKNOWN: f64 = 2.0
 priv const ENG_FAIL: f64 = 3.0
 priv const ENG_EPS: f64 = 0.00000001
 
-@export("eng_number")
-pub fn eng_number(v: f64, lo: f64, hi: f64, whole: bool) -> bool { eng_numeric(v,lo,hi,whole) }
-
 priv fn eng_numeric(v: f64, lo: f64, hi: f64, whole: bool) -> bool {
     v.is_finite() && v >= lo && v <= hi && (!whole || v == std.f64.trunc(v))
 }
@@ -250,8 +247,8 @@ test "engineering dependency order and invalid links" {
     assert eng_order([1.0,0.0,-1.0,2.0],mut order) == -1
     assert eng_order([2.0,2.0,-1.0,2.0],mut order) == -4
     assert eng_order([2.0,0.0,-1.0,-2.0],mut order) == 4
-    assert !eng_number(1.5,1.0,10000.0,true)
-    assert !eng_number(std.f64.NAN,0.0,1.0,false)
+    assert !eng_numeric(1.5,1.0,10000.0,true)
+    assert !eng_numeric(std.f64.NAN,0.0,1.0,false)
 }
 
 test "engineering stress, service response and provenance" {

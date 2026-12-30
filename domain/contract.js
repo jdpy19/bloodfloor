@@ -48,34 +48,19 @@ export function validateCoord(w){
   shape(w,['model','engineering','field','code']);
   if(w.model!==null)validateModel(w.model);
   validateEngineering(w.engineering);validateField(w.field);
-  const c=w.code;shape(c,['scope','asOf','readings','documents',...(Object.hasOwn(c??{},'rooms')?['rooms']:[])]);
-  if(Object.hasOwn(c,'rooms')){
-    ck(c.rooms&&typeof c.rooms==='object'&&!Array.isArray(c.rooms)&&Object.keys(c.rooms).length<=200,'Invalid room readings');
-    for(const [id,r] of Object.entries(c.rooms)){
-      shape(r,['type','reference','basis','window']);
-      ck(/^[A-Z][A-Z0-9_-]{0,15}$/.test(id)&&['flat','bedroom','manual'].includes(r.type)&&
-        typeof r.basis==='string'&&/^[a-f0-9]{64}$/.test(r.basis)&&typeof r.reference==='string'&&r.reference.trim().length>=2&&r.reference.length<=180,'Check room ID, use and source.');
-      ck(r.type==='bedroom'?Array.isArray(r.window)&&r.window.length===3&&r.window.every((v,i)=>v===null||Number.isFinite(v)&&blood().within_bounds(v,i===2?0:.01,1000)):r.window===null,'Use inches for net clear width, height and sill.');
-    }
-  }
-  ck(['unconfirmed','new','other'].includes(c.scope)&&(c.asOf===''||dateOK(c.asOf)),'Invalid scope or code date');
-  for(const group of ['readings','documents']){
-    const obj=c[group];
-    ck(obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length<=200,'Invalid record group');
-    for(const [key,r] of Object.entries(obj)){
-      if(group==='documents'){
-        ck(Object.hasOwn(categories,key),'Unknown document type');
-        shape(r,['set','page']);
-        ck(typeof r.set==='string'&&Number.isInteger(r.page)&&w.field.plans.some(p=>p.file.id===r.set&&p.pages.some(s=>s.page===r.page)),'Choose an indexed plan sheet');
-      }else{
-        ck(bounds.some(b=>key===b[0]||key.startsWith(b[0]+'.'))&&/^[A-Za-z0-9_.-]{1,45}$/.test(key),'Unknown code input');
-        shape(r,['basis','value','reference','exception']);
-        ck(typeof r.basis==='string'&&/^[a-f0-9]{64}$/.test(r.basis)&&typeof r.reference==='string'&&r.reference.trim().length>=2&&r.reference.length<=180&&typeof r.exception==='boolean'&&
-          (Number.isFinite(r.value)&&blood().within_bounds(r.value,0,10000)||r.exception&&r.value===null),'Add a valid measurement and a drawing or field reference.');
-      }
-    }
-  }
+  const index=Object.fromEntries(w.field.plans.map(p=>[p.file.id,p.pages.map(s=>s.page)]));
+  // A non-finite value, undefined or a sparse cell must not serialize as
+  // a legitimate null observation. No review scalar accepts an empty list.
+  const packet=JSON.stringify([w.code,index],(_,v)=>v===undefined||typeof v==='number'&&!Number.isFinite(v)?[]:v);
+  const status=text(packet,blood().coord_validate);
+  if(status)throw Error(reviewIssues[status]);
 }
+const reviewIssues=[
+  null,'Unexpected review field','Invalid room readings','Check room ID, use and source.',
+  'Use inches for net clear width, height and sill.','Invalid scope or code date','Invalid record group',
+  'Unknown document type','Choose an indexed plan sheet','Unknown code input',
+  'Add a valid measurement and a drawing or field reference.'
+];
 export function proposeObjects(d,ops){
   ck(Array.isArray(ops)&&blood().revision_count(ops.length),'Provide 1 to 50 object edits');
   let m=currentModel(d);

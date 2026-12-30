@@ -1,0 +1,184 @@
+namespace fieldwork
+
+// BF-UI / BF-DRAW. The plan reader, portable sheet and SVG export share
+// sheet identifiers. Only plan views and the site have measurable axes.
+priv fn vw_points(root:std.json.DocNode,mut coords:[f64]) -> i32 {
+    let points=root.get("points").unwrap_or(root)
+    if !points.is_array() || points.len()>2 || coords.len()!=4 {return -1}
+    for i in 0..points.len() {
+        let pair=points.at(i).unwrap_or(points)
+        if !pair.is_array() || pair.len()!=2 {return -1}
+        for j in 0..2u64 {
+            let v=pair.at(j).unwrap_or(pair).as_f64().unwrap_or(std.f64.NAN)
+            if !v.is_finite() {return -1}
+            coords[2*i+j]=v
+        }
+    }
+    points.len().to_i32()
+}
+
+priv fn vw_path(mut ui:Ui,points:[f64],size:f64) {
+    let d=std.bytes.Bytes.new()
+    svg_slots(mut d,b"M@ @ L@ @",points)
+    ui_open(mut ui,"path","")
+    ui_prop(mut ui,"d",d.into_str_lossy())
+    ui_prop(mut ui,"stroke","#cb4b25")
+    ui_prop(mut ui,"strokeWidth",code_number(size*0.45))
+    ui_prop(mut ui,"strokeDasharray","${code_number(size)} ${code_number(size*0.4)}")
+    ui_end(mut ui)
+}
+
+// Geometry is returned as typed SVG elements. Project labels never enter
+// a style, tag, attribute name, path or event handler.
+@export("viewer_marks")
+pub fn viewer_marks(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let size=eng_cell(root,"size")
+    let points=[0.0f64;4]
+    let count=vw_points(root,mut points)
+    if !size.is_finite() || size<=0.0 || count<0 {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    if count==2 {vw_path(mut ui,points,size)}
+    for i in 0..count.to_u64() {
+        ui_open(mut ui,"circle","")
+        ui_prop(mut ui,"cx",code_number(points[2*i]))
+        ui_prop(mut ui,"cy",code_number(points[2*i+1]))
+        ui_prop(mut ui,"r",code_number(size*0.75))
+        ui_prop(mut ui,"fill","#cb4b25")
+        ui_prop(mut ui,"stroke","white")
+        ui_prop(mut ui,"strokeWidth",code_number(size*0.25))
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+priv fn vw_header(mut ui:Ui,sheet:u64,expanded:bool) {
+    let names=["Ground floor","Site plan","Elevation","Section","3D view","Upper floor"]
+    ui_open(mut ui,"nav","sheets")
+    ui_prop(mut ui,"aria-label","Drawing views")
+    for i in [0u64,5,1,2,3,4] {
+        ui_button(mut ui,if i==sheet {"active"} else {""},"select")
+        ui_number(mut ui,"arg",i)
+        ui_text(mut ui,names[i])
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+    let s=paper_sheet(sheet)
+    ui_open(mut ui,"div","paper")
+    ui_open(mut ui,"div","paperhead")
+    ui_open(mut ui,"div","tag")
+    ui_label(mut ui,"b","",s.id)
+    ui_label(mut ui,"span","",s.name)
+    ui_end(mut ui)
+    ui_button(mut ui,"icon surface","expand")
+    ui_prop(mut ui,"aria-label",if expanded {"Exit full screen"} else {"Full screen"})
+    ui_prop(mut ui,"title","Full screen")
+    ui_slot(mut ui,if expanded {"minimize"} else {"maximize"})
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn vw_tip(mut ui:Ui,count:i32,distance:str) {
+    ui_open(mut ui,"div","measuretip")
+    let label=if count==2 {"Approx. $distance · Select again to reset"}
+        else if count==1 {"Select the end point"} else {"Select the start point"}
+    ui_text(mut ui,"$label ")
+    ui_button(mut ui,"icon","stop")
+    ui_prop(mut ui,"aria-label","Stop measuring")
+    ui_slot(mut ui,"close")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn vw_zoom(mut ui:Ui,label:str,icon:str,scale:f64,disabled:bool) {
+    ui_button(mut ui,"icon","zoom")
+    ui_prop(mut ui,"aria-label",label)
+    ui_flag(mut ui,"disabled",disabled)
+    ui_key(mut ui,"arg")
+    fmt_number(mut ui.data,scale)
+    ui_slot(mut ui,icon)
+    ui_end(mut ui)
+}
+
+priv fn vw_tools(mut ui:Ui,sheet:u64,root:std.json.DocNode,measuring:bool,z:f64) {
+    ui_open(mut ui,"div","tools surface")
+    ui_button(mut ui,if measuring {"icon "} else {"icon picked"},"stop")
+    ui_prop(mut ui,"title","Select")
+    ui_prop(mut ui,"aria-label","Select")
+    ui_slot(mut ui,"pointer")
+    ui_end(mut ui)
+    if sheet<2 || sheet==5 {
+        ui_button(mut ui,if measuring {"icon picked"} else {"icon "},"measure")
+        ui_prop(mut ui,"title","Measure two points")
+        ui_prop(mut ui,"aria-label","Measure")
+        ui_slot(mut ui,"ruler")
+        ui_end(mut ui)
+    }
+    if sheet==4 {
+        let angle=root.get("rotate").unwrap_or(root).as_u64().unwrap_or(0)
+        ui_button(mut ui,"icon","rotate")
+        ui_prop(mut ui,"aria-label","Rotate cutaway")
+        ui_number(mut ui,"arg",(angle%4+1)%4)
+        ui_slot(mut ui,"rotate")
+        ui_end(mut ui)
+    }
+    ui_open(mut ui,"i","")
+    ui_end(mut ui)
+    vw_zoom(mut ui,"Zoom out","minus",z/1.3,z<=1.0)
+    ui_button(mut ui,"pct","zoom")
+    ui_number(mut ui,"arg",1)
+    ui_text(mut ui,"${me_value(root,"percent")}%")
+    ui_end(mut ui)
+    vw_zoom(mut ui,"Zoom in","plus",z*1.3,z>=12.0)
+    ui_open(mut ui,"i","")
+    ui_end(mut ui)
+    ui_button(mut ui,"icon","zoom")
+    ui_number(mut ui,"arg",1)
+    ui_prop(mut ui,"title","Fit to view")
+    ui_prop(mut ui,"aria-label","Fit to view")
+    ui_slot(mut ui,"fit")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+@export("viewer_view")
+pub fn viewer_view(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let sheet=root.get("sheet").unwrap_or(root).as_u64().unwrap_or(6)
+    let expanded=nav_flag(root,"max")
+    let measuring=nav_flag(root,"measuring")
+    let rev=eng_text(root,"revision")
+    let z=eng_cell(root,"zoom")
+    let p=[0.0f64;4]
+    let count=vw_points(root,mut p)
+    if sheet>=6 || !z.is_finite() || z<1.0 || z>12.0 || count<0 {return -1}
+    let ui=ui_new()
+    ui_open(mut ui,"section",if expanded {"drawing expanded"} else {"drawing "})
+    vw_header(mut ui,sheet,expanded)
+    ui_open(mut ui,"div","cad")
+    ui_slot(mut ui,"svg")
+    ui_end(mut ui)
+    if measuring {
+        let distance=std.bytes.Bytes.new()
+        if count==2 {
+            let text=[0u8;96]
+            let n=studio_distance(p[0],p[1],p[2],p[3],sheet==1,mut text)
+            if n<1 || n>96 {return -1}
+            distance.push_bytes(text[..n.to_u64()-1])
+        }
+        vw_tip(mut ui,count,distance.into_str_lossy())
+    }
+    vw_tools(mut ui,sheet,root,measuring,z)
+    ui_end(mut ui)
+    ui_open(mut ui,"footer","sheetfoot")
+    let status=if nav_flag(root,"dirty") {"Working draft"} else if rev!="" {"Rev. $rev"} else {"Sample design"}
+    ui_label(mut ui,"span","",status)
+    ui_label(mut ui,"span","","Concept only · Not for construction")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

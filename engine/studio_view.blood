@@ -1,0 +1,242 @@
+namespace fieldwork
+
+// BF-UI / BF-HISTORY. Use the compiled history report for stage progress.
+// Only a record with the current basis contributes to a completion count.
+priv fn studio_slot_button(mut ui:Ui,classes:str,action:str,icon:str,label:str,disabled:bool) {
+    ui_button(mut ui,classes,action)
+    ui_flag(mut ui,"disabled",disabled)
+    ui_slot(mut ui,icon)
+    ui_text(mut ui,label)
+    ui_end(mut ui)
+}
+
+priv fn studio_icon(mut ui:Ui,classes:str,action:str,icon:str,label:str,disabled:bool) {
+    ui_button(mut ui,classes,action)
+    ui_flag(mut ui,"disabled",disabled)
+    ui_prop(mut ui,"aria-label",label)
+    ui_prop(mut ui,"title",label)
+    ui_slot(mut ui,icon)
+    ui_end(mut ui)
+}
+
+priv fn studio_image(mut ui:Ui,path:str,alt:str,classes:str) {
+    ui_open(mut ui,"img",classes)
+    ui_prop(mut ui,"src",path)
+    ui_prop(mut ui,"alt",alt)
+    ui_end(mut ui)
+}
+
+priv fn studio_header(mut ui:Ui,root:std.json.DocNode,concept:bool) {
+    ui_open(mut ui,"header","topbar")
+    if nav_flag(root,"busy") {ui_flag(mut ui,"inert",true)}
+    studio_icon(mut ui,"icon hamburger",if concept {"sidebar"} else {"concept"},"menu","Project navigation",false)
+    ui_button(mut ui,"brand","dialog")
+    ui_prop(mut ui,"arg","help")
+    ui_open(mut ui,"img","")
+    ui_prop(mut ui,"src","/favicon.svg")
+    ui_prop(mut ui,"width","33")
+    ui_prop(mut ui,"alt","")
+    ui_end(mut ui)
+    ui_text(mut ui,"Bloodfloor")
+    ui_end(mut ui)
+    ui_button(mut ui,"projectName","list")
+    ui_prop(mut ui,"title","Open projects")
+    ui_slot(mut ui,"folder")
+    ui_label(mut ui,"span","",coord_string(root,"name"))
+    ui_slot(mut ui,"down")
+    ui_end(mut ui)
+    ui_open(mut ui,"div","topActions")
+    let label=if concept {"Project tools"} else {"Concept"}
+    ui_button(mut ui,"outline wsSwitch","go")
+    ui_prop(mut ui,"arg",if concept {"overview"} else {"concept"})
+    ui_prop(mut ui,"aria-label",label)
+    ui_slot(mut ui,"workspace")
+    ui_label(mut ui,"span","",label)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","toolsCompact")
+    studio_icon(mut ui,"icon","undo","undo","Undo",!nav_flag(root,"undo"))
+    studio_icon(mut ui,"icon","redo","redo","Redo",!nav_flag(root,"redo"))
+    ui_end(mut ui)
+    ui_button(mut ui,"outline save","dialog")
+    ui_prop(mut ui,"arg","save")
+    if nav_flag(root,"dirty") {
+        ui_open(mut ui,"span","dot")
+        ui_end(mut ui)
+    } else {ui_slot(mut ui,"save")}
+    ui_open(mut ui,"span","")
+    ui_text(mut ui,"Save")
+    ui_label(mut ui,"span","desktop"," revision")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_button(mut ui,"primary export","open")
+    ui_prop(mut ui,"arg","export")
+    ui_prop(mut ui,"aria-label","Export")
+    ui_slot(mut ui,"download")
+    ui_label(mut ui,"span","","Export")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn studio_totals(rows:std.json.DocNode) -> (u64,u64) {
+    let done=0u64
+    let total=0u64
+    for i in 0..rows.len() {
+        let row=rows.at(i).unwrap_or(rows)
+        done+=panel_int(row,"recorded")
+        total+=row.get("entries").unwrap_or(row).len()
+    }
+    (done,total)
+}
+
+priv fn studio_navigation(mut ui:Ui,log:std.json.DocNode,stage:u64) {
+    let rows=log.get("states").unwrap_or(log)
+    let blocked=log.get("blocked").unwrap_or(log)
+    let (done,total)=studio_totals(rows)
+    let status=if blocked.len()>0 {"${blocked.len()} open"} else {"${done}/${total}"}
+    ui_open(mut ui,"div","navLabel")
+    ui_label(mut ui,"span","caps","Project stages")
+    ui_button(mut ui,"","open")
+    ui_prop(mut ui,"arg","overview")
+    ui_prop(mut ui,"aria-label","Review stage progress, ${status}")
+    if blocked.len()>0 {ui_label(mut ui,"strong","warn",status)}
+    else {ui_text(mut ui,status)}
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"nav","stages")
+    ui_prop(mut ui,"aria-label","Project stages")
+    for i in 0..rows.len() {
+        let row=rows.at(i).unwrap_or(rows)
+        let complete=panel_int(row,"recorded")==row.get("entries").unwrap_or(row).len()
+        let issue=false
+        for j in 0..blocked.len() {
+            if panel_int(blocked.at(j).unwrap_or(blocked),"stage")==i {issue=true;break}
+        }
+        ui_button(mut ui,if stage==i {"current"} else {""},"stage")
+        ui_number(mut ui,"arg",i)
+        ui_slot(mut ui,"stage${i}")
+        ui_label(mut ui,"span","",coord_string(row,"name"))
+        ui_slot(mut ui,if issue {"issue"} else if complete {"complete"} else if stage==i {"chevron"} else {"pending"})
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
+}
+
+priv fn studio_sidebar(mut ui:Ui,root:std.json.DocNode,log:std.json.DocNode) {
+    let visible=nav_flag(root,"sidebar")
+    if visible {
+        ui_button(mut ui,"backdrop","hide")
+        ui_prop(mut ui,"aria-label","Close navigation")
+        ui_end(mut ui)
+    }
+    ui_open(mut ui,"aside",if visible {"sidebar visible"} else {"sidebar"})
+    ui_open(mut ui,"div","projectCard")
+    if nav_flag(root,"sample") {
+        ui_button(mut ui,"thumb","open")
+        ui_prop(mut ui,"arg","inspiration")
+        ui_prop(mut ui,"aria-label","View reference elevation study")
+        studio_image(mut ui,"/house.svg","The Modern Farmhouse","")
+        ui_slot(mut ui,"expand")
+        ui_end(mut ui)
+    } else {
+        studio_slot_button(mut ui,"outline fill","list","folder","Projects",false)
+    }
+    ui_button(mut ui,"labelTitle","dialog")
+    ui_prop(mut ui,"arg","brief")
+    ui_label(mut ui,"span","",coord_string(root,"name"))
+    ui_slot(mut ui,"pen")
+    ui_end(mut ui)
+    let location=coord_string(root,"location")
+    ui_label(mut ui,"p","",if location=="" {"Set project location"} else {location})
+    ui_end(mut ui)
+    ui_button(mut ui,"wsProject","go")
+    ui_prop(mut ui,"arg","overview")
+    ui_slot(mut ui,"layers")
+    ui_text(mut ui,"Project tools")
+    ui_slot(mut ui,"chevron")
+    ui_end(mut ui)
+    studio_navigation(mut ui,log,panel_int(root,"stage"))
+    ui_open(mut ui,"nav","bottom")
+    studio_slot_button(mut ui,"","history","history","Revision history",false)
+    panel_action(mut ui,"","dialog","agent","terminal","AI workspace")
+    panel_action(mut ui,"","dialog","standards","book","Standards")
+    panel_action(mut ui,"","dialog","help","info","About & scope")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn studio_tools(mut ui:Ui,panel:str,issues:u64,mobile:bool) {
+    let tabs=["model","checks","stage"]
+    let labels=["Design","Checks","Stage"]
+    ui_open(mut ui,"nav",if mobile {"mobileNav"} else {"tabs"})
+    for i in 0..tabs.len() {
+        let id=tabs[i]
+        ui_button(mut ui,if !mobile && id==panel {"chosen"} else {""},"panel")
+        ui_prop(mut ui,"arg",id)
+        ui_slot(mut ui,id)
+        ui_text(mut ui,labels[i])
+        if i==1 && issues>0 {
+            if mobile {ui_text(mut ui," (${issues})")}
+            else {ui_label(mut ui,"b","","${issues}")}
+        }
+        ui_end(mut ui)
+    }
+    if !mobile {studio_icon(mut ui,"icon mobileClose","collapse","close","Close inspector",false)}
+    ui_end(mut ui)
+}
+
+// Edited models may still use the lot controls. Template dimensions and
+// findings must not be presented as if they described the edited building.
+priv fn studio_reference(mut ui:Ui) {
+    ui_open(mut ui,"div","panelcontent")
+    ui_label(mut ui,"h3","","Edited building")
+    ui_label(mut ui,"p","subtle","These concept sheets are frozen for reference. Open the current building for drawings and dimensions.")
+    panel_action(mut ui,"primary fill","go","model","","Open building")
+    panel_action(mut ui,"outline fill","go","overview","","All findings")
+    ui_end(mut ui)
+}
+
+@export("studio_layout")
+pub fn studio_layout(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let concept=coord_string(root,"tab")=="concept"
+    let ui=ui_new()
+    ui_open(mut ui,"fragment","")
+    studio_header(mut ui,root,concept)
+    if !concept {ui_slot(mut ui,"workspaceBody")}
+    else {
+        let log=root.get("log").unwrap_or(root)
+        let issues=log.get("failed").unwrap_or(log).len()
+        let panel=coord_string(root,"panel")
+        let custom=nav_flag(root,"custom")
+        if panel!="model" && panel!="checks" && panel!="stage" {return -1}
+        if log.get("states").unwrap_or(log).len()!=8 {return -1}
+        studio_sidebar(mut ui,root,log)
+        if custom {
+            ui_button(mut ui,"wsFrozen","go")
+            ui_prop(mut ui,"arg","model")
+            ui_text(mut ui,"Template reference only · Open current building")
+            ui_slot(mut ui,"arrow")
+            ui_end(mut ui)
+        }
+        ui_slot(mut ui,"viewer")
+        ui_open(mut ui,"aside",if nav_flag(root,"showTools") {"panel opened"} else {"panel"})
+        studio_tools(mut ui,panel,issues,false)
+        if custom && panel!="stage" && (panel=="checks" || panel_int(root,"sheet")!=1) {
+            studio_reference(mut ui)
+        } else {
+            ui_slot(mut ui,"body-${panel}")
+        }
+        ui_end(mut ui)
+        studio_tools(mut ui,panel,issues,true)
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+priv fn studio_stage_sheet(stage:i32) -> i32 {
+    let sheets=[0i32,1,0,1,0,0,3,0]
+    if stage<0 || stage.to_u64()>=sheets.len() {return -1}
+    sheets[stage.to_u64()]
+}

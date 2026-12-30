@@ -1,0 +1,199 @@
+namespace fieldwork
+
+// BF-HISTORY. An ISO calendar day identifies an edition, with no time
+// zone conversion. The host supplies today's local day, never a parsed
+// browser timestamp. Date validity and adoption scope are separate.
+priv fn coord_day(value:[u8]) -> bool {
+    if value.len()!=10 || value[4]!=45 || value[7]!=45 {return false}
+    let date=[0u64;3]
+    for i in 0..value.len() {
+        if i==4 || i==7 {continue}
+        let c=value[i]
+        if c<48 || c>57 {return false}
+        let pos=if i<4 {0u64} else if i<7 {1u64} else {2u64}
+        date[pos]=date[pos]*10+(c-48).to_u64()
+    }
+    let year=date[0]
+    let month=date[1]
+    let day=date[2]
+    if month<1 || month>12 || day<1 {return false}
+    let days=[31u64,28,31,30,31,30,31,31,30,31,30,31]
+    if year%4==0 && (year%100!=0 || year%400==0) {days[1]=29}
+    day<=days[month-1]
+}
+
+@export("coord_day")
+pub fn studio_day(value:[u8]) -> bool {coord_day(value)}
+
+// BF-TRACE. Decode already validated JSON strings. Count UTF-16 units
+// to preserve the existing browser limits, including non-BMP characters.
+// Leading and trailing whitespace does not establish attribution.
+priv fn coord_length(value:str) -> (u64,u64) {
+    let storage=std.bytes.of_str(value)
+    let bytes=storage.view_of()
+    let total=0u64
+    let leading=0u64
+    let end=0u64
+    let at=0u64
+    while at<bytes.len() {
+        let first=bytes[at].to_u64()
+        let n=if first<128 {1u64} else if first<224 {2u64} else if first<240 {3u64} else {4u64}
+        let mask=[0u64,127,31,15,7]
+        let point=first & mask[n]
+        for j in 1..n {point=point*64+(bytes[at+j].to_u64() & 63u64)}
+        at+=n
+        total+=if point>65535 {2u64} else {1u64}
+        if !sheet_space(point.to_f64()) {end=total}
+        else if end==0 {leading=total}
+    }
+    (total,if end==0 {0u64} else {end-leading})
+}
+
+priv fn coord_exact(row:std.json.DocNode,fields:[str]) -> bool {
+    if !row.is_object() || row.len()!=fields.len() {return false}
+    for key in fields {if row.get(key).is_none() {return false}}
+    true
+}
+
+priv fn coord_string(row:std.json.DocNode,key:str) -> str {
+    row.get(key).unwrap_or(row).as_str().unwrap_or("")
+}
+
+priv fn coord_attributed(row:std.json.DocNode) -> bool {
+    let basis=std.bytes.of_str(coord_string(row,"basis"))
+    if !command_hex(basis.view_of(),false) {return false}
+    let units=coord_length(coord_string(row,"reference"))
+    units.0<=180 && units.1>=2
+}
+
+priv fn coord_window(window:std.json.DocNode,sleeping:bool) -> bool {
+    if !sleeping {return std.bytes.eq(window.raw_bytes(),b"null")}
+    if !window.is_array() || window.len()!=3 {return false}
+    for i in 0..3u64 {
+        let v=window.at(i).unwrap_or(window)
+        if std.bytes.eq(v.raw_bytes(),b"null") {continue}
+        let lower=if i==2 {0.0f64} else {0.01}
+        if !ge_bound(v.as_f64().unwrap_or(std.f64.NAN),lower,1000.0,false) {return false}
+    }
+    true
+}
+
+priv fn coord_rooms(rooms:std.json.DocNode) -> i32 {
+    if !rooms.is_object() || rooms.len()>200 {return 2}
+    let iter=rooms.fields()
+    while iter.next(rooms) is .Some(field) {
+        let r=field.value
+        if !coord_exact(r,["type","reference","basis","window"]) {return 1}
+        let id=std.bytes.of_str(field.key_str())
+        let kind=coord_string(r,"type")
+        if !ge_identifier(id.view_of()) || !(kind=="flat" || kind=="bedroom" || kind=="manual") || !coord_attributed(r) {return 3}
+        if !coord_window(r.get("window").unwrap_or(r),kind=="bedroom") {return 4}
+    }
+    0
+}
+
+// Optional suffixes identify the opening or flight within a code group.
+priv fn coord_measurement(id:[u8]) -> bool {
+    if id.len()==0 || id.len()>45 {return false}
+    let end=id.len()
+    for i in 0..id.len() {
+        let c=id[i]
+        if c==46 && end==id.len() {end=i}
+        if !(c>=65 && c<=90 || c>=97 && c<=122 || c>=48 && c<=57 || c==46 || c==95 || c==45) {return false}
+    }
+    let names=["exitWidth","exitHeight","hall","head","rail","nosing","stairClear","railOne","railTwo"]
+    for name in names {
+        if std.bytes.eq(id[..end],std.bytes.of_str(name).view_of()) {return true}
+    }
+    false
+}
+
+priv fn coord_readings(rows:std.json.DocNode) -> i32 {
+    if !rows.is_object() || rows.len()>200 {return 6}
+    let items=rows.fields()
+    while items.next(rows) is .Some(item) {
+        let r=item.value
+        if !coord_measurement(std.bytes.of_str(item.key_str()).view_of()) {return 9}
+        if !coord_exact(r,["basis","value","reference","exception"]) {return 1}
+        if !coord_attributed(r) {return 10}
+        let status=r.get("exception").unwrap_or(r).raw_bytes()
+        let exception=std.bytes.eq(status,b"true")
+        if !exception && !std.bytes.eq(status,b"false") {return 10}
+        let value=r.get("value").unwrap_or(r)
+        if exception && std.bytes.eq(value.raw_bytes(),b"null") {continue}
+        if !ge_bound(value.as_f64().unwrap_or(std.f64.NAN),0.0,10000.0,false) {return 10}
+    }
+    0
+}
+
+// Admit the union of the two authority lists, even while the jurisdiction
+// is unconfirmed. Changing the selected office must not erase prior work.
+priv fn coord_category(id:[u8]) -> bool {
+    packet_contains(rule_checklist(1,false),id) || packet_contains(rule_checklist(2,false),id)
+}
+
+priv fn coord_link(keys:std.json.DocNode,row:std.json.DocNode) -> bool {
+    let key=coord_string(row,"set")
+    if key=="" {return false}
+    let page=row.get("page").unwrap_or(row).as_u64().unwrap_or(0)
+    if page==0 {return false}
+    if keys.get(key) is .Some(sheets) {
+        let pages=sheets.elems()
+        while pages.next(sheets) is .Some(n) {
+            if n.as_u64().unwrap_or(0)==page {return true}
+        }
+    }
+    false
+}
+
+priv fn coord_documents(rows:std.json.DocNode,index:std.json.DocNode) -> i32 {
+    if !rows.is_object() || rows.len()>200 || !index.is_object() {return 6}
+    let items=rows.fields()
+    while items.next(rows) is .Some(item) {
+        if !coord_category(std.bytes.of_str(item.key_str()).view_of()) {return 7}
+        if !coord_exact(item.value,["set","page"]) {return 1}
+        if !coord_link(index,item.value) {return 8}
+    }
+    0
+}
+
+// Packet contains only the review group and the issue-to-page lookup.
+// The index is derived from the validated private field register.
+@export("coord_validate")
+pub fn coord_validate(packet:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return 1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=2 {return 1}
+    let code=root.at(0).unwrap_or(root)
+    if code.get("rooms") is .Some(rows) {
+        if !coord_exact(code,["scope","asOf","readings","documents","rooms"]) {return 1}
+        let status=coord_rooms(rows)
+        if status!=0 {return status}
+    } else if !coord_exact(code,["scope","asOf","readings","documents"]) {return 1}
+    let scope=coord_string(code,"scope")
+    if scope!="unconfirmed" && scope!="new" && scope!="other" {return 5}
+    let day=code.get("asOf").unwrap_or(code)
+    if !std.bytes.eq(day.raw_bytes(),b"\"\"") && !coord_day(std.bytes.of_str(day.as_str().unwrap_or("")).view_of()) {return 5}
+    let status=coord_readings(code.get("readings").unwrap_or(code))
+    if status!=0 {return status}
+    coord_documents(code.get("documents").unwrap_or(code),root.at(1).unwrap_or(root))
+}
+
+test "calendar days preserve the local edition through century boundaries" {
+    assert studio_day(b"0000-02-29") && studio_day(b"2000-02-29")
+    assert !studio_day(b"1900-02-29") && !studio_day(b"2100-02-29")
+    assert !studio_day(b"2025-04-31") && !studio_day(b"2025-12-01T")
+    assert !studio_day(b"2025-03-0a") && !studio_day(b"2025-00-21")
+}
+
+test "references use the established UTF-16 limit, with independent trim length" {
+    let size=coord_length("  📐  ")
+    assert size.0==6 && size.1==2
+    assert coord_length(" 　").1==0 && coord_length("  x　y ").1==3
+    assert !coord_measurement(b"nosingX") && coord_measurement(b"nosing.ST3")
+    assert coord_category(b"construction") && !coord_category(b"struct")
+    assert coord_validate(b"[]")==1 && coord_validate(b"invalid")==1
+}
+priv fn json_cell(row:std.json.DocNode, field:u64) -> str {
+    row.at(field).unwrap_or(row).as_str().unwrap_or("")
+}

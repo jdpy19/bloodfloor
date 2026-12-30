@@ -1,0 +1,351 @@
+namespace fieldwork
+
+// BF-MODEL. One schema drives the field catalog, editor and validator.
+// Positive dimension codes use geom_limit. Other fields have a bounded
+// host length, a reference to another collection, or a fixed vocabulary.
+priv const MODEL_TEXT:i32 = -1
+priv const MODEL_REF:i32 = -2
+priv const MODEL_CHOICE:i32 = -3
+priv struct ModelColumn {
+    key:str, label:str, kind:i32,
+    optional:bool=false, extra:str="", max:u64=0, choices:Vec<str> = Vec.new<str>()
+}
+
+priv fn model_xy(mut columns:Vec<ModelColumn>) {
+    columns.push(ModelColumn{key:"x",label:"X",kind:1})
+    columns.push(ModelColumn{key:"y",label:"Y",kind:1})
+}
+priv fn model_box(mut columns:Vec<ModelColumn>) {
+    model_xy(mut columns)
+    columns.push(ModelColumn{key:"w",label:"Width",kind:0})
+    columns.push(ModelColumn{key:"d",label:"Depth",kind:0})
+}
+priv fn model_line(mut columns:Vec<ModelColumn>) {
+    model_xy(mut columns)
+    columns.push(ModelColumn{key:"axis",label:"Direction",kind:MODEL_CHOICE,choices:["X","Y"].to_vec()})
+    columns.push(ModelColumn{key:"length",label:"Length",kind:0})
+}
+
+// Collection order matches ge_decode and geom_network. The field order
+// inside each collection is the persistent order of the building/1 API.
+priv fn model_columns(kind:u64) -> Vec<ModelColumn> {
+    let cols = Vec.new<ModelColumn>()
+    if ge_reference(kind,2) == 0 { cols.push(ModelColumn{key:"level",label:"Level",kind:MODEL_REF,extra:"levels",max:16}) }
+    if kind == 0 || kind == 1 || kind == 8 || kind == 9 { cols.push(ModelColumn{key:"name",label:"Name",kind:MODEL_TEXT,max:50}) }
+    match kind {
+        0 => {
+            cols.push(ModelColumn{key:"z",label:"Floor elevation",kind:2})
+            cols.push(ModelColumn{key:"height",label:"Clear height",kind:3})
+        },
+        1 => {
+            model_box(mut cols)
+            cols.push(ModelColumn{key:"use",label:"Use",kind:MODEL_CHOICE,choices:["Enclosed","Porch","Garage"].to_vec()})
+        },
+        2 => {
+            model_line(mut cols)
+            cols.push(ModelColumn{key:"side",label:"Face",kind:MODEL_CHOICE,choices:["Interior","North","South","East","West"].to_vec()})
+            cols.push(ModelColumn{key:"support",label:"Support",kind:MODEL_CHOICE,choices:["Undetermined","Bearing","Partition"].to_vec()})
+        },
+        3 => {
+            cols.push(ModelColumn{key:"host",label:"Wall",kind:MODEL_REF,extra:"walls",max:16})
+            cols.push(ModelColumn{key:"type",label:"Type",kind:MODEL_CHOICE,choices:["Window","Door","Slider","Dormer","Passage"].to_vec()})
+            cols.push(ModelColumn{key:"offset",label:"From start",kind:5})
+            cols.push(ModelColumn{key:"w",label:"Width",kind:0})
+            cols.push(ModelColumn{key:"h",label:"Height",kind:6})
+            cols.push(ModelColumn{key:"sill",label:"Sill",kind:7})
+            cols.push(ModelColumn{key:"detail",label:"Product / detail",kind:MODEL_TEXT,max:120})
+        },
+        4 => {
+            model_box(mut cols)
+            cols.push(ModelColumn{key:"shape",label:"Profile",kind:MODEL_CHOICE,choices:["Gable X","Gable Y","Flat"].to_vec()})
+            cols.push(ModelColumn{key:"pitch",label:"Rise per 12",kind:8})
+            cols.push(ModelColumn{key:"knee",label:"Eave height",kind:7})
+        },
+        5 => {
+            cols.push(ModelColumn{key:"to",label:"Upper level",kind:MODEL_REF,extra:"levels",max:16})
+            model_xy(mut cols)
+            cols.push(ModelColumn{key:"dir",label:"Up toward",kind:MODEL_CHOICE,choices:["North","South","East","West"].to_vec()})
+            cols.push(ModelColumn{key:"width",label:"Clear width",kind:9})
+            cols.push(ModelColumn{key:"risers",label:"Risers",kind:10})
+            cols.push(ModelColumn{key:"tread",label:"Tread depth",kind:11})
+        },
+        6 => {
+            model_line(mut cols)
+            cols.push(ModelColumn{key:"type",label:"Type",kind:MODEL_CHOICE,choices:["Joist","Beam","Rafter","Truss","Header","Rim"].to_vec()})
+            cols.push(ModelColumn{key:"z",label:"Bottom above floor",kind:12})
+            cols.push(ModelColumn{key:"count",label:"Quantity",kind:13})
+            cols.push(ModelColumn{key:"spacing",label:"Spacing",kind:7})
+            cols.push(ModelColumn{key:"width",label:"Member width",kind:4,optional:true})
+            cols.push(ModelColumn{key:"depth",label:"Member depth",kind:14,optional:true})
+            cols.push(ModelColumn{key:"spec",label:"Grade / detail",kind:MODEL_TEXT,max:120})
+        },
+        7 => {
+            model_line(mut cols)
+            cols.push(ModelColumn{key:"base",label:"Base above floor",kind:15,optional:true})
+            cols.push(ModelColumn{key:"width",label:"Width",kind:16,optional:true})
+            cols.push(ModelColumn{key:"depth",label:"Depth",kind:16,optional:true})
+            cols.push(ModelColumn{key:"spec",label:"Reinforcement / detail",kind:MODEL_TEXT,max:120})
+        },
+        8 => model_box(mut cols),
+        _ => {
+            cols.push(ModelColumn{key:"thickness",label:"Thickness",kind:4})
+            cols.push(ModelColumn{key:"spec",label:"Material / specification",kind:MODEL_TEXT,max:200})
+        }
+    }
+    if ge_reference(kind,3) == 9 { cols.push(ModelColumn{key:"assembly",label:"Assembly",kind:MODEL_REF,extra:"assemblies",max:16}) }
+    cols
+}
+
+priv fn model_integer(kind:i32) -> bool { kind == 10 || kind == 13 }
+
+// Keep ordinary API property names. Only resolve the catalog after the
+// verification module has been installed in the browser.
+@export("model_catalog")
+pub fn model_catalog(mut out:[u8]) -> i32 {
+    let data = std.bytes.Bytes.new()
+    data.push_str("[")
+    for k in 0u64..10u64 {
+        let cols = model_columns(k)
+        if k != 0 { data.push_str(",") }
+        data.push_str("{")
+        for i in 0..cols.len() {
+            let col = cols[i]
+            if i != 0 { data.push_str(",") }
+            data.push_str("\"${col.key}\":{\"label\":\"${col.label}\",")
+            if col.kind == MODEL_TEXT {
+                data.push_str("\"type\":\"text\",\"max\":${col.max}")
+            } else if col.kind == MODEL_REF {
+                data.push_str("\"type\":\"ref\",\"source\":\"${col.extra}\"")
+            } else if col.kind == MODEL_CHOICE {
+                data.push_str("\"type\":\"enum\",\"items\":${std.json.encode(col.choices)}")
+            } else {
+                let kind = if model_integer(col.kind) { "integer" } else { "number" }
+                let lo = geom_limit(col.kind,false)
+                let hi = geom_limit(col.kind,true)
+                data.push_str("\"type\":\"${kind}\",\"min\":${lo},\"max\":${hi},\"optional\":${col.optional}")
+            }
+            data.push_str("}")
+        }
+        data.push_str("}")
+    }
+    data.push_str("]")
+    fmt_finish(data,mut out)
+}
+
+// Public collection order is stable across saved designs. The packed
+// geometry format places assemblies last and stores their properties inline.
+priv fn model_order(k:u64) -> u64 {
+    if k==0 {0} else if k==1 {9} else {k-1}
+}
+priv fn model_group(k:u64) -> str {
+    let names:[str;10]=["levels","floors","walls","openings","roofs","stairs","members","footings","spaces","assemblies"]
+    names[k].clone()
+}
+priv fn model_label(k:u64) -> str {
+    let labels:[str;10]=["Levels","Floor plates","Walls","Openings","Roofs","Stairs","Framing","Footings","Spaces","Assemblies"]
+    labels[k].clone()
+}
+
+// Drawing labels use the same one-based keys as the geometric report.
+// Copy only validated records in collection order, never the project.
+priv fn model_rows(root:std.json.DocNode) -> std.bytes.Bytes {
+    let rows=std.bytes.Bytes.new()
+    rows.push_str("[null")
+    for i in 0u64..10u64 {
+        let group=root.get(model_group(model_order(i))).unwrap_or(root)
+        let it=group.elems()
+        while it.next(group) is .Some(row) {
+            rows.push_byte(44)
+            rows.push_bytes(row.raw_bytes())
+        }
+    }
+    rows.push_byte(93)
+    rows
+}
+
+// Lengths are UTF-16 code units to match the persisted editor limit.
+// The v1 text contract excludes controls, direction overrides and the
+// two BMP noncharacters. Legal surrogate pairs represent astral text.
+priv fn model_printable(value:str,limit:u64) -> bool {
+    let units=std.utf16.utf8_to_utf16(value)
+    if units.len()==0 || units.len()>limit {return false}
+    let content=false
+    for c in units {
+        if c<32 || (c>=127 && c<=159) || (c>=8234 && c<=8238) || (c>=8294 && c<=8297) || c>=65534 {return false}
+        if c!=32 && c!=160 && c!=5760 && !(c>=8192 && c<=8202) && c!=8232 && c!=8233 &&
+            c!=8239 && c!=8287 && c!=12288 && c!=65279 {content=true}
+    }
+    content
+}
+
+// A reference resolves by identifier and required object collection,
+// independently of the order in which records appear in the input.
+priv fn model_read(row:std.json.DocNode,k:u64,id:str,cols:Vec<ModelColumn>,index:Map<str,u64>,types:Vec<u64>,mut fields:[f64]) -> str {
+    let wrong="Check the fields for ${model_label(k)}."
+    if !row.is_object() || row.len()!=cols.len()+1 {return wrong}
+    let link=2u64
+    for i in 0..cols.len() {
+        let col=cols[i]
+        if row.get(col.key).is_none() {return wrong}
+        let item=row.get(col.key).unwrap_or(row)
+        let kind=col.kind
+        if kind==MODEL_REF {
+            let related=index.lookup(item.as_str().unwrap_or("")).unwrap_or(0)
+            if related==0 || types[related]!=ge_reference(k,link) {
+                return "${id} · ${col.label} needs an existing reference."
+            }
+            fields[i]=related.to_f64()
+            link+=1
+        } else if kind==MODEL_TEXT {
+            if !model_printable(item.as_str().unwrap_or(""),col.max) {
+                return "${id} · ${col.label} needs 1–${col.max} printable characters."
+            }
+        } else if kind==MODEL_CHOICE {
+            let choice=item.as_str().unwrap_or("")
+            let j=0u64
+            while j<col.choices.len() && col.choices[j]!=choice {j+=1}
+            if j==col.choices.len() {
+                let names=std.bytes.Bytes.new()
+                for t in 0..j {
+                    if t>0 {names.push_str(", ")}
+                    names.push_str(col.choices[t])
+                }
+                let list=names.to_str() ?? ""
+                return "${id} · ${col.label} must be one of ${list}."
+            }
+            fields[i]=j.to_f64()
+        } else {
+            if col.optional && item.is_null() {fields[i]=std.f64.NAN;continue}
+            let lo=geom_limit(kind,false)
+            let hi=geom_limit(kind,true)
+            let n=item.as_f64().unwrap_or(std.f64.NAN)
+            if !ge_bound(n,lo,hi,model_integer(kind)) {
+                let unit=if model_integer(kind) {" as an integer."} else {"."}
+                return "${id} · ${col.label} must be ${code_number(lo)}–${code_number(hi)}${unit}"
+            }
+            fields[i]=n
+        }
+    }
+    if k==2 && !geom_direction(fields[3]==1.0,fields[5].to_i32()) {return "${id} · Side and direction are inconsistent."}
+    if k==5 && fields[0]==fields[1] {return "${id} · Choose different levels."}
+    ""
+}
+
+priv fn model_values(mut wire:Vec<f64>,cells:[f64]) {
+    for n in cells {wire.push(n)}
+}
+priv fn model_size(x:f64) -> f64 {if x.is_nan() {0.0} else {x}}
+
+// Keep exact ties in source order. Openings are grouped by the ordinal
+// of their wall before sorting by offset along that wall.
+priv fn model_before(k:u64,a:[f64],b:[f64]) -> bool {
+    if k==0 {return a[1]<b[1]}
+    if k==3 {return a[0]<b[0] || (a[0]==b[0] && a[2]<b[2])}
+    false
+}
+
+priv fn model_wire(k:u64,id:u64,rows:Vec<[f64;12]>,mut wire:Vec<f64>) {
+    let f=rows[id]
+    wire.push(id.to_f64())
+    match k {
+        0 => model_values(mut wire,[f[1],f[2]]),
+        1 => model_values(mut wire,[f[0],f[2],f[3],f[4],f[5],f[7],rows[f[7].to_u64()][1],if f[6]==1.0 {1.0} else {0.0}]),
+        2 => model_values(mut wire,[f[0],f[1],f[2],f[3],f[4],rows[f[7].to_u64()][1],f[7],f[5],f[6]]),
+        3 => model_values(mut wire,[f[0],f[2],f[3],f[4],f[5],f[1]]),
+        4 => model_values(mut wire,[f[0],f[1],f[2],f[3],f[4],f[6],f[7],f[5],f[8]]),
+        5 => model_values(mut wire,[f[0],f[1],f[2],f[3],if f[4]<2.0 {1.0} else {0.0},f[5],f[6],f[7],rows[f[0].to_u64()][1],rows[f[1].to_u64()][1]]),
+        6 => model_values(mut wire,[f[0],f[1],f[2],f[3],f[4],f[6],f[7],f[8],model_size(f[9]),model_size(f[10])]),
+        7 => model_values(mut wire,[f[0],f[1],f[2],f[3],f[4],if f[5].is_nan() {0.0} else {1.0},model_size(f[6]),model_size(f[7])]),
+        _ => model_values(mut wire,[f[0],f[2],f[3],f[4],f[5]])
+    }
+}
+
+// BF-MODEL. The editor schema and validator consume the same columns.
+// A failed validation must be returned before using any partially filled
+// output. The drawing and report paths both call this entry point.
+priv fn model_pack(root:std.json.DocNode,mut wire:Vec<f64>,mut ids:Vec<str>) -> str {
+    if !root.is_object() || root.len()!=11 {return "Expected all construction model collections."}
+    if eng_text(root,"version")!="building/1" {return "Unsupported building format."}
+    let index=Map.new<str,u64>()
+    let types=Vec.new<u64>()
+    let starts=[0u64;10]
+    let counts=[0u64;10]
+    types.push(10)
+    ids.push("")
+    for group in 0u64..10u64 {
+        let k=model_order(group)
+        let list=root.get(model_group(k)).unwrap_or(root)
+        if !list.is_array() || list.len()>ge_limit(k) {
+            return "${model_label(k)} must be a list of at most ${ge_limit(k)}."
+        }
+        if list.len()==0 && (k==0 || k==1 || k==9) {return "Keep at least one entry in ${model_label(k)}."}
+        starts[k]=ids.len()
+        counts[k]=list.len()
+        let it=list.elems()
+        while it.next(list) is .Some(row) {
+            let id=rev_id(row)
+            if !ge_identifier(std.bytes.of_str(id).view_of()) || index.lookup(id).is_some() {
+                return "Use unique IDs of up to 16 uppercase letters, numbers, dashes or underscores, beginning with a letter."
+            }
+            index.insert(id.clone(),ids.len())
+            ids.push(id)
+            types.push(k)
+        }
+    }
+    let rows=Vec.new<[f64;12]>()
+    rows.push([0.0f64;12])
+    let quantities=Vec.new<f64>()
+    for group in 0u64..10u64 {
+        let k=model_order(group)
+        if counts[k]==0 {continue}
+        let list=root.get(model_group(k)).unwrap_or(root)
+        let cols=model_columns(k)
+        let it=list.elems()
+        while it.next(list) is .Some(row) {
+            let cells=[0.0f64;12]
+            let error=model_read(row,k,ids[rows.len()],cols,index,types,mut cells)
+            if error!="" {return error}
+            if k==6 {quantities.push(cells[7])}
+            rows.push(cells)
+        }
+    }
+    if !geom_capacity(quantities.view_of()) {return "Keep at most 650 framing members per model."}
+    for k in 0u64..9u64 {wire.push(counts[k].to_f64())}
+    for k in 0u64..9u64 {
+        let order=Vec.new<u64>()
+        for i in 0..counts[k] {
+            let id=starts[k]+i
+            order.push(id)
+            let j=i
+            while j>0 && model_before(k,rows[id],rows[order[j-1]]) {
+                order.swap(j,j-1)
+                j-=1
+            }
+        }
+        for id in order {model_wire(k,id,rows,mut wire)}
+    }
+    ""
+}
+
+test "BF-MODEL typed references, identifiers and worksheet object order" {
+    assert ge_identifier(b"X_Y-1") && !ge_identifier(b"x") && !ge_identifier(b"A.B")
+    assert !ge_identifier(b"TOO_LONG_12345678") && !ge_identifier(b"")
+    let p:[f64;11]=[720.0,480.0,240.0,6.0,96.0,15.0,10.0,126.0,108.0,72.0,9.0]
+    let bytes=[0u8;32768]
+    let n=seed_model(p,mut bytes)
+    assert n>0
+    let doc=std.json.Doc.parse_bytes(bytes[..n.to_u64()])?
+    let rows=model_rows(doc.root())
+    let objects=std.json.Doc.parse_bytes(rows.view_of())?
+    let ids=Vec.new<str>()
+    let wire=Vec.new<f64>()
+    assert model_pack(doc.root(),mut wire,mut ids)==""
+    assert ge_wire_valid(wire.view_of())
+    assert ids.len()==objects.root().len()
+    for i in 1..ids.len() {assert ids[i]==rev_id(objects.root().at(i).get()?)}
+    assert model_printable("🏡",2) && !model_printable("🏡",1)
+    assert !model_printable("  ",2) && !model_printable("a\nb",3)
+    assert !model_before(0,[0.0,1.0],[0.0,1.0])
+    assert model_before(3,[1.0,0.0,2.0],[2.0,0.0,1.0])
+    assert model_before(3,[1.0,0.0,1.0],[1.0,0.0,2.0])
+}

@@ -1,0 +1,403 @@
+namespace fieldwork
+
+// BF-UI / BF-TRACE. Keep the inspector, schedule and findings list on
+// the same report. A displayed rounded value never feeds verification.
+priv fn panel_num(node:std.json.DocNode,key:str) -> f64 {
+    node.get(key).unwrap_or(node).as_f64().unwrap_or(0.0)
+}
+
+priv fn panel_int(node:std.json.DocNode,key:str) -> u64 {
+    node.get(key).unwrap_or(node).as_u64().unwrap_or(0)
+}
+
+priv fn panel_fixed(value:f64,places:u64,trim:bool) -> str {
+    let out=std.bytes.Bytes.new()
+    fmt_fixed(mut out,value,places,trim)
+    out.to_str() ?? ""
+}
+
+priv fn panel_feet(value:f64) -> str {
+    let feet=std.f64.floor(value/12.0)
+    let inches=panel_fixed(value-feet*12.0,2,true)
+    "${feet.to_u64()}′ ${inches}″"
+}
+
+priv fn panel_area(value:f64) -> str {
+    // The template is bounded well below a million square feet.
+    let out=std.bytes.Bytes.new()
+    fmt_fixed(mut out,value,1,true)
+    let bytes=out.view_of()
+    let digits=std.bytes.find_byte(bytes,0,bytes.len(),46)
+    if digits<=3 {return out.to_str() ?? ""}
+    let grouped=std.bytes.Bytes.new()
+    grouped.push_bytes(bytes[..digits-3])
+    grouped.push_byte(44)
+    grouped.push_bytes(bytes[digits-3..])
+    grouped.to_str() ?? ""
+}
+
+priv fn panel_room(row:std.json.DocNode,trim:bool) -> str {
+    let w=panel_feet(panel_num(row,"w"))
+    let h=panel_feet(panel_num(row,"h"))
+    let area=panel_fixed(panel_num(row,"area"),1,trim)
+    "${w} × ${h} · ${area} ft²"
+}
+
+priv fn panel_metric(mut ui:Ui,label:str,value:str,warn:bool) {
+    ui_open(mut ui,"div","metricline")
+    ui_label(mut ui,"span","",label)
+    ui_label(mut ui,"b",if warn {"warn"} else {""},value)
+    ui_end(mut ui)
+}
+
+priv fn panel_action(mut ui:Ui,classes:str,action:str,arg:str,icon:str,label:str) {
+    ui_button(mut ui,classes,action)
+    ui_prop(mut ui,"arg",arg)
+    if icon!="" {ui_slot(mut ui,icon)}
+    ui_text(mut ui,label)
+    ui_end(mut ui)
+}
+
+priv fn panel_divider(mut ui:Ui) {
+    ui_open(mut ui,"hr","")
+    ui_end(mut ui)
+}
+
+priv fn panel_land(mut ui:Ui,p:std.json.DocNode,report:std.json.DocNode) {
+    let lot=report.get("lot").unwrap_or(report)
+    let imported=p.get("points").unwrap_or(p).len()>0
+    ui_label(mut ui,"h3","","Site placement")
+    let area=panel_fixed(checked_rule_acres(panel_num(lot,"area")),4,true)
+    panel_metric(mut ui,"Lot area",if nav_flag(lot,"valid") {"${area} ac"} else {"Invalid"},false)
+    let source=if imported {"Imported polygon · Local projection"} else {"Illustrative rectangle · South frontage"}
+    ui_label(mut ui,"p","subtle","${source}. Offsets use the northwest bounding corner.")
+    ui_open(mut ui,"div","fields")
+    if !imported {
+        ui_slot(mut ui,"lotW")
+        ui_slot(mut ui,"lotD")
+    }
+    ui_slot(mut ui,"x")
+    ui_slot(mut ui,"y")
+    ui_end(mut ui)
+    panel_action(mut ui,"outline fill","open","parcel","map","Import parcel")
+    if imported {
+        panel_action(mut ui,"plain","reset","","","Reset to sample rectangle")
+    } else {
+        panel_divider(mut ui)
+        ui_label(mut ui,"h3","","Setbacks")
+        ui_label(mut ui,"p","subtle","Enter confirmed minima and survey uncertainty in feet. Blank values stay unresolved.")
+        ui_open(mut ui,"div","fields")
+        ui_slot(mut ui,"front")
+        ui_slot(mut ui,"side")
+        ui_slot(mut ui,"rear")
+        ui_slot(mut ui,"accuracy")
+        ui_end(mut ui)
+    }
+    panel_divider(mut ui)
+    ui_label(mut ui,"h3","","Grade study")
+    ui_open(mut ui,"div","fields")
+    ui_slot(mut ui,"startZ")
+    ui_slot(mut ui,"endZ")
+    ui_slot(mut ui,"run")
+    ui_end(mut ui)
+    let grade=report.get("slope").unwrap_or(report)
+    let slope=if grade.as_f64() is .Some(n) {"${panel_fixed(n,4,true)}%"} else {"—"}
+    panel_metric(mut ui,"Signed slope",slope,false)
+    ui_label(mut ui,"p","subtle","Use one elevation datum. This slope alone cannot establish drainage performance.")
+}
+
+priv fn panel_selection(mut ui:Ui,rooms:std.json.DocNode,p:std.json.DocNode,part:str,upper:bool) {
+    if part=="" {return}
+    let chosen=rooms.len()
+    for i in 0..rooms.len() {
+        if rev_id(rooms.at(i).unwrap_or(rooms))==part {chosen=i;break}
+    }
+    let room=rooms.at(chosen).unwrap_or(rooms)
+    let label=if chosen<rooms.len() {coord_string(room,"name")} else if part=="stair" {"Main stair"} else if part=="porch" {"Front porch"} else {"Building"}
+    ui_open(mut ui,"div","selection")
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"strong","",label)
+    ui_button(mut ui,"icon mini","clear")
+    ui_prop(mut ui,"aria-label","Clear selection")
+    ui_slot(mut ui,"clear")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    if chosen<rooms.len() {
+        ui_label(mut ui,"p","",panel_room(room,true))
+        if upper {
+            let five=panel_fixed(panel_num(room,"above5"),1,false)
+            let seven=panel_fixed(panel_num(room,"above7"),1,false)
+            ui_label(mut ui,"small","","Nominal area at 5′ or higher · ${five} ft². At 7′ or higher · ${seven} ft².")
+        } else {
+            ui_label(mut ui,"small","","Clear zone in this schematic")
+        }
+    } else if part=="porch" {
+        let depth=panel_feet(panel_num(p,"porch"))
+        ui_label(mut ui,"p","","24′ × ${depth}")
+    }
+    ui_end(mut ui)
+}
+
+priv fn panel_building(mut ui:Ui,report:std.json.DocNode,side:bool,upper:bool) {
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"h3","",if side {"Exterior"} else {"Building dimensions"})
+    ui_button(mut ui,"icon mini","open")
+    ui_prop(mut ui,"arg","ranges")
+    ui_prop(mut ui,"title","Dimension ranges")
+    ui_prop(mut ui,"aria-label","Dimension ranges")
+    ui_slot(mut ui,"info")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","fields")
+    ui_slot(mut ui,"width")
+    ui_slot(mut ui,if side {"rise"} else {"depth"})
+    ui_slot(mut ui,if side {"pitch"} else {"split"})
+    ui_slot(mut ui,if upper {"pitch"} else {"porch"})
+    ui_end(mut ui)
+    if side {
+        panel_metric(mut ui,"Ridge above floor",panel_feet(panel_num(report,"ridge")),false)
+    } else {
+        let area=panel_area(panel_num(report,"footprint"))
+        panel_metric(mut ui,"Footprint with porch","${area} ft²",false)
+    }
+    panel_divider(mut ui)
+}
+
+priv fn panel_problem(mut ui:Ui,checks:std.json.DocNode) {
+    for i in 0..checks.len() {
+        let problem=checks.at(i).unwrap_or(checks)
+        if coord_string(problem,"state")!="fail" {continue}
+        ui_open(mut ui,"div","problem")
+        ui_open(mut ui,"div","problemTitle")
+        ui_slot(mut ui,"fail")
+        ui_label(mut ui,"strong","",coord_string(problem,"title"))
+        ui_end(mut ui)
+        ui_label(mut ui,"p","",coord_string(problem,"detail"))
+        ui_button(mut ui,"textlink","check")
+        ui_number(mut ui,"arg",i)
+        ui_text(mut ui,if problem.get("patch").unwrap_or(problem).is_object() && problem.get("patch").is_some() {"Review fix"} else {"Inspect finding"})
+        ui_slot(mut ui,"chevron")
+        ui_end(mut ui)
+        ui_end(mut ui)
+        return
+    }
+    panel_action(mut ui,"passed","panel","checks","pass","No failed automated checks. Review open items.")
+}
+
+@export("panel_inspector")
+pub fn panel_inspector(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let report=root.get("report").unwrap_or(root)
+    let checks=report.get("checks").unwrap_or(report)
+    let p=root.get("p").unwrap_or(root)
+    if !checks.is_array() || !p.get("points").unwrap_or(p).is_array() {return -1}
+    let sheet=panel_int(root,"sheet")
+    let part=coord_string(root,"part")
+    let ui=ui_new()
+    ui_open(mut ui,"div","scroll panelcontent")
+    if sheet==1 {
+        panel_land(mut ui,p,report)
+    } else {
+        let upper=sheet==5
+        let side=sheet==2
+        let rooms=report.get(if upper {"upper"} else {"rooms"}).unwrap_or(report)
+        if !rooms.is_array() {return -1}
+        panel_selection(mut ui,rooms,p,part,upper)
+        if upper {
+            ui_label(mut ui,"p","subtle","Select a room to study height under the sloped roof. Calculations assume a 52″ knee wall and exclude dormers and finish thickness.")
+        }
+        if part!="stair" && sheet!=3 {panel_building(mut ui,report,side,upper)}
+        ui_label(mut ui,"h3","","Main stair")
+        ui_open(mut ui,"div","fields")
+        if !side {ui_slot(mut ui,"rise")}
+        ui_slot(mut ui,"risers")
+        ui_slot(mut ui,"tread")
+        ui_end(mut ui)
+        let height=panel_fixed(panel_num(report,"riser"),4,true)
+        panel_metric(mut ui,"Riser height","${height}″",coord_string(checks.at(0).unwrap_or(checks),"state")=="fail")
+        panel_metric(mut ui,"Total run",panel_feet(panel_num(report,"run")),false)
+        panel_problem(mut ui,checks)
+        ui_open(mut ui,"details","details")
+        ui_label(mut ui,"summary","","More dimensions")
+        ui_slot(mut ui,"hall")
+        if !side && !upper {ui_slot(mut ui,"pitch")}
+        ui_label(mut ui,"p","subtle","The template assumes 6″ exterior walls, 4″ partitions and a 108″ clear first-floor ceiling.")
+        ui_end(mut ui)
+        panel_action(mut ui,"textlink","open","schedule","layers","View room schedule")
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+// Stable priority groups keep findings in their original rule order within
+// each state. The callback index always addresses the unfiltered report.
+priv fn panel_findings_option(mut ui:Ui,value:str,label:str,count:u64) {
+    ui_option(mut ui,value,"${label} (${count})")
+}
+
+@export("panel_findings")
+pub fn panel_findings(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let checks=root.get("checks").unwrap_or(root)
+    let filter=coord_string(root,"filter")
+    let hash=coord_string(root,"hash")
+    if !checks.is_array() {return -1}
+    let states=["fail","unknown","review","unimplemented","pass"]
+    let labels=["Issue","Missing input","Review","Manual check","Passed"]
+    let failed=0u64
+    let passed=0u64
+    for i in 0..checks.len() {
+        let state=coord_string(checks.at(i).unwrap_or(checks),"state")
+        if state=="fail" {failed+=1}
+        else if state=="pass" {passed+=1}
+        else if state!="unknown" && state!="review" && state!="unimplemented" {return -1}
+    }
+    let ui=ui_new()
+    ui_open(mut ui,"div","scroll panelcontent")
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"h3","","Verification")
+    ui_label(mut ui,"span","caps","IN · 2020")
+    ui_end(mut ui)
+    ui_label(mut ui,"p","subtle","Selected Indiana comparisons only. Confirm all assumptions, measurements, local amendments and exceptions.")
+    ui_open(mut ui,"select","control")
+    ui_prop(mut ui,"aria-label","Filter checks")
+    ui_prop(mut ui,"value",filter)
+    ui_prop(mut ui,"change","filter")
+    panel_findings_option(mut ui,"all","All findings",checks.len())
+    panel_findings_option(mut ui,"fail","Failed",failed)
+    panel_findings_option(mut ui,"manual","Needs input or review",checks.len()-passed-failed)
+    panel_findings_option(mut ui,"pass","Passed",passed)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","findings")
+    let found=false
+    for k in 0..states.len() {
+        let state=states[k]
+        if filter!="all" && filter!=state && !(filter=="manual" && k>0 && k<4) {continue}
+        for i in 0..checks.len() {
+            let row=checks.at(i).unwrap_or(checks)
+            if coord_string(row,"state")!=state {continue}
+            let basis=coord_string(row,"evidenceDesign")
+            let prefix=if basis!="" && basis!=hash {"Recheck · "} else {""}
+            let id=rev_id(row)
+            found=true
+            ui_button(mut ui,"finding ${state}","check")
+            ui_number(mut ui,"arg",i)
+            ui_open(mut ui,"span","")
+            ui_slot(mut ui,if k==0 {"fail"} else if k==4 {"pass"} else {"alert"})
+            ui_end(mut ui)
+            ui_open(mut ui,"div","")
+            ui_text(mut ui,coord_string(row,"title"))
+            ui_label(mut ui,"small","","${prefix}${labels[k]} · ${id}")
+            ui_end(mut ui)
+            ui_slot(mut ui,"chevron")
+            ui_end(mut ui)
+        }
+    }
+    if !found {ui_label(mut ui,"p","","No findings in this filter.")}
+    ui_end(mut ui)
+    ui_slot(mut ui,"register")
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}
+
+priv fn panel_tasks(mut ui:Ui,entries:std.json.DocNode) {
+    ui_label(mut ui,"h4","","Evidence to collect")
+    for i in 0..entries.len() {
+        let task=entries.at(i).unwrap_or(entries)
+        let state=coord_string(task,"state")
+        let role=coord_string(task,"role")
+        let label=if state=="blocked" {"Open issue"} else if state=="open" {"Add evidence"} else if state=="recorded" {"Recorded"} else {"Recheck"}
+        ui_button(mut ui,"task ${state}","task")
+        ui_number(mut ui,"arg",i)
+        ui_slot(mut ui,if state=="recorded" {"recorded"} else if state=="outdated" {"clock"} else {"file"})
+        ui_open(mut ui,"div","")
+        ui_text(mut ui,coord_string(task,"title"))
+        ui_label(mut ui,"small","","${role} · ${label}")
+        ui_end(mut ui)
+        ui_slot(mut ui,"chevron")
+        ui_end(mut ui)
+    }
+    ui_label(mut ui,"p","subtle","Records track supporting evidence. Only the responsible professional or authority can approve the work.")
+}
+
+priv fn panel_lower(label:str) -> str {
+    let bytes=std.bytes.of_str(label)
+    let s=bytes.view_of()
+    let out=std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b=s[i]
+        out.push_byte(if b>=65 && b<=90 {b+32} else {b})
+    }
+    out.to_str() ?? ""
+}
+
+@export("panel_stages")
+pub fn panel_stages(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let stage=panel_int(root,"stage")
+    let rows=root.get("states").unwrap_or(root)
+    let routes=["overview","civil","model","engineering","code","plans","field","field"]
+    let labels=["Project review","Survey and civil tools","Building sheets","Engineering studies","Code and document checks","Plan room","Field log","Handover records"]
+    if !rows.is_array() || rows.len()!=routes.len() || stage>=rows.len() {return -1}
+    let current=rows.at(stage).unwrap_or(rows)
+    let entries=current.get("entries").unwrap_or(current)
+    let ui=ui_new()
+    ui_open(mut ui,"div","scroll panelcontent")
+    ui_open(mut ui,"div","row")
+    ui_label(mut ui,"span","caps","Stage ${stage+1} of ${rows.len()}")
+    panel_action(mut ui,"textlink","open","overview","","All stages")
+    ui_end(mut ui)
+    ui_label(mut ui,"h2","",coord_string(current,"name"))
+    ui_label(mut ui,"p","subtle",coord_string(root,"summary"))
+    ui_button(mut ui,"outline fill","go")
+    ui_prop(mut ui,"arg",routes[stage])
+    ui_text(mut ui,labels[stage])
+    ui_slot(mut ui,"chevron")
+    ui_end(mut ui)
+    for i in 0..stage {
+        let prior=rows.at(i).unwrap_or(rows)
+        if panel_int(prior,"recorded")>=prior.get("entries").unwrap_or(prior).len() {continue}
+        let name=coord_string(prior,"name")
+        ui_button(mut ui,"textlink","stage")
+        ui_number(mut ui,"arg",i)
+        ui_slot(mut ui,"alert")
+        ui_text(mut ui,"Earlier records open · ${name}")
+        ui_end(mut ui)
+        break
+    }
+    if stage==0 {
+        let notes=coord_string(root,"notes")
+        ui_label(mut ui,"p","brief",if notes!="" {notes} else {"Add your design goals, constraints and budget."})
+        panel_action(mut ui,"outline fill","open","brief","","Edit project brief")
+        panel_action(mut ui,"textlink","open","trace","ruler","Measure a plan image")
+    } else if stage==1 || stage==2 {
+        ui_button(mut ui,"outline fill","select")
+        ui_number(mut ui,"arg",if stage==1 {1} else {0})
+        ui_text(mut ui,if stage==1 {"Edit site placement"} else {"Edit building dimensions"})
+        ui_end(mut ui)
+    } else if stage==6 {
+        for i in 0..entries.len() {
+            if rev_id(entries.at(i).unwrap_or(entries))!="final" {continue}
+            ui_button(mut ui,"outline fill","task")
+            ui_number(mut ui,"arg",i)
+            ui_slot(mut ui,"ruler")
+            ui_text(mut ui,"Compare stair measurements")
+            ui_end(mut ui)
+        }
+    }
+    panel_tasks(mut ui,entries)
+    if stage+1<rows.len() {
+        let name=panel_lower(coord_string(rows.at(stage+1).unwrap_or(rows),"name"))
+        ui_button(mut ui,"outline fill","stage")
+        ui_number(mut ui,"arg",stage+1)
+        ui_text(mut ui,"View ${name}")
+        ui_end(mut ui)
+    } else {
+        panel_action(mut ui,"outline fill","open","overview","","Review project record")
+    }
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

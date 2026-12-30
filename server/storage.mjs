@@ -1,8 +1,8 @@
+import {blood,text} from '../domain/blood.js';
 import fs from 'node:fs';
 import {isAbsolute} from 'node:path';
 
-const MiB=1024**2;
-const GiB=1024*MiB;
+
 const settings={
   BLOODFLOOR_OWNER_BYTES:'ownerMaxBytes',
   BLOODFLOOR_TOTAL_BYTES:'maxBytes'
@@ -15,30 +15,31 @@ export function storageOptions(env){
   for(const [key,property] of Object.entries(settings)){
     const raw=env[key];
     if(raw===undefined)continue;
-    if(!/^[1-9]\d*$/.test(raw))throw Error('Invalid '+key);
-    config[property]=Number(raw);
+    const size=text(raw,blood().store_setting);
+    if(size<0)throw Error('Invalid '+key);
+    config[property]=size;
   }
   if(env.BLOODFLOOR_CLAM_SOCKET!==undefined)config.clamSocket=env.BLOODFLOOR_CLAM_SOCKET;
   return config;
 }
 
-export function policy({managed=false,clamSocket,ownerMaxBytes=GiB,maxBytes=8*GiB}){
-  for(const size of [ownerMaxBytes,maxBytes]){
-    if(!Number.isSafeInteger(size)||size<=0)throw Error('Invalid storage limit in bytes.');
-  }
-  if(ownerMaxBytes>maxBytes)throw Error('Owner storage limit exceeds total storage limit.');
-  if(managed||clamSocket!==undefined){
-    if(typeof clamSocket!=='string'||!isAbsolute(clamSocket)||clamSocket.includes('\0')||Buffer.byteLength(clamSocket)>103)
-      throw Error('Set BLOODFLOOR_CLAM_SOCKET to a valid absolute Unix socket path.');
-  }
+const quota=value=>typeof value==='number'?value:NaN;
+export function policy({managed=false,clamSocket,ownerMaxBytes=blood().store_default(true),maxBytes=blood().store_default(false)}){
+  const path=typeof clamSocket==='string'?clamSocket:'';
+  const result=text(path,(p,n)=>blood().store_options(quota(ownerMaxBytes),quota(maxBytes),
+    !!managed,clamSocket!==undefined,isAbsolute(path),p,n));
+  if(result===1)throw Error('Invalid storage limit in bytes.');
+  if(result===2)throw Error('Owner storage limit exceeds total storage limit.');
+  if(result)throw Error('Set BLOODFLOOR_CLAM_SOCKET to a valid absolute Unix socket path.');
   return {managed,clamSocket,ownerMaxBytes,maxBytes};
 }
 
 // SC-5(2) and SC-6. Reserve overhead for each small object. Covering indexes
 // measure UTF-8 and binary payloads, including pre-existing rows, without
 // reading BLOB bodies or maintaining a second set of mutable counters.
-const fileCharge='octet_length(body)+octet_length(metadata)+4096';
-const revisionCharge='octet_length(data)+octet_length(title)+octet_length(reason)+4096';
+const overhead=blood().store_charge();
+const fileCharge='octet_length(body)+octet_length(metadata)+'+overhead;
+const revisionCharge='octet_length(data)+octet_length(title)+octet_length(reason)+'+overhead;
 export function accounting(db,filename,{maxBytes,ownerMaxBytes}){
   db.exec(`
     CREATE INDEX IF NOT EXISTS file_charges ON files(substr(key,1,64),${fileCharge});
@@ -56,9 +57,9 @@ export function accounting(db,filename,{maxBytes,ownerMaxBytes}){
   function diskReady(){
     if(filename===':memory:')return true;
     const disk=fs.statfsSync(filename);
-    return disk.bavail*disk.bsize>=64*MiB;
+    return !!blood().store_ready(disk.bavail,disk.bsize);
   }
-  const healthy=()=>diskReady()&&usage().usedBytes<0.9*maxBytes;
+  const healthy=()=>diskReady()&&!!blood().store_budget(usage().usedBytes,0,maxBytes,ownerMaxBytes,true);
   function requireSpace(withinBudget){
     if(!withinBudget||!diskReady())
       throw Object.assign(Error('Storage limit reached'),{code:'STORAGE_LIMIT'});
@@ -71,7 +72,7 @@ export function accounting(db,filename,{maxBytes,ownerMaxBytes}){
     try{
       const result=action();
       const charge=charges.get(owner);
-      requireSpace(charge.mine<=ownerMaxBytes&&charge.total<=maxBytes);
+      requireSpace(blood().store_budget(charge.total,charge.mine,maxBytes,ownerMaxBytes,false));
       db.exec('COMMIT');
       return result;
     }catch(error){

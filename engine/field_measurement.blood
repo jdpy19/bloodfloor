@@ -1,0 +1,141 @@
+namespace fieldwork
+
+// BF-FIELD. The picker receives the current model and ordered property
+// catalog. Only linear quantities enter the instrument reading workflow.
+// Keep unset dimensions visible so a missing value can never act as zero.
+@export("field_options")
+pub fn field_options(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let groups=doc.root()
+    if !groups.is_array() {return -1}
+    let out=std.bytes.Bytes.new()
+    let first=true
+    out.push_byte(91)
+    let entries=groups.elems()
+    while entries.next(groups) is .Some(group) {
+        if !group.is_array() || group.len()!=4 {return -1}
+        let kind=group.at(0).unwrap_or(group)
+        let label=group.at(1).unwrap_or(group)
+        let fields=group.at(2).unwrap_or(group)
+        let rows=group.at(3).unwrap_or(group)
+        if !kind.is_str() || !label.is_str() || !fields.is_array() || !rows.is_array() {return -1}
+        let items=rows.elems()
+        while items.next(rows) is .Some(row) {
+            let id=row.get("id").unwrap_or(row)
+            if !id.is_str() {return -1}
+            if !first {out.push_byte(44)}
+            first=false
+            out.push_str("{\"id\":")
+            out.push_bytes(id.raw_bytes())
+            out.push_str(",\"collection\":")
+            out.push_bytes(kind.raw_bytes())
+            out.push_str(",\"label\":")
+            out.push_bytes(label.raw_bytes())
+            out.push_str(",\"name\":")
+            let name=std.bytes.Bytes.new()
+            let title=coord_string(row,"name")
+            if title!="" {name.push_str(title)}
+            else {
+                let part=coord_string(row,"type")
+                let level=coord_string(row,"level")
+                name.push_str(part)
+                if part!="" && level!="" {name.push_str(" · ")}
+                name.push_str(level)
+            }
+            out.push_str(std.json.encode(std.text.from_utf8_lossy(name.view_of())))
+            out.push_str(",\"dimensions\":[")
+            let emitted=false
+            let columns=fields.elems()
+            while columns.next(fields) is .Some(column) {
+                let key=column.at(0).unwrap_or(column)
+                let caption=column.at(1).unwrap_or(column)
+                if !key.is_str() || !caption.is_str() {return -1}
+                let property=key.as_str().unwrap_or("")
+                if !field_inch(property) {continue}
+                let value=row.get(property).unwrap_or(row)
+                if emitted {out.push_byte(44)}
+                emitted=true
+                out.push_str("{\"key\":")
+                out.push_bytes(key.raw_bytes())
+                out.push_str(",\"label\":")
+                out.push_bytes(caption.raw_bytes())
+                out.push_str(",\"value\":")
+                // The host wraps a negative zero in [0] on this private
+                // wire, because JSON.stringify otherwise loses its sign.
+                if std.bytes.eq(value.raw_bytes(),b"[0]") {out.push_str("-0")}
+                else if register_null(value) || value.as_f64().is_some() {out.push_bytes(value.raw_bytes())}
+                else {return -1}
+                out.push_byte(125)
+            }
+            out.push_str("]}")
+        }
+    }
+    out.push_byte(93)
+    fmt_finish(out,mut dst)
+}
+
+// Preserve the displayed quantities and exact decimal difference in a
+// new open record. Neither tolerance state confers acceptance or closure.
+@export("field_note")
+pub fn field_note(raw:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
+    let input=doc.root()
+    let result=input.get("result").unwrap_or(input)
+    let state=coord_string(result,"state")
+    let ticket=coord_string(input,"ticket")
+    let issue=state=="outside"
+    if (issue && ticket!="issue open") || (!issue && (state!="within" || ticket!="asbuilt open")) {return -1}
+    let id=coord_string(result,"id")
+    let label=coord_string(result,"label")
+    let title=std.bytes.Bytes.new()
+    title.push_str(id)
+    title.push_str(" · ")
+    title.push_str(label)
+    title.push_str(if issue {" discrepancy"} else {" as-built review"})
+    let note=std.bytes.Bytes.new()
+    note.push_str(coord_string(result,"collection"))
+    note.push_byte(46)
+    note.push_str(id)
+    note.push_byte(46)
+    note.push_str(coord_string(result,"key"))
+    note.push_str(" · ")
+    note.push_str(label)
+    note.push_str("\nModel ")
+    note.push_bytes(result.get("target").unwrap_or(result).raw_bytes())
+    note.push_str(" in · Observed ")
+    note.push_bytes(result.get("observed").unwrap_or(result).raw_bytes())
+    note.push_str(" in · Difference ")
+    note.push_str(coord_string(result,"difference"))
+    note.push_str(" in\n")
+    note.push_str(if issue {"Outside"} else {"Within"})
+    note.push_str(" entered tolerance ±")
+    note.push_bytes(result.get("tolerance").unwrap_or(result).raw_bytes())
+    note.push_str(" in. Review required. No acceptance recorded.\nMeasured by ")
+    note.push_str(coord_string(input,"owner"))
+    note.push_str(" on ")
+    note.push_str(coord_string(input,"date"))
+    note.push_str("\nDesign ")
+    note.push_str(coord_string(input,"hash"))
+    let out=std.bytes.Bytes.new()
+    out.push_str(if issue {"{\"kind\":\"issue\""} else {"{\"kind\":\"asbuilt\""})
+    out.push_str(",\"status\":\"open\",\"title\":")
+    out.push_str(std.json.encode(std.text.from_utf8_lossy(title.view_of())))
+    out.push_str(",\"note\":")
+    out.push_str(std.json.encode(std.text.from_utf8_lossy(note.view_of())))
+    for key in ["owner","reference","date"] {
+        out.push_byte(44)
+        out.push_str(std.json.encode(key))
+        out.push_byte(58)
+        out.push_str(std.json.encode(coord_string(input,key)))
+    }
+    out.push_byte(125)
+    fmt_finish(out,mut dst)
+}
+
+test "a forged measurement state cannot become a closure or acceptance" {
+    let dst:[u8;8]=[0;8]
+    assert field_note(b"{\"result\":{\"state\":\"within\"},\"ticket\":\"issue open\"}",mut dst)==-1
+    assert field_note(b"{\"result\":{\"state\":\"outside\"},\"ticket\":\"issue closed\"}",mut dst)==-1
+    assert field_options(b"[]",mut dst)==3
+    assert field_options(b"[{}]",mut dst)==-1
+}

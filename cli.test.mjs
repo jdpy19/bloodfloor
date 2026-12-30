@@ -221,3 +221,12 @@ test('CLI strict exports, coordinated proposals and permit review flag unresolve
   const permit=await check('permit review',complete,1,['--strict']);
   assert.ok(permit.gates.every(g=>!g.missing.length&&g.blockers.length>0));
 });
+
+test('CLI rejects untyped project and revision identifiers before invoking a check',async()=>{
+  const source=await agent(input);
+  for(const [change,expected] of [[{project:null},/Invalid project ID/],[{base:'4'},/Invalid base revision/],[{design:42},/Invalid design digest/]]){
+    await invalid(['model','validate','-'],{...source,...change},expected);
+  }
+  const standard=await check('standards review',input,1);
+  assert.equal(standard.approval,false);
+});

@@ -1,0 +1,331 @@
+namespace fieldwork
+
+// BF-TRACE. Rules, presentation and applicability share the same verdict.
+// A passing comparison outside the selected profile is illustrative only.
+// An adverse comparison stays visible regardless of the profile.
+priv fn code_verdict(value:i32) -> str {
+    match value {
+        RULE_FAIL => "fail", RULE_PASS => "pass", RULE_REVIEW => "review",
+        RULE_UNKNOWN => "unknown", _ => "unimplemented"
+    }
+}
+
+priv fn code_number(value:f64) -> str {
+    let out=std.bytes.Bytes.new()
+    fmt_number(mut out,value)
+    out.to_str() ?? ""
+}
+
+priv fn code_add(mut out:std.bytes.Bytes,scope:bool,key:str,title:str,value:i32,detail:str,reference:str,url:str,more:str) {
+    if value==RULE_OMIT {return}
+    let state=code_verdict(rule_in_scope(scope,value))
+    let message=if rule_comparison(scope,value) {"Illustrative comparison (${code_verdict(value)}). ${detail}"} else {detail.clone()}
+    let id="CODE-${key}"
+    if out.len()>0 {out.push_byte(44)}
+    out.push_str("{\"id\":${std.json.encode(id)},\"title\":${std.json.encode(title)},\"state\":\"${state}\",")
+    out.push_str("\"detail\":${std.json.encode(message)},\"ref\":${std.json.encode(reference)},\"url\":${std.json.encode(url)}${more}}")
+}
+
+// R311. A valid measurement on a newly selected rail configuration may
+// displace a missing one, never a conflicting or stale reading.
+priv fn code_reading(mut out:std.bytes.Bytes,scope:bool,url:str,entry:std.json.DocNode,readings:std.json.DocNode) -> bool {
+    let key=eng_label(entry,0)
+    let bytes=std.bytes.of_str(key)
+    let raw=bytes.view_of()
+    let root=raw[..std.bytes.find_byte(raw,0,raw.len(),46)]
+    let other=[0u8;48]
+    let n=standard_alternative(raw,mut other)
+    if n<0 {return false}
+    let pair=std.bytes.to_str(other[..n.to_u64()]) ?? ""
+    let current=readings.get(key).unwrap_or(readings)
+    let alt=readings.get(pair).unwrap_or(readings)
+    let exists=current.is_array()
+    let stale=exists && !current.at(0).unwrap_or(current).as_bool().unwrap_or(false)
+    let exception=current.at(1).unwrap_or(current).as_bool().unwrap_or(false)
+    let value=current.at(2).unwrap_or(current).as_f64().unwrap_or(std.f64.NAN)
+    let paired=alt.at(0).unwrap_or(alt).as_bool().unwrap_or(false)
+    let excluded=alt.at(1).unwrap_or(alt).as_bool().unwrap_or(false)
+    let state=rule_reading(root,exists,!stale,exception,value,paired,excluded)
+    if state==RULE_OMIT {return true}
+    let (lo,hi)=rule_limits(root)
+    if lo<0.0 {return false}
+    let message=std.bytes.Bytes.new()
+    if rule_conflict(exists,exception,paired,excluded) {
+        message.push_str("Conflicting rail arrangements. Confirm configuration. ")
+    }
+    if exception {message.push_str("Exception or out of scope. Refer to reviewer. ")}
+    else if exists {message.push_str("${code_number(value)}″ reported. ")}
+    else {message.push_str("No measurement. ")}
+    if stale {message.push_str("Recheck against current model. ")}
+    if hi<0.0 {message.push_str("Minimum ${code_number(lo)}″. ")}
+    else {message.push_str("Range ${code_number(lo)}–${code_number(hi)}″. ")}
+    message.push_str(eng_label(entry,3))
+    let more=",\"input\":${std.json.encode(key)}"
+    code_add(mut out,scope,key,eng_label(entry,1),state,message.to_str() ?? "",eng_label(entry,2),url,more)
+    true
+}
+
+// R304–305 / R310. Use exactly the dimensions that drove standard_rooms.
+// No remembered opening dimensions are emitted for a stale room review.
+priv fn code_rooms(mut out:std.bytes.Bytes,scope:bool,url:str,ids:std.json.DocNode,rows:[f64],profiles:[f64]) -> bool {
+    if ids.len()>100 || rows.len()!=8*ids.len() {return false}
+    if profiles.len()!=2+3*ids.len() {return false}
+    let unknown=profiles[1].to_u64()
+    let detail=if ids.len()==0 {"No room geometry is modeled."}
+        else {"${unknown} zones lack a finished-dimension review. Confirm each room use."}
+    code_add(mut out,scope,"USES","Room use and ceiling profile",profiles[0].to_i32(),detail,"R304–305",url,"")
+    for i in 0..ids.len() {
+        let verdict=profiles[2+3*i].to_i32()
+        if verdict==RULE_OMIT {continue}
+        let id=rev_id(ids.at(i).unwrap_or(ids))
+        let key="ROOM-${id}"
+        let title="Room ${id}"
+        let more=",\"zone\":${std.json.encode(id)}"
+        let row=rows[8*i..8*i+8]
+        if verdict==RULE_REVIEW {
+            let message=if row[1]==0.0 {"Recheck room use and measurements for this design."}
+                else {"Review room use, obstructions and ceiling profile manually."}
+            code_add(mut out,scope,key,title,verdict,message,"R304–305",url,more)
+            continue
+        }
+        let area=std.bytes.Bytes.new()
+        fmt_fixed(mut area,profiles[3+3*i],2,false)
+        let feet=area.to_str() ?? ""
+        let size="${code_number(row[2])} × ${code_number(row[3])} inches, ${feet} ft², height ${code_number(row[4])} inches."
+        let message="${size} Check modeled clear dimensions against 70 ft², 84 inches each direction and 84 inches clear height."
+        code_add(mut out,scope,key,"${title} · Flat ceiling",verdict,message,"R304–305",url,more)
+        let escape=profiles[4+3*i].to_i32()
+        if escape==RULE_OMIT {continue}
+        let window=if escape==RULE_UNKNOWN {"Missing net measurements."}
+            else {"${code_number(row[5])} × ${code_number(row[6])} inches clear, sill ${code_number(row[7])} inches."}
+        let note="${window} Minimum 20 × 24 inches and 5.7 ft² clear, sill at most 44 inches. Check actual operation and exterior path."
+        code_add(mut out,scope,"ESC-${id}","${title} · Escape window",escape,note,"R310.2.1–2",url,more)
+    }
+    true
+}
+
+priv fn code_stair(mut out:std.bytes.Bytes,scope:bool,model:str,amendments:str,id:str,row:[f64]) {
+    let rise=rule_rise(row[0],row[1])
+    let count=row[2].to_i32()
+    let tread=row[3]
+    let width=row[4]
+    let vertical=code_number(rise)
+    code_add(mut out,scope,"${id}-rise","Riser height · ${id}",checked_rule_stair(rise,count,tread,width,0),
+        "${vertical}″ over ${count} risers. Check the actual finished flight.","R311.7.5.1 as amended",amendments,"")
+    code_add(mut out,scope,"${id}-tread","Tread depth · ${id}",checked_rule_stair(rise,count,tread,width,1),
+        "${code_number(tread)}″ between leading edges. Check nosings and uniformity.","R311.7.5.2 as amended",amendments,"")
+    code_add(mut out,scope,"${id}-total","Flight rise · ${id}",checked_rule_stair(rise,count,tread,width,2),
+        "${vertical}″ in one straight flight. Maximum 151″.","R311.7.3",model,"")
+    code_add(mut out,scope,"${id}-width","Model stair width · ${id}",checked_rule_stair(rise,count,tread,width,3),
+        "${code_number(width)}″ modeled above the rail. Verify finished clearances independently.","R311.7.1",model,"")
+    code_add(mut out,scope,"${id}-uniformity","Uniformity · ${id}",checked_rule_reserved(b"CODE-UNIFORMITY"),
+        "Check the highest and lowest risers and the deepest and shallowest treads over the full flight. Confirm each spread is at most ⅜ inch and check nosing shape and projection.","R311.7.5.1–3",model,"")
+    code_add(mut out,scope,"${id}-rail","Continuous handrail · ${id}",checked_rule_stair(rise,count,tread,width,4),
+        "Verify a handrail is provided on at least one side. Check actual continuity, terminations, grasp and exception details.","R311.7.8",model,"")
+}
+
+priv fn code_documents(mut out:std.bytes.Bytes,scope:bool,docs:std.json.DocNode,authority:str,url:str) -> bool {
+    let it=docs.elems()
+    while it.next(docs) is .Some(item) {
+        let key=eng_label(item,0)
+        let category=eng_label(item,1)
+        let status=item.at(2).unwrap_or(item).as_u64().unwrap_or(4)
+        let conditional=item.at(3).unwrap_or(item).as_bool().unwrap_or(false)
+        let detail=match status {
+            0 => "Index and link this document in the plan room.",
+            1 => "Conditional. Confirm applicability and document the determination.",
+            2 => "Index link recorded. Have the issuer verify content, signatures and edition.",
+            3 => "Linked edition is superseded or for another design.",
+            _ => return false
+        }
+        let extra=",\"category\":${std.json.encode(key)},\"linked\":${status==2},\"conditional\":${conditional}"
+        code_add(mut out,scope,"DOC-${key}",category,rule_plan_review(status.to_i32()),detail,"${authority} · New residential submittal",url,extra)
+    }
+    true
+}
+
+// BF-TRACE. Resolve host objects, observations and drawing references in
+// the same snapshot. Retain the binary64 dimensions through adjudication.
+@export("standard_rooms")
+pub fn code_report(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let refs=root.get("references").unwrap_or(root)
+    let entries=root.get("entries").unwrap_or(root)
+    let readings=root.get("readings").unwrap_or(root)
+    let zones=root.get("spaces").unwrap_or(root)
+    let flights=root.get("stairs").unwrap_or(root)
+    let stories=root.get("levels").unwrap_or(root)
+    let doors=root.get("openings").unwrap_or(root)
+    let walls=root.get("walls").unwrap_or(root)
+    let uses=root.get("rooms").unwrap_or(root)
+    if !entries.is_array() || !readings.is_object() || !flights.is_array() || !zones.is_array() {return -1}
+    if !stories.is_array() || !doors.is_array() || !walls.is_array() || !uses.is_object() {return -1}
+    if stories.len()<1 || stories.len()>6 || zones.len()>100 || flights.len()>12 || doors.len()>180 {return -1}
+    let room_rows=Vec.new<f64>()
+    let stair_rows=Vec.new<f64>()
+    let opening_rows=Vec.new<f64>()
+    if !review_room_inputs(zones,stories,uses,coord_string(root,"hash"),mut room_rows) {return -1}
+    if !review_stair_inputs(flights,stories,mut stair_rows) {return -1}
+    if !review_opening_inputs(doors,walls,mut opening_rows) {return -1}
+    let rooms=room_rows[..]
+    let stairs=stair_rows[..]
+    let openings=opening_rows[..]
+    let result=[0.0f64;302]
+    let size=2+3*zones.len()
+    if standard_rooms(rooms,mut result[..size])<0 {return -1}
+    let profiles=result[..size]
+    let date=if coord_string(root,"asOf")=="" {0i32} else {register_day(root,"asOf")}
+    let reviewed=register_day(root,"reviewed")
+    let today=register_day(root,"today")
+    if date<0 || reviewed<0 || today<0 {return -1}
+    let model=eng_text(refs,"model")
+    let register=eng_text(refs,"register")
+    let amendments=eng_text(refs,"amendments")
+    let jurisdiction=eng_text(root,"jurisdiction")
+    let office=rule_office(std.bytes.of_str(jurisdiction).view_of())
+    let levels=stories.len().to_i32()
+    let scope=rule_scope(levels,office!=0,coord_string(root,"scope")=="new",date,reviewed,today)
+    let checks=std.bytes.Bytes.new()
+    let text=if scope {"Applicant-selected jurisdiction and date. Verify the permit-day adoption and local amendments with the authority."}
+        else {"Select the authority, new detached house profile and governing date. This snapshot covers selected provisions from Dec 26, 2019 through Dec 30, 2026. Other scopes and dates require manual review."}
+    code_add(mut checks,scope,"SCOPE","Authority and date",rule_review_if_known(scope),text,"675 IAC 14-4.4",register,"")
+    code_add(mut checks,scope,"STORIES","Story count and eligibility",rule_stories(levels),
+        "More than three modeled levels. Determine stories above grade plane with the authority and confirm code applicability.","R101.2",amendments,"")
+    let it=entries.elems()
+    while it.next(entries) is .Some(entry) {
+        if !code_reading(mut checks,scope,model,entry,readings) {return -1}
+    }
+    if !code_rooms(mut checks,scope,model,zones,rooms,profiles) {return -1}
+    for i in 0..flights.len() {
+        let row=stairs[5*i..5*i+5]
+        for value in row {if !value.is_finite() {return -1}}
+        if !eng_numeric(row[2],2.0,60.0,true) {return -1}
+        code_stair(mut checks,scope,model,amendments,rev_id(flights.at(i).unwrap_or(flights)),row)
+    }
+    code_add(mut checks,scope,"VERTICAL","Vertical egress",rule_vertical(levels,flights.len().to_i32()),
+        "Document travel between occupied levels and a compliant route to the exit.","R311.4",model,"")
+    let count=0u64
+    for i in 0..(openings.len()/2) {
+        if rule_exit_candidate(openings[2*i]==1.0,openings[2*i+1]==1.0) {count+=1}
+    }
+    code_add(mut checks,scope,"EXIT","Exterior egress route",rule_review_if_known(count>0),
+        "${count} exterior door candidates. Verify the required door is side-hinged and operable and the exit route is continuous. Nominal dimensions cannot establish clear width.","R311.1–2",model,"")
+    if office==0 {
+        code_add(mut checks,scope,"PACKET","Local submittal checklist",checked_rule_reserved(b"CODE-PACKET"),
+            "Select the reviewing office in the brief. Other jurisdictions require a new checklist.","Review scope",register,"")
+    } else {
+        let docs=root.get("docs").unwrap_or(root)
+        let url=eng_text(refs,if office==1 {"city"} else {"county"})
+        if !docs.is_array() || !code_documents(mut checks,scope,docs,jurisdiction,url) {return -1}
+    }
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"checks\":[")
+    out.push_bytes(checks.view_of())
+    out.push_str("],\"scope\":${scope}}")
+    fmt_finish(out,mut dst)
+}
+
+// BF-MODEL. Sum only pairs on the same level. Never use the rounded
+// display area to determine whether two floor plates coincide.
+@export("review_overlap")
+pub fn review_overlap(packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=2 {return -1}
+    let levels=root.at(0).unwrap_or(root)
+    let floors=root.at(1).unwrap_or(root)
+    if !levels.is_array() || !floors.is_array() || floors.len()>ge_limit(1) || levels.len()>ge_limit(0) {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_byte(91)
+    for i in 0..levels.len() {
+        let level=eng_label(levels,i)
+        if level=="" {return -1}
+        let plates=Vec.new<f64>()
+        let iter=floors.elems()
+        while iter.next(floors) is .Some(floor) {
+            if !floor.is_array() || floor.len()!=5 {return -1}
+            if eng_label(floor,0)!=level {continue}
+            for j in 1u64..5u64 {
+                let n=floor.at(j).unwrap_or(floor).as_f64().unwrap_or(std.f64.NAN)
+                if !n.is_finite() {return -1}
+                plates.push(n)
+            }
+        }
+        let state=code_verdict(rule_overlap(plates,true).to_i32())
+        let id="OVERLAP-$level"
+        let title="Floor overlap · $level"
+        if i>0 {out.push_byte(44)}
+        out.push_str("{\"id\":${std.json.encode(id)},\"title\":${std.json.encode(title)},\"state\":\"$state\",\"detail\":\"")
+        fmt_fixed(mut out,rule_overlap(plates,false),3,false)
+        out.push_str(" ft² summed pairwise plate overlap. Check stacked assemblies separately.\"}")
+    }
+    out.push_byte(93)
+    fmt_finish(out,mut dst)
+}
+
+// BF-TRACE. The assembly pass assigns all gate and area codes. Only the
+// host knows the discipline-specific fields of the original report rows.
+@export("review_projection")
+pub fn review_projection(data:[f64],packet:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(packet)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    if !root.is_array() || root.len()!=2 {return -1}
+    let tasks=root.at(0).unwrap_or(root)
+    let rows=root.at(1).unwrap_or(root)
+    if !tasks.is_array() || !rows.is_array() {return -1}
+    let start=6+tasks.len()
+    if data.len()!=start+4*rows.len() || !review_index(data[0],rows.len().to_f64()) {return -1}
+    let areas=["model","code","engineering","civil","plans","reviews","field","concept"]
+    let groups=["Building model","Code review","Engineering","Survey & civil","Plan room","Reviews","Fieldwork","Concept"]
+    let gates=["Design review","Permit documents","Site and framing","Inspections","Handover"]
+    let missing=Vec.new<Vec<str>>()
+    let blockers=Vec.new<Vec<str>>()
+    for name in gates {
+        missing.push(Vec.new<str>())
+        blockers.push(Vec.new<str>())
+    }
+    for i in 0..tasks.len() {
+        let gate=data[6+i]
+        if gate== -1.0 {continue}
+        if !review_index(gate,4.0) {return -1}
+        missing[gate.to_u64()].push(eng_label(tasks,i))
+    }
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"rows\":[")
+    for i in 0..data[0].to_u64() {
+        let offset=start+4*i
+        let row=data[offset..offset+4]
+        if !review_index(row[0],rows.len().to_f64()-1.0) || !review_index(row[1],7.0) || !review_index(row[2],4.0) {return -1}
+        let index=row[0].to_u64()
+        let area=row[1].to_u64()
+        let state=code_verdict(row[2].to_i32())
+        let source=rows.at(index).unwrap_or(root)
+        let previous=eng_label(source,1)
+        let prefix=if previous==state {""} else {"Illustrative comparison ($previous). "}
+        if row[3]!= -1.0 {
+            if !review_index(row[3],4.0) {return -1}
+            blockers[row[3].to_u64()].push(eng_label(source,0))
+        }
+        if i>0 {out.push_byte(44)}
+        out.push_str("[$index,\"${areas[area]}\",\"${groups[area]}\",\"$state\",${std.json.encode(prefix)}]")
+    }
+    out.push_str("],\"gates\":[")
+    for i in 0..gates.len() {
+        if !review_index(data[i+1],1.0) {return -1}
+        let status=if data[i+1]==1.0 {"records present"} else {"needs review"}
+        if i>0 {out.push_byte(44)}
+        out.push_str("{\"name\":\"${gates[i]}\",\"missing\":${std.json.encode(missing[i])},\"blockers\":${std.json.encode(blockers[i])},\"status\":\"$status\"}")
+    }
+    out.push_str("],\"note\":\"Decision support only. Confirm permit, scope, signed documents, construction releases and occupancy directly with the issuing authority.\"}")
+    fmt_finish(out,mut dst)
+}
+
+test "review projection rejects malformed indices and nonnumeric floor dimensions" {
+    let dst=[0u8;1024]
+    assert review_overlap(b"[[\"L1\"],[[\"L1\",0,1,null,3]]]",mut dst)== -1
+    assert review_overlap(b"[[\"L1\"],[]]",mut dst)>0
+    assert review_projection([],b"[[],[]]",mut dst)== -1
+    assert review_projection([0.0,0.0,0.0,0.0,0.0,0.0,5.0],b"[[\"a\"],[]]",mut dst)== -1
+    assert review_projection([0.0,0.0,0.0,0.0,0.0,0.0],b"[[],[]]",mut dst)>0
+}

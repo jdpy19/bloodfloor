@@ -1,0 +1,255 @@
+namespace fieldwork
+
+// BF-FIELD. ISO 19650-2 and -3 information delivery and handover.
+// This is a record of reported events. Even a fully documented closure
+// leaves acceptance, signatures and site verification to the issuer.
+priv fn register_null(node:std.json.DocNode) -> bool {std.bytes.eq(node.raw_bytes(),b"null")}
+
+priv fn register_num(row:std.json.DocNode,key:str) -> f64 {
+    row.get(key).unwrap_or(row).as_f64().unwrap_or(std.f64.NAN)
+}
+
+priv fn register_stamp(row:std.json.DocNode,key:str) -> bool {
+    checked_retention_owner(std.bytes.of_str(coord_string(row,key)).view_of())
+}
+
+priv fn register_day(row:std.json.DocNode,key:str) -> i32 {
+    let storage=std.bytes.of_str(coord_string(row,key))
+    let raw=storage.view_of()
+    if !coord_day(raw) {return -1}
+    let day:i32=0
+    for c in raw {
+        if c!=45 {day=day*10+(c-48).to_i32()}
+    }
+    day
+}
+
+// Keep the existing UTF-16 and trimmed length limits. Notes may have
+// line breaks, whereas an original filename cannot contain a separator.
+priv fn register_label(row:std.json.DocNode,key:str,min:u64,max:u64,filename:bool) -> bool {
+    let node=row.get(key).unwrap_or(row)
+    if !node.is_str() {return false}
+    let value=node.as_str().unwrap_or("")
+    let lengths=coord_length(value)
+    if lengths.0>max || lengths.1<min {return false}
+    let bytes=std.bytes.of_str(value)
+    let s=bytes.view_of()
+    for i in 0..s.len() {
+        let c=s[i]
+        if c<32 && c!=9 && c!=10 && c!=13 {return false}
+        if filename && (c==47 || c==92 || c==10 || c==13) {return false}
+        if c==226 && i+2<s.len() && ((s[i+1]==128 && s[i+2]>=170 && s[i+2]<=174) ||
+            (s[i+1]==129 && s[i+2]>=166 && s[i+2]<=169)) {return false}
+    }
+    true
+}
+
+priv fn register_file(file:std.json.DocNode) -> i32 {
+    if !coord_exact(file,["id","name","type","digest","size"]) {return 1}
+    let size=register_num(file,"size")
+    if !service_uuid(std.bytes.of_str(coord_string(file,"id")).view_of()) ||
+        checked_service_type(std.bytes.of_str(coord_string(file,"type")).view_of())==0 ||
+        !register_label(file,"name",1,200,true) || !register_stamp(file,"digest") ||
+        !access_integer(size) || size<12.0 || size>12582912.0 {return 3}
+    0
+}
+
+// BF-FILES. An archive caller may supply an independent attachment list.
+// Revalidate the complete list before initiating even the first fetch.
+@export("field_attachments")
+pub fn field_attachments(raw:[u8],list:bool) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return 1}
+    let root=doc.root()
+    if !list {return register_file(root)}
+    if !root.is_array() || root.len()>16 {return 26}
+    for i in 0..root.len() {
+        let file=root.at(i).unwrap_or(root)
+        let code=register_file(file)
+        if code!=0 {return code}
+        for j in 0..i {
+            if rev_same(file.get("id").unwrap_or(file),root.at(j).unwrap_or(root).get("id").unwrap_or(root)) {return 27}
+        }
+    }
+    0
+}
+
+// Select the most recent instance of each file in first-seen order.
+// Compare every field by key, independent of the JSON property order.
+priv fn register_select(plans:std.json.DocNode,events:std.json.DocNode,index:u64,mut files:[f64]) -> i32 {
+    let row=if index<16 {plans.at(index).unwrap_or(plans)} else {events.at(index-16).unwrap_or(events)}
+    let file=row.get("file").unwrap_or(row)
+    if index>=16 && register_null(file) {return 0}
+    let code=register_file(file)
+    if code!=0 {return code}
+    let count=files[0].to_u64()
+    for i in 1..(count+1) {
+        let at=files[i].to_u64()
+        let other=if at<16 {plans.at(at).unwrap_or(plans)} else {events.at(at-16).unwrap_or(events)}
+        let previous=other.get("file").unwrap_or(other)
+        if !rev_same(previous.get("id").unwrap_or(previous),file.get("id").unwrap_or(file)) {continue}
+        for key in ["name","type","size","digest"] {
+            if !rev_same(previous.get(key).unwrap_or(previous),file.get(key).unwrap_or(file)) {return 4}
+        }
+        files[i]=index.to_f64()
+        return 0
+    }
+    if count>=16 {return 5}
+    files[0]+=1.0
+    files[count+1]=index.to_f64()
+    0
+}
+
+priv fn register_index(pages:std.json.DocNode) -> i32 {
+    if !pages.is_array() || pages.len()>120 {return 10}
+    let rows:[f64;360]=[0.0;360]
+    let order:[f64;120]=[0.0;120]
+    for i in 0..pages.len() {
+        let sheet=pages.at(i).unwrap_or(pages)
+        if !coord_exact(sheet,["page","code","title"]) {return 1}
+        if !register_label(sheet,"code",1,32,false) || !register_label(sheet,"title",1,100,false) {return 11}
+        rows[3*i]=register_num(sheet,"page")
+        rows[3*i+1]=coord_length(coord_string(sheet,"code")).0.to_f64()
+        rows[3*i+2]=coord_length(coord_string(sheet,"title")).0.to_f64()
+    }
+    let code=checked_field_index(rows[..3*pages.len()],mut order)
+    if code==0 {0} else {8+code}
+}
+
+priv fn register_plan(plans:std.json.DocNode,limit:u64,id:std.json.DocNode) -> u64 {
+    for i in 0..limit {
+        let file=plans.at(i).unwrap_or(plans).get("file").unwrap_or(plans)
+        if rev_same(file.get("id").unwrap_or(file),id) {return i}
+    }
+    limit
+}
+
+priv fn register_page(plan:std.json.DocNode,page:std.json.DocNode) -> str {
+    let pages=plan.get("pages").unwrap_or(plan)
+    let items=pages.elems()
+    while items.next(pages) is .Some(sheet) {
+        if rev_same(sheet.get("page").unwrap_or(sheet),page) {return coord_string(sheet,"code")}
+    }
+    ""
+}
+
+priv fn register_issue(plans:std.json.DocNode,i:u64,today:i32,mut superseded:[bool]) -> i32 {
+    let row=plans.at(i).unwrap_or(plans)
+    let file=row.get("file").unwrap_or(row)
+    if coord_string(file,"type")!="application/pdf" ||
+        register_plan(plans,i,file.get("id").unwrap_or(file))<i {return 6}
+    let date=register_day(row,"date")
+    if !register_label(row,"title",1,100,false) || !register_label(row,"edition",1,50,false) ||
+        date<0 || date>today || !register_stamp(row,"basis") {return 7}
+    let code=register_index(row.get("pages").unwrap_or(row))
+    if code!=0 {return code}
+    let replaces=row.get("replaces").unwrap_or(row)
+    if register_null(replaces) {return 0}
+    let old=register_plan(plans,i,replaces)
+    if old==i {return 8}
+    let prior=plans.at(old).unwrap_or(plans)
+    let previous=prior.get("file").unwrap_or(prior)
+    let status=checked_record_replacement(true,superseded[old],register_day(prior,"date"),date,
+        rev_same(previous.get("digest").unwrap_or(previous),file.get("digest").unwrap_or(file)))
+    if status!=0 {return 7+status}
+    superseded[old]=true
+    0
+}
+
+// Document categories 0..5 must have a source to close. The remaining
+// four kinds still require an attributed external decision or correction.
+priv fn register_category(name:str) -> i32 {
+    let kinds=["review","permit","inspection","asbuilt","occupancy","handover","rfi","change","issue","punch"]
+    for i in 0..10 {if kinds[i]==name {return i.to_i32()}}
+    -1
+}
+
+priv fn register_event(events:std.json.DocNode,i:u64,today:i32,mut latest:[u64]) -> i32 {
+    let row=events.at(i).unwrap_or(events)
+    let ticket=register_num(row,"ticket")
+    if !review_index(ticket,(i+1).to_f64()) {return 13}
+    let pos=latest[ticket.to_u64()]
+    let prev=events.at(if pos==0 {0u64} else {pos-1}).unwrap_or(events)
+    let kind=coord_string(row,"kind")
+    let date=register_day(row,"date")
+    let sequence=checked_history_sequence((i+1).to_i32(),register_num(row,"id"),ticket,pos>0,
+        coord_string(prev,"kind")==kind,coord_string(prev,"title")==coord_string(row,"title"),register_day(prev,"date")<=date)
+    if sequence!=0 {return 12+sequence}
+    let state=coord_string(row,"status")
+    if register_category(kind)<0 || !(state=="open" || state=="hold" || state=="closed") {return 15}
+    if !register_label(row,"owner",1,120,false) || !register_label(row,"title",1,130,false) ||
+        !register_label(row,"note",3,2000,false) || !register_label(row,"reference",0,180,false) ||
+        !register_stamp(row,"basis") {return 16}
+    let due=row.get("due").unwrap_or(row)
+    if date<0 || date>today || !due.is_str() || (coord_string(row,"due")!="" && register_day(row,"due")<0) {return 17}
+    latest[ticket.to_u64()]=i+1
+    0
+}
+
+priv fn register_closure(row:std.json.DocNode,plans:std.json.DocNode,superseded:[bool],appending:bool) -> i32 {
+    let id=row.get("plan").unwrap_or(row)
+    let linked=!register_null(id)
+    let pin=row.get("pin").unwrap_or(row)
+    let page=row.get("page").unwrap_or(row)
+    if !linked && (!register_null(page) || !register_null(pin)) {return 18}
+    let pos=register_plan(plans,plans.len(),id)
+    let known=pos<plans.len()
+    let plan=plans.at(pos).unwrap_or(plans)
+    let category=register_category(coord_string(row,"kind"))
+    let code=checked_record_closure(coord_string(row,"status")=="closed",if category<6 {category} else {-1},
+        coord_length(coord_string(row,"reference")).1.to_i32(),!register_null(row.get("file").unwrap_or(row)),
+        linked,known && register_page(plan,page)!="",coord_string(plan,"basis")==coord_string(row,"basis"),
+        register_day(plan,"date"),register_day(row,"date"),known && superseded[pos],appending)
+    if code!=0 {return 18+code}
+    if !register_null(pin) {
+        if !pin.is_array() || pin.len()!=2 {return 24}
+        for i in 0..2 {
+            let value=pin.at(i).unwrap_or(pin).as_f64().unwrap_or(std.f64.NAN)
+            if !(value>=0.0 && value<=100.0) {return 24}
+        }
+    }
+    0
+}
+
+@export("field_register")
+pub fn field_register(raw:[u8],today:i32,appending:bool,mut files:[f64]) -> i32 {
+    if files.len()<17 || today<101 {return 1}
+    files[0]=0.0
+    if raw.len()>500000 {return 25}
+    let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return 1}
+    let root=doc.root()
+    if !coord_exact(root,["plans","events"]) {return 1}
+    let plans=root.get("plans").unwrap_or(root)
+    let events=root.get("events").unwrap_or(root)
+    if !plans.is_array() || plans.len()>16 || !events.is_array() || events.len()>500 {return 2}
+    let old:[bool;16]=[false;16]
+    for i in 0..plans.len() {
+        if !coord_exact(plans.at(i).unwrap_or(plans),["file","title","edition","date","basis","pages","replaces"]) {return 1}
+        let selected=register_select(plans,events,i,mut files)
+        if selected!=0 {return selected}
+        let issue=register_issue(plans,i,today,mut old)
+        if issue!=0 {return issue}
+    }
+    let latest:[u64;501]=[0;501]
+    for i in 0..events.len() {
+        let row=events.at(i).unwrap_or(events)
+        if !coord_exact(row,["id","ticket","kind","title","owner","date","due","status","note","reference","basis","file","plan","page","pin"]) {return 1}
+        let event=register_event(events,i,today,mut latest)
+        if event!=0 {return event}
+        let selected=register_select(plans,events,i+16,mut files)
+        if selected!=0 {return selected}
+        let code=register_closure(row,plans,old,appending && i+1==events.len())
+        if code!=0 {return code}
+    }
+    0
+}
+
+test "register rejects unsupported properties, date rollover and malformed file shapes" {
+    let files:[f64;17]=[0.0;17]
+    assert field_register(b"{\"plans\":[],\"events\":[]}",20260301,false,mut files)==0
+    assert files[0]==0.0
+    assert field_register(b"{\"plans\":[],\"events\":[],\"ok\":true}",20260301,false,mut files)==1
+    assert field_register(b"{\"plans\":[],\"events\":null}",20260301,false,mut files)==2
+    assert !coord_day(b"2025-02-29") && coord_day(b"2024-02-29")
+    assert field_attachments(b"[]",true)==0 && field_attachments(b"{}",false)==1
+    assert register_category("inspection")==2 && register_category("unknown")==-1
+}

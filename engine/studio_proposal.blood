@@ -1,0 +1,180 @@
+namespace fieldwork
+
+// BF-AGENT. Construct a change request against the exact revision on
+// screen. Examples always change one editable value and never modify
+// the draft. The preview must still validate the resulting geometry.
+priv fn proposal_example(mut data:std.bytes.Bytes,root:std.json.DocNode) -> bool {
+    let template=root.get("model").unwrap_or(root)
+    let custom=nav_flag(root,"custom")
+    if !custom {
+        let count=panel_int(template,"risers")
+        if count==0 {return false}
+        let next=if count==16 {17u64} else {16u64}
+        data.push_str(",\"changes\":{\"risers\":${next}}")
+        return true
+    }
+    // The parametric stair is frozen for an object-based design. Prefer
+    // the first object stair, falling back to a permitted site offset.
+    if root.get("stair") is .Some(stair) {
+        let key=rev_id(stair)
+        if key=="" {return false}
+        let count=panel_int(stair,"risers")
+        let next=if count==16 {17u64} else {16u64}
+        data.push_str(",\"objects\":[{\"collection\":\"stairs\",\"id\":")
+        data.push_str(std.json.encode(key))
+        data.push_str(",\"changes\":{\"risers\":${next}}}]")
+    } else {
+        let offset=panel_num(template,"x")
+        if !offset.is_finite() {return false}
+        data.push_str(",\"changes\":{\"x\":")
+        data.push_str(if offset==84.0 {"85"} else {"84"})
+        data.push_byte(125)
+    }
+    true
+}
+
+// Derive editable fields from the same policy as the proposal validator.
+// The reduced model contains geometry and check results. File records,
+// notes, names of responsible people and revision history stay private.
+priv fn proposal_input(mut data:std.bytes.Bytes,root:std.json.DocNode) -> bool {
+    for field in ["model","building","custom","jurisdiction"] {
+        if root.get(field).is_none() {return false}
+        command_copy(mut data,root,field,field)
+    }
+    let catalog=root.get("fields").unwrap_or(root)
+    let fields=catalog.fields()
+    let comma=false
+    data.push_str(",\"fields\":{")
+    while fields.next(catalog) is .Some(field) {
+        let key=field.key_str()
+        if revision_parameter(std.bytes.of_str(key).view_of(),false,true)!=1 {continue}
+        if comma {data.push_byte(44)}
+        data.push_str(std.json.encode(key))
+        data.push_byte(58)
+        data.push_bytes(field.value.raw_bytes())
+        comma=true
+    }
+    data.push_byte(125)
+    if !comma {return false}
+    for field in ["checks","standards","policy"] {
+        if root.get(field).is_none() {return false}
+        command_copy(mut data,root,field,field)
+    }
+    true
+}
+
+@export("studio_agent")
+pub fn studio_agent(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let id=coord_string(root,"project")
+    if id=="" || root.get("base").unwrap_or(root).as_u64().is_none() || coord_string(root,"design")=="" {return -1}
+    let data=std.bytes.Bytes.new()
+    data.push_str("{\"project\":")
+    data.push_str(std.json.encode(id))
+    command_copy(mut data,root,"base","base")
+    command_copy(mut data,root,"design","design")
+    if nav_flag(root,"example") {
+        if !proposal_example(mut data,root) {return -1}
+    } else {
+        if !proposal_input(mut data,root) {return -1}
+    }
+    data.push_byte(125)
+    fmt_finish(data,mut dst)
+}
+
+// BF-MODEL. A parcel replacement invalidates every observation referring
+// to the previous boundary and datum, even if its dimensions coincide.
+// Return only a patch. The normal project and containment checks still run.
+@export("studio_parcel")
+pub fn studio_parcel(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let lot=root.get("lot").unwrap_or(root)
+    let points=lot.get("points").unwrap_or(lot)
+    let width=eng_cell(lot,"lotW")
+    let depth=eng_cell(lot,"lotD")
+    if !points.is_array() || points.len()>500 || !width.is_finite() || !depth.is_finite() {return -1}
+    let reset=nav_flag(root,"reset")
+    let x=if reset {eng_cell(lot,"x")} else {measure_center(width,eng_cell(root,"width"))}
+    let y=if reset {eng_cell(lot,"y")} else {measure_center(depth,eng_cell(root,"depth"))}
+    if !x.is_finite() || !y.is_finite() {return -1}
+    let result=std.bytes.Bytes.new()
+    result.push_str("{\"points\":")
+    result.push_bytes(points.raw_bytes())
+    command_copy(mut result,lot,"lotW","lotW")
+    command_copy(mut result,lot,"lotD","lotD")
+    result.push_str(",\"x\":")
+    result.push_str(report_scalar(x))
+    result.push_str(",\"y\":")
+    result.push_str(report_scalar(y))
+    for field in ["front","side","rear","accuracy","startZ","endZ","run"] {
+        result.push_str(",\"${field}\":null")
+    }
+    result.push_byte(125)
+    fmt_finish(result,mut dst)
+}
+
+// Local dimension changes are distinct from reduced agent proposals. The
+// studio may record survey data, but cannot rewrite detached dimensions.
+@export("studio_editable")
+pub fn studio_editable(input:[u8],custom:bool) -> bool {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return false}
+    let keys=doc.root()
+    if !keys.is_array() {return false}
+    for i in 0..keys.len() {
+        let key=std.bytes.of_str(json_cell(keys,i))
+        if revision_parameter(key.view_of(),custom,true)==2 {return false}
+    }
+    true
+}
+
+priv fn studio_adjust(mut ui:Ui,step:str,value:f64,bound:f64) {
+    let plus=step=="plus"
+    ui_button(mut ui,"","adjust")
+    ui_prop(mut ui,"aria-label",if plus {"Increase risers"} else {"Decrease risers"})
+    ui_flag(mut ui,"disabled",if plus {value>=bound} else {value<=bound})
+    ui_number(mut ui,"arg",if plus {value.to_u64()+1} else {value.to_u64()-1})
+    ui_slot(mut ui,step)
+    ui_end(mut ui)
+}
+
+// BF-UI. The pending input is text. Show the committed imperial value
+// independently until focus leaves the control and validation succeeds.
+@export("studio_dimension")
+pub fn studio_dimension(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..} => return -1}
+    let root=doc.root()
+    let field=coord_string(root,"field")
+    let value=eng_cell(root,"current")
+    let range=measure_range(std.bytes.of_str(field).view_of())
+    let count=field=="risers"
+    if range[0]>range[1] || count && (!value.is_finite() || value<1.0 || value>100.0) {return -1}
+    let label=coord_string(root,"label")
+    let unit=coord_string(root,"unit")
+    let ui=ui_new()
+    ui_open(mut ui,"label","field")
+    ui_open(mut ui,"span","")
+    ui_text(mut ui,label)
+    if unit=="in" && value>=36.0 {ui_label(mut ui,"small","",panel_feet(value))}
+    ui_end(mut ui)
+    ui_open(mut ui,"span","num")
+    if count {studio_adjust(mut ui,"minus",value,range[0])}
+    ui_open(mut ui,"input","")
+    ui_prop(mut ui,"aria-label",label)
+    ui_prop(mut ui,"type","number")
+    ui_prop(mut ui,"min",code_number(range[0]))
+    ui_prop(mut ui,"max",code_number(range[1]))
+    ui_prop(mut ui,"step",code_number(range[2]))
+    ui_prop(mut ui,"value",coord_string(root,"value"))
+    ui_prop(mut ui,"placeholder","—")
+    ui_prop(mut ui,"change","change")
+    ui_prop(mut ui,"blur","commit")
+    ui_prop(mut ui,"keydown","key")
+    ui_end(mut ui)
+    if count {studio_adjust(mut ui,"plus",value,range[1])}
+    else {ui_label(mut ui,"span","",unit)}
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_finish(ui,mut dst)
+}

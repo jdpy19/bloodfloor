@@ -1,0 +1,230 @@
+namespace fieldwork
+
+// BF-FILES. NIST SP 800-53 Rev. 5 SC-5(2), SC-6. Charge every stored
+// object, including a fixed allowance for the row and index overhead.
+// SQLite still sums those charges inside the write transaction.
+@export("store_default")
+pub fn store_default(owner: bool) -> f64 {
+    if owner { 1073741824.0 } else { 8589934592.0 }
+}
+
+@export("store_charge")
+pub fn store_charge() -> i32 { 4096 }
+
+// Configuration uses positive canonical decimal byte counts. Never
+// round a larger quota to the nearest representable floating point value.
+@export("store_setting")
+pub fn store_setting(raw: [u8]) -> f64 {
+    let size = service_integer(raw,false)
+    if access_integer(size) { size } else { -1.0 }
+}
+
+// 1 invalid quota, 2 contradictory quotas, 3 invalid or missing socket.
+// A supplied socket remains mandatory in local mode too. The pathname
+// count is in UTF-8 octets and reserves space for a terminating NUL.
+@export("store_options")
+pub fn store_options(owner: f64, total: f64, managed: bool, configured: bool,
+    absolute: bool, socket: [u8]) -> i32 {
+    if !access_integer(owner) || !access_integer(total) || owner < 1.0 || total < 1.0 { return 1 }
+    if owner > total { return 2 }
+    if managed || configured {
+        if !configured || !absolute || socket.len() == 0 || socket.len() > 103 || socket[0] != 47 { return 3 }
+        for c in socket {
+            if c == 0 { return 3 }
+        }
+    }
+    0
+}
+
+@export("store_principal")
+pub fn store_principal(managed: bool, identified: bool) -> i32 {
+    if !managed { return 1 }
+    if identified { 2 } else { 0 }
+}
+
+@export("store_ready")
+pub fn store_ready(blocks: f64, size: f64) -> bool {
+    access_integer(blocks) && access_integer(size) && blocks*size >= 67108864.0
+}
+
+// Allow a final write exactly on the limit, but stop reporting healthy
+// at 90% of global capacity so the operator has time to respond.
+@export("store_budget")
+pub fn store_budget(used: f64, mine: f64, total: f64, owner: f64, health: bool) -> bool {
+    if !access_integer(used) || !access_integer(mine) || mine > used ||
+        !access_integer(total) || !access_integer(owner) || owner < 1.0 || owner > total { return false }
+    if health { used < 0.9*total } else { used <= total && mine <= owner }
+}
+
+// SI-3. Bound the INSTREAM reply before buffering it. Only one exact
+// NUL-terminated clean verdict authorizes storage. Return -1 for a
+// detection and 0 for any incomplete or unrecognized result.
+@export("store_receive")
+pub fn store_receive(received: f64, chunk: f64) -> bool {
+    access_integer(received) && access_integer(chunk) && received+chunk <= 2048.0
+}
+
+@export("store_verdict")
+pub fn store_verdict(reply: [u8]) -> i32 {
+    if reply.len() == 0 || reply.len() > 2048 || reply[reply.len()-1] != 0 { return 0 }
+    let verdict = reply[..reply.len()-1]
+    if std.bytes.eq(verdict,b"stream: OK") { return 1 }
+    if verdict.len() >= 6 && std.bytes.eq(verdict[verdict.len()-6..],b" FOUND") { return -1 }
+    0
+}
+
+// BF-DR. NIST CP-9, CP-10, SC-28. No secret material or snapshot
+// contents cross the ABI. The host provides descriptor metadata and
+// authenticates the complete envelope before publishing a restored DB.
+@export("retention_command")
+pub fn retention_command(cleanup: bool, count: i32, first: [u8], valid_paths: bool) -> i32 {
+    if cleanup {
+        if count == 0 && first.len() == 0 { return 3 }
+        if count == 1 && std.bytes.eq(first,b"--apply") { return 4 }
+        return 0
+    }
+    if !valid_paths || first.len() == 0 { return 0 }
+    if std.bytes.eq(first,b"--restore") {
+        if count == 3 { return 2 }
+        return 0
+    }
+    if count == 1 { 1 } else { 0 }
+}
+
+// SI-12. Age is a necessary condition only. The same transaction must
+// exclude every attachment referenced by any revision, including drafts
+// saved with a schema that predates this release.
+@export("retention_days")
+pub fn retention_days() -> i32 { 30 }
+
+@export("retention_cutoff")
+pub fn retention_cutoff(now: f64) -> f64 {
+    let age = retention_days().to_f64()*86400000.0
+    if !access_integer(now) || now <= age { 0.0 } else { now-age }
+}
+
+priv fn retention_suffix(path: [u8], suffix: [u8]) -> bool {
+    path.len() >= suffix.len() && std.bytes.eq(path[path.len()-suffix.len()..],suffix)
+}
+
+@export("retention_snapshot")
+pub fn retention_snapshot(regular: bool, size: f64, path: [u8]) -> i32 {
+    if !regular || !access_integer(size) || size == 0.0 { return 1 }
+    if path.len() == 0 || retention_suffix(path,b"-wal") || retention_suffix(path,b"-shm") ||
+        retention_suffix(path,b"-journal") { return 2 }
+    0
+}
+
+@export("retention_vault")
+pub fn retention_vault(path: [u8]) -> bool { retention_suffix(path,b".bfvault") }
+
+@export("retention_key")
+pub fn retention_key(regular: bool, size: f64, mode: i32) -> bool {
+    regular && size == 32.0 && mode & 63 == 0
+}
+
+// SP 800-38D section 5.2.1.1. One invocation covers at most 2^36-32
+// plaintext bytes. The fixed BFSNAP01 header and tag are outside that
+// count. A zero-length ciphertext is never a valid SQLite snapshot.
+@export("retention_length")
+pub fn retention_length(regular: bool, bytes: f64, encoded: bool) -> bool {
+    let overhead = if encoded { 36.0 } else { 0.0 }
+    regular && access_integer(bytes) && bytes > overhead && bytes-overhead <= 68719476704.0
+}
+
+@export("retention_integrity")
+pub fn retention_integrity(rows: f64, ok: bool) -> bool { rows == 1.0 && ok }
+
+// For each (owner,project), SQLite supplies aggregates over all rows.
+// Distinct integers whose count equals the inclusive range 1..last
+// establish a continuous, duplicate-free history.
+@export("retention_history")
+pub fn retention_history(first: f64, last: f64, count: f64, unique: f64, malformed: f64) -> bool {
+    first == 1.0 && last == count && count == unique && malformed == 0.0 &&
+        access_integer(count) && count >= 1.0
+}
+
+@export("retention_owner")
+pub fn retention_owner(owner: [u8]) -> bool {
+    checked_retention_owner(owner)
+}
+
+priv fn checked_retention_owner(owner: [u8]) -> bool {
+    if owner.len() != 64 { return false }
+    for c in owner {
+        if !service_hex(c) { return false }
+    }
+    true
+}
+
+// BF-HISTORY. Apply the same evidence contract on save and recovery.
+// Digest and metadata equality are strict comparisons by the host.
+@export("store_evidence")
+pub fn store_evidence(expected: f64, actual: f64, digest: bool, name: bool, mime: bool) -> bool {
+    access_integer(expected) && expected >= 12.0 && expected <= 12582912.0 &&
+        expected == actual && digest && name && mime
+}
+
+test "storage rejects ambiguous quotas, unsafe sockets and missing managed identities" {
+    assert store_default(true) < store_default(false)
+    assert store_charge() == 4096
+    assert store_setting(b"12") == 12.0 && store_setting(b"01") == -1.0
+    assert store_setting(b"9007199254740992") == -1.0
+    assert store_options(0.0,1.0,false,false,false,b"") == 1
+    assert store_options(2.0,1.0,false,false,false,b"") == 2
+    assert store_options(1.0,1.0,true,false,false,b"") == 3
+    assert store_options(1.0,2.0,false,true,true,[47,0,120]) == 3
+    assert store_options(1.0,2.0,true,true,true,b"/run/clamd") == 0
+    assert store_principal(true,false) == 0 && store_principal(false,false) == 1
+    assert store_principal(true,true) == 2
+    assert store_ready(16384.0,4096.0) && !store_ready(16383.0,4096.0)
+    assert store_budget(10.0,5.0,10.0,5.0,false)
+    assert !store_budget(10.0,6.0,10.0,5.0,false)
+    assert !store_budget(9.0,0.0,10.0,5.0,true)
+    assert store_budget(8.0,0.0,10.0,5.0,true)
+    assert !store_budget(std.f64.NAN,0.0,10.0,5.0,true)
+}
+
+test "scanner requires one exact clean reply before committing a document" {
+    assert store_receive(2047.0,1.0) && !store_receive(2048.0,1.0)
+    assert store_verdict([115,116,114,101,97,109,58,32,79,75,0]) == 1
+    assert store_verdict([88,32,70,79,85,78,68,0]) == -1
+    assert store_verdict(b"stream: OK") == 0 && store_verdict([0]) == 0
+    assert store_verdict([115,116,114,101,97,109,58,32,79,75,0,0]) == 0
+}
+
+test "maintenance commands require explicit restore or deletion intent" {
+    assert retention_command(false,1,b"house.bfvault",true) == 1
+    assert retention_command(false,3,b"--restore",true) == 2
+    assert retention_command(false,3,b"--restore",false) == 0
+    assert retention_command(false,1,b"--restore",true) == 0
+    assert retention_command(true,0,b"",true) == 3
+    assert retention_command(true,1,b"--apply",true) == 4
+    assert retention_command(true,2,b"--apply",true) == 0
+    assert retention_command(true,1,b"apply",true) == 0
+    assert retention_days() == 30
+    assert retention_cutoff(2592000001.0) == 1.0 && retention_cutoff(std.f64.NAN) == 0.0
+}
+
+test "snapshot integrity includes key permissions, framing, history and evidence" {
+    assert retention_snapshot(true,1.0,b"backup.sqlite") == 0
+    assert retention_snapshot(true,0.0,b"backup.sqlite") == 1
+    assert retention_snapshot(true,1.0,b"x-wal") == 2
+    assert retention_snapshot(true,1.0,b"x-shm") == 2
+    assert retention_snapshot(true,1.0,b"x-journal") == 2
+    assert retention_vault(b"x.bfvault") && !retention_vault(b"x.bfvault.tmp")
+    assert retention_key(true,32.0,384) && !retention_key(true,32.0,420)
+    assert retention_length(true,68719476704.0,false) && !retention_length(true,68719476705.0,false)
+    assert retention_length(true,68719476740.0,true) && !retention_length(true,36.0,true)
+    assert !retention_length(true,68719476741.0,true)
+    assert retention_integrity(1.0,true) && !retention_integrity(2.0,true)
+    assert retention_history(1.0,3.0,3.0,3.0,0.0)
+    assert !retention_history(1.0,3.0,2.0,2.0,0.0)
+    assert !retention_history(1.0,3.0,3.0,2.0,0.0)
+    assert !retention_history(1.0,3.0,3.0,3.0,1.0)
+    assert retention_owner(b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+    assert !retention_owner(b"invalid")
+    assert store_evidence(12.0,12.0,true,true,true)
+    assert !store_evidence(11.0,11.0,true,true,true)
+    assert !store_evidence(12.0,12.0,true,false,true)
+}
