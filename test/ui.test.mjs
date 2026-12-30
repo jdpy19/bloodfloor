@@ -745,3 +745,26 @@ test('AI previews and import diffs distinguish pending footing sizes from measur
   await until(() => q('dialog .diff'));
   assert.match(q('dialog .diff').textContent,/24 → —/);
 });
+
+test('status notices expire and downloaded blob URLs are released after the download window',async t=>{
+  // Exercise both delayed callbacks even when a fast runner finishes before 20 seconds.
+  const schedule=globalThis.setTimeout;
+  const delayed=new Map();
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>{
+    if(ms!==4500 && ms!==20000)return schedule(fn,ms,...args);
+    delayed.set(ms,fn);
+    return {unref(){}};
+  });
+  const revoke=t.mock.method(URL,'revokeObjectURL');
+  await start('','/api/projects');
+  assert.match(q('.toast').textContent,/No connection/);
+  await turn(delayed.get(4500));
+  assert.equal(q('.toast'),null);
+  await click('Export');
+  await click(/^Private project backup/);
+  assert.equal(downloads.size,1);
+  assert.equal(revoke.mock.callCount(),0);
+  await turn(delayed.get(20000));
+  assert.equal(revoke.mock.callCount(),1);
+  assert.match(revoke.mock.calls[0].arguments[0],/^blob:/);
+});

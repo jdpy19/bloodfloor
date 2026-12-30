@@ -1,6 +1,9 @@
 version: 2
 updates:
   - package-ecosystem: npm
+    groups:
+      react-runtime:
+        patterns: [react, react-dom]
     directory: /
     schedule:
       interval: weekly

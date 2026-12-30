@@ -8,7 +8,7 @@
 
 | Check | Observed result |
 | --- | --- |
-| Automated runtime suite | 179 tests passed, zero failures, zero skipped |
+| Automated runtime suite | 180 tests passed, zero failures, zero skipped |
 | V8 coverage on Node 24.24.0 | 100% of instrumented lines, branches and functions across all 49 application, CLI, API, backup and local server modules |
 | Blood 0.0.27 | Source checked. Six tests passed natively and the same six passed in the VM |
 | Rebuild | The Clang and LLD 19.1.7 build matched both shipped WebAssembly copies byte for byte |
