@@ -35,9 +35,24 @@ jobs:
           echo "cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a  $work/blood.tar.gz" | sha256sum -c -
           tar -xzf "$work/blood.tar.gz" -C "$work"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-19 lld-19
-          export PATH="$work:/usr/lib/llvm-19/bin:$PATH"
+          sudo apt-get install -y --no-install-recommends libz3-4 libedit2 libxml2 libffi8
+          # BF-BUILD. LLVM point releases can emit different Wasm. Verify
+          # the complete set before extraction and keep it local to this job.
+          cp scripts/llvm19.sha256 "$work/"
+          (
+            cd "$work"
+            while read -r digest package; do
+              curl -fsSL --retry 3 "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/$package" -o "$package"
+            done < llvm19.sha256
+            sha256sum --strict -c llvm19.sha256
+            for package in *.deb; do dpkg-deb -x "$package" llvm; done
+          )
+          export PATH="$work:$work/llvm/usr/lib/llvm-19/bin:$work/llvm/usr/bin:$PATH"
+          export LD_LIBRARY_PATH="$work/llvm/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          clang --version
+          wasm-ld --version
           sh build-engine.sh
+          sha256sum engine/fieldwork.wasm
           git diff --exit-code -- engine/fieldwork.wasm public/fieldwork.wasm
           npm run coverage:blood
       - name: Desktop and mobile viewport checks

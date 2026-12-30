@@ -40,7 +40,7 @@ Dimensions use inches in the building model and international feet in the local 
 
 ## Reproduce the release checks
 
-Use a full checkout, Node.js 24.24.0 on Linux x86-64, Python 3, zip, unzip and the compiler tools in [the workflow](../.github/workflows/verify.yml). Keep the pinned compiler archive digest check. Put Blood 0.0.27 and the LLVM 19 tools first in PATH.
+Use a full checkout, Node.js 24.24.0 on Linux x86-64, Python 3, zip, unzip and the compiler tools in [the workflow](../.github/workflows/verify.yml). Use the [pinned Debian amd64 LLVM 19.1.7 packages](../scripts/llvm19.sha256) and the pinned Blood archive. Check every digest before extracting into a temporary directory. LLVM 19.1.1 produced different WebAssembly bytes in the Ubuntu 24.04 workflow. The release check requires identical bytes. Put Blood 0.0.27 and the LLVM 19 tools first in PATH.
 
 ```sh
 npm ci --ignore-scripts

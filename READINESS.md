@@ -16,7 +16,7 @@ The source repository is public. This does not make any project public. The sepa
 | Check | Result or reproducible test |
 | --- | --- |
 | Automated runtime suite | 241 passing, no skips or failures. Node 24.24.0 measured 100% of executable lines, branches and functions in 58 runtime modules. |
-| Software and project decisions | 16 decisions, 111 implementation and configuration paths, 39 source entries including 25 product references across eight phases. All 83 sample findings link to sources. |
+| Software and project decisions | 16 decisions, 112 implementation and configuration paths, 39 source entries including 25 product references across eight phases. All 83 sample findings link to sources. |
 | Application dependencies | Clean npm install without package scripts. No advisories reported by the full npm audit at review time. Review host packages and validation tools separately. |
 | Identity and concurrency | In a 115-request local mutual TLS exercise, two owners used one project identifier. Both concurrent save pairs produced one success and one conflict. All 26 cross-owner file reads returned 404. Zero 5xx responses. |
 | Recovery | The same exercise read 96 requests at concurrency eight, recovered four revisions and two PDFs totaling 847,563 bytes, and verified historical data and isolation. Synthetic identities and a scanner protocol fixture keep this repeatable. The separate ClamD job repeats it across actual process restarts. |

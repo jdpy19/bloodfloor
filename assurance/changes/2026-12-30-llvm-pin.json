@@ -1,0 +1,43 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Trace the compiler package digest manifest to both the distribution and Blood reproducibility gates.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BLOOD",
+    "files": [
+      "scripts/llvm19.sha256",
+      ".github/workflows/verify.yml"
+    ],
+    "reason": "Use identical LLVM 19.1.7 code generation and linker binaries in clean builds. Keep byte-for-byte comparison against both reviewed Wasm copies.",
+    "tests": [
+      "revision.test.mjs",
+      "blood.test.mjs",
+      "test/qa/blood_coverage.py",
+      "test/qa/equivalence.mjs",
+      "test/qa/browser.mjs",
+      "test-api.mjs",
+      "regression.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      "scripts/llvm19.sha256",
+      ".github/workflows/verify.yml"
+    ],
+    "reason": "Verify each package digest before unprivileged extraction in CI. Avoid drift between Ubuntu LLVM 19.1.1 and the reviewed Debian 19.1.7 output.",
+    "tests": [
+      "test/assurance.test.mjs",
+      "regression.mjs",
+      "cli.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  }
+]
