@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {globSync,readFileSync} from 'node:fs';
+import {appendFileSync,globSync,readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 
 // Enumerate runtime sources independently of imports. A new, untested module must
@@ -42,3 +42,18 @@ const share=100*bloodLines/(hostLines+bloodLines);
 console.log('Runtime source lines, Blood '+bloodLines+' ('+share.toFixed(2)+'%), JS/TS '+hostLines+'.');
 const byteShare=100*bloodBytes/(hostBytes+bloodBytes);
 console.log('Runtime source bytes, Blood '+bloodBytes+' ('+byteShare.toFixed(2)+'%), JS/TS '+hostBytes+'.');
+
+// BF-BUILD. Only publish aggregates after every coverage check succeeds.
+if(process.env.GITHUB_ACTIONS==='true' && process.env.GITHUB_STEP_SUMMARY){
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY,[
+    '### Bloodfloor runtime source',
+    '',
+    '| Measure | Blood | JS, JSX and TS | Blood share |',
+    '| --- | ---: | ---: | ---: |',
+    '| Physical lines | '+bloodLines+' | '+hostLines+' | '+share.toFixed(2)+'% |',
+    '| UTF-8 bytes | '+bloodBytes+' | '+hostBytes+' | '+byteShare.toFixed(2)+'% |',
+    '',
+    'The source inventory excludes tests, dependencies, generated files and build tools. It measures source size. See docs/BLOOD.md for coverage and equivalence methods.',
+    ''
+  ].join('\n'));
+}

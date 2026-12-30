@@ -1,0 +1,41 @@
+[
+  {
+    "decision": "BF-BLOOD",
+    "files": [
+      ".github/workflows/verify.yml"
+    ],
+    "reason": "Name the comparison step for the full set of pinned releases so its label remains accurate when adding a reference. Keep the comparison command and pass conditions unchanged.",
+    "tests": [
+      "revision.test.mjs",
+      "blood.test.mjs",
+      "test/qa/blood_coverage.py",
+      "test/qa/equivalence.mjs",
+      "test/qa/browser.mjs",
+      "test-api.mjs",
+      "regression.mjs",
+      "studio-engine.test.mjs",
+      "native-editor.test.mjs",
+      "native-drawings.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "field-view.test.mjs",
+      "service.test.mjs",
+      "project-evidence.test.mjs",
+      "cad-parser.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      ".github/workflows/verify.yml",
+      "scripts/coverage.mjs"
+    ],
+    "reason": "Report source bytes and lines from the independent runtime inventory when the host suite and coverage checks pass. Publish only aggregate counts to the CI summary.",
+    "tests": [
+      "test/assurance.test.mjs",
+      "regression.mjs",
+      "cli.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  }
+]

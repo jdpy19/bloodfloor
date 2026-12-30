@@ -25,7 +25,7 @@ jobs:
         env:
           BLOODFLOOR_CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: npm run check
-      - name: Compare reports and drawings with the pinned 0.4 and 0.5 releases
+      - name: Compare reports and drawings with every pinned release
         run: npm run equivalence
       - name: Rebuild Blood, run both test engines and require full function coverage
         run: |

@@ -6,7 +6,7 @@ A residential design studio for moving from a parcel or reference drawing to a c
 
 [Six concept sheets](public/modern-farmhouse.pdf) · [20-sheet building study](public/modern-farmhouse-study.pdf) · [Operating guide](OPERATIONS.md) · [Standards](STANDARDS.md) · [Security](SECURITY.md) · [Readiness assessment](READINESS.md)
 
-[Blood engine and verification evidence](docs/BLOOD.md) maps sheet and CAD geometry, engineering batches, standards selection, proposal checks and history to their source and tests. Blood owns the geometry, verification, edit rules and view descriptions. The host binds them to React, files and platform services. Run `npm run coverage` to see the runtime language mix.
+[Blood engine and verification evidence](docs/BLOOD.md) maps sheet and CAD geometry, engineering batches, standards selection, proposal checks and history to their source and tests. Blood owns the geometry, verification, edit rules and view descriptions. The host binds them to React, files and platform services. The GitHub Actions summary and `npm run coverage` report runtime source lines and bytes.
 
 ## Run locally
 
