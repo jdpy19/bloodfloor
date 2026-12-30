@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.data/
+.env*
+*.sqlite*
+*.db
+*.log
+*.tsbuildinfo
+.DS_Store
+public/fieldwork-kit.zip
+public/house.svg
+public/modern-farmhouse*.html
