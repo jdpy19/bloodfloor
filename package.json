@@ -1,6 +1,6 @@
 {
   "name": "bloodfloor",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Residential design, review, and field records with a Blood verification engine",
@@ -13,17 +13,26 @@
     "dev": "npm run build && npm start",
     "test": "npm run build && node --test regression.mjs *.test.mjs test-api.mjs test/*.test.mjs",
     "coverage": "npm run build && node scripts/coverage.mjs",
-    "check": "npm run coverage && node scripts/preflight.mjs",
-    "backup": "node scripts/backup.mjs"
+    "check": "npm run standards && npm run coverage && node scripts/preflight.mjs && npm run load",
+    "backup": "node scripts/backup.mjs",
+    "restore": "node scripts/backup.mjs --restore",
+    "cleanup": "node scripts/cleanup.mjs",
+    "load": "node test/qa/load.mjs",
+    "browser": "node test/qa/browser.mjs",
+    "interchange": "python3 test/qa/interchange.py",
+    "standards": "node scripts/standards.mjs"
   },
   "dependencies": {
+    "jose": "6.3.1",
     "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",
+    "axe-core": "4.14.1",
     "esbuild": "0.28.2",
-    "jsdom": "31.3.0"
+    "jsdom": "31.3.0",
+    "playwright-core": "1.66.1"
   }
 }

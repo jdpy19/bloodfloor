@@ -5,7 +5,12 @@ export const validId=(id:unknown): id is string=>typeof id==='string' && /^[a-f0
 export function json(data:unknown,status=200) {
   return Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer'}});
 }
-export function unavailable(){
+// Never serialize a provider message, file signature or scanner diagnostic.
+export function unavailable(cause?:unknown){
+  const code=(cause as {code?:unknown}|undefined)?.code;
+  if(code==='STORAGE_LIMIT')return json({error:'Storage limit reached. Keep the draft and contact the administrator.'},507);
+  if(code==='DOCUMENT_SCAN_REJECTED')return json({error:'The safety scan rejected this document. Do not open it. Contact the administrator.'},422);
+  if(code==='DOCUMENT_SCAN_UNAVAILABLE')return json({error:'Document scanning is unavailable. No file was stored. Retry later.'},503);
   return json({error:'Project storage or verification is unavailable. Keep the draft and retry.'},503);
 }
 export async function owner(req:Request){

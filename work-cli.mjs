@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { starter, validate, propose, delta, basis, policy, recordState, tasks } from './domain/project.js';
+import { standardsReview } from './domain/standards.js';
 import { load } from './domain/verify.js';
 import { drawings, showcase, svgFile } from './drawings/deliver.js';
 import { dxf } from './drawings/cad.js';
@@ -16,11 +17,12 @@ import { gallery } from './drawings/gallery.js';
 import { fieldHandover } from './domain/field.js';
 
 export const commands = [
-  'model validate', 'codes verify', 'structural analyze', 'systems analyze',
+  'standards review', 'model validate', 'codes verify', 'structural analyze', 'systems analyze',
   'civil analyze', 'clashes detect', 'proposal create', 'drawings generate',
   'permit review', 'release check', 'field export', 'drawings dxf', 'drawings gallery'
 ];
-export const workHelp = `  node cli.mjs model validate house.json
+export const workHelp = `  node cli.mjs standards review house.json [--strict]
+  node cli.mjs model validate house.json
   node cli.mjs codes verify house.json [--strict]
   node cli.mjs structural analyze house.json
   node cli.mjs systems analyze house.json
@@ -104,6 +106,10 @@ export async function coordinate(command, { d, id, agent }, verify, strict, edit
       out: command === 'drawings generate' ? documentSet(currentModel(d),{name:agent?'Agent preview':d.name,revision:'draft',hash:id.design}) : fieldHandover(coord(d).field, id.design),
       blocked: strict && failed(checks, true)
     };
+  }
+  if (command === 'standards review') {
+    const result=standardsReview(report);
+    return {out:json({...id,...result}),blocked:!!result.unmapped.length || failed(checks,strict)};
   }
   if (command === 'release check') {
     // The local CLI never has authority to release a project. Keep this

@@ -38,8 +38,8 @@ export async function GET(req:Request){
       'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store',
       'Content-Disposition':(inline?'inline':'attachment')+"; filename*=UTF-8''"+name
     }});
-  }catch{
-    return unavailable();
+  }catch(error){
+    return unavailable(error);
   }
 }
 
@@ -59,7 +59,7 @@ export async function POST(req:Request){
     const saved=await env.BUCKET!.put(user+'/'+id,bytes,{sha256:sha,httpMetadata:{contentType:type},customMetadata:{digest:sha,name:encodeURIComponent(name)}});
     if(!saved||saved.size!==bytes.byteLength)return unavailable();
     return json({id,name,digest:sha,size:bytes.byteLength,type},201);
-  }catch{
-    return unavailable();
+  }catch(error){
+    return unavailable(error);
   }
 }

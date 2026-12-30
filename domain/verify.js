@@ -1,13 +1,14 @@
 import {validate,policy} from './project.js';
 import {rooms,upperRooms} from '../drawings/sheets.js';
+import {residentialSource,citySource,countySource} from './standards.js';
 export const sources={
   IN:'https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/',
   stairs:'https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=9',
   survey:'https://www.law.cornell.edu/regulations/indiana/865-IAC-1-12-7',
   drainage:'https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=42',
-  escape:'https://www.lumpkincounty.gov/DocumentCenter/View/3170/-2018-International-Residential-Code-IRC#search=R310.2.1',
-  city:'https://www.noblesville.in.gov/DocumentCenter/View/376/Building-Permit-Submittal-Requirements-PDF',
-  county:'https://www.hamiltoncounty.in.gov/DocumentCenter/View/17693/Building-Permit-PDF'
+  escape:residentialSource,
+  city:citySource,
+  county:countySource
 };
 export const fmt=n=>Number(n.toFixed(4)).toString();
 const tags=['left','right','rear','front'];

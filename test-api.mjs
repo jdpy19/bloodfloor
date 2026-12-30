@@ -278,6 +278,14 @@ await test('Private storage errors never include internal diagnostic text or imp
       const error=await union(path,opts,503);
       assert(!JSON.stringify(error).includes(secret));
     }
+    for(const [code,status,text] of [
+      ['DOCUMENT_SCAN_REJECTED',422,/rejected/],['DOCUMENT_SCAN_UNAVAILABLE',503,/scanning is unavailable/],['STORAGE_LIMIT',507,/limit reached/]
+    ]){
+      env.BUCKET.put=async()=>{throw Object.assign(Error(secret),{code})};
+      const result=await union('/api/files',attachment(),status);
+      assert.match(result.error,text);
+      assert(!JSON.stringify(result).includes(secret));
+    }
     env.BUCKET.put=async()=>null;
     await union('/api/files',attachment(),503);
     env.BUCKET.put=async()=>({size:pdf.length+1});

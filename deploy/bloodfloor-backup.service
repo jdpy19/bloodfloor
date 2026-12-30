@@ -1,0 +1,20 @@
+[Unit]
+Description=Bloodfloor verified encrypted snapshot
+RequiresMountsFor=/var/lib/bloodfloor /var/backups/bloodfloor
+
+[Service]
+Type=oneshot
+User=bloodfloor
+Group=bloodfloor
+UMask=0077
+WorkingDirectory=/opt/bloodfloor
+LoadCredential=backup.key:/etc/bloodfloor/backup.key
+Environment=BLOODFLOOR_MODE=managed
+Environment=BLOODFLOOR_DATA=/var/lib/bloodfloor
+Environment=BLOODFLOOR_BACKUP_KEY_FILE=%d/backup.key
+ExecStart=/bin/sh -ec 'exec /usr/bin/node scripts/backup.mjs "/var/backups/bloodfloor/$(date -u +%%Y%%m%%dT%%H%%M%%SZ).bfvault"'
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/bloodfloor /var/backups/bloodfloor

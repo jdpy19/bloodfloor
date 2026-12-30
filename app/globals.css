@@ -101,7 +101,7 @@ hr{width:100%;border:none;border-top:1px solid var(--line);margin:21px 0}
 .num:focus-within{border-color:var(--green);box-shadow:0 0 0 2px #d3eee6}
 .num input{width:100%;min-width:0;flex:1;background:transparent;border:none;padding:5px 0 5px 11px;outline:none;appearance:textfield;-moz-appearance:textfield;color:var(--ink);font:600 14px DM;font-variant-numeric:tabular-nums}
 input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{appearance:none}
-.num span{padding:0 10px 0 4px;font-size:13px;color:#768488;font-weight:480}
+.num span{padding:0 10px 0 4px;font-size:13px;color:#506268;font-weight:480}
 .num button{width:30px;height:32px;color:#476158}
 .num button~input{text-align:center;padding-left:0}
 .num button svg{width:14px}
@@ -221,3 +221,26 @@ dialog .formLabel{font-size:14px;display:block;margin:15px 0 0;font-weight:610}
 @media(max-width:900px){.wsSwitch span{display:none}.wsGates{grid-template-columns:repeat(3,1fr)}.wsGates button{border-bottom:1px solid var(--line)}.wsInputs{grid-template-columns:1fr}}
 @media(max-width:760px){.wsContent{padding:0 12px 48px}.wsItem,.wsDoc,.wsReading{grid-template-columns:minmax(0,1fr);gap:9px}.wsItem>button{justify-self:start}.wsItem>div:first-child small{display:inline;margin-left:4px}.wsGates{grid-template-columns:1fr 1fr}.wsGates button:last-child{grid-column:1/-1}.wsBox{padding:14px}.wsBand nav{padding:0 14px;gap:21px;min-height:46px}.wsBar{gap:6px;margin-bottom:12px}.wsBar .wsRow{width:100%;justify-content:space-between}.wsRow{gap:8px}.wsHead h2{font-size:22px}.wsRow>.control{width:100%}.wsFrozen{top:calc(var(--top) + 46px)}}
 @media(max-width:490px){.wsBar small{display:none}.topbar .wsSwitch{padding:7px 8px}.wsGates strong{font-size:15px}}
+
+/* BF-TRACE. Keep source scope, limitations and requested evidence together. */
+dialog[aria-label="Standards & evidence"]{width:min(680px,94vw)}
+.bfSources{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.bfContext{background:var(--fog);padding:12px 14px;border-radius:10px}
+.bfContext p{margin:4px 0}
+.bfSources small{display:block;color:#48605d;font-size:12px}
+.bfFilters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
+.bfFilters label{font-size:13px;font-weight:600;min-width:0}
+.bfFilters .control{display:block;margin-top:5px;width:100%;min-width:0}
+.bfOptions,.bfOptions label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bfOptions{justify-content:space-between;margin:12px 0}
+.bfSources details{padding:12px 0;border-top:1px solid var(--line)}
+.bfSources summary{cursor:pointer;display:flex;align-items:center;gap:12px}
+.bfSources summary:before{content:'+';font-size:21px;color:var(--green)}
+.bfSources details[open]>summary:before{content:'−'}
+.bfSources dl{margin:5px 0;padding-left:26px}
+.bfSources dt{font-weight:650;color:var(--dark);margin-top:10px}
+.bfSources dd{margin:0}
+.bfSources a.textlink{display:inline;white-space:normal;text-decoration:underline}
+.bfSources a svg{width:14px;height:14px;vertical-align:middle}
+.bfCheck{display:inline-block;background:var(--fog);padding:3px 7px;border-radius:5px;margin:3px 5px 0 0;font-size:12px}
+@media (max-width:540px){.bfFilters{grid-template-columns:1fr}}

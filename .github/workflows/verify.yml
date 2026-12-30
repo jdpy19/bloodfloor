@@ -9,18 +9,22 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.24.0
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit
       - run: npm audit --audit-level=low
-      - run: npm run check
+      - name: Trace changes, enforce coverage and rehearse recovery
+        env:
+          BLOODFLOOR_CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run check
       - name: Verify Blood source in the VM
         run: |
           set -euo pipefail
@@ -31,3 +35,17 @@ jobs:
           cd engine
           "$work/blood" check
           "$work/blood" test --engine vm
+      - name: Desktop and mobile viewport checks
+        run: CHROME_BIN="$(command -v google-chrome)" npm run browser
+      - name: Parse DXF, IFC and PDF independently
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/interchange"
+          "$RUNNER_TEMP/interchange/bin/pip" install --only-binary=:all: --require-hashes -r test/qa/interchange.txt
+          "$RUNNER_TEMP/interchange/bin/python" test/qa/interchange.py
+      - name: Verify ClamD using a disposable marker database
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon
+          node test/qa/clamav.mjs
+      - name: Verify recovery schedule units
+        run: systemd-analyze verify deploy/bloodfloor-backup.service deploy/bloodfloor-backup.timer

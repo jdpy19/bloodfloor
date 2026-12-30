@@ -1,6 +1,6 @@
 # Bloodfloor operations
 
-Bloodfloor is a single-owner design and review studio. Fieldwork is the name used in its file formats and command-line kit. Use the included command-line kit to reproduce its selected checks and drawings offline. Every sheet is preliminary. The software cannot authorize construction, determine legal boundaries, approve a design or issue a permit.
+Bloodfloor is a residential design and review studio. Each owner works in a separate workspace. Fieldwork is the name used in its file formats and command-line kit. Use the included command-line kit to reproduce its selected checks and drawings offline. Every sheet is preliminary. The software cannot authorize construction, determine legal boundaries, approve a design or issue a permit.
 
 ## First review
 
@@ -8,14 +8,20 @@ Bloodfloor is a single-owner design and review studio. Fieldwork is the name use
 2. Choose the project name at the top to create a separate project. Open **Project brief** and record the goals, site and review authority. An elevation study is a style reference. With a flat, uniformly scaled image you can calibrate two points against a known dimension and measure a second pair. Verify all assumed dimensions independently.
 3. In **Survey & site**, import one simple polygon as GeoJSON longitude and latitude or local coordinate pairs in feet. Use east-positive X and south-positive Y. A test shape is [[0,0],[220,0],[220,300],[130,300],[130,240],[0,240]]. The importer translates the bounding corner to zero and resets positional and grade assumptions. It approximates a local plane for geographic data. Keep the signed, georeferenced original separately. Confirm drive access, title, easements, zoning, PUD conditions, drainage, well or sewer and septic feasibility.
 4. Select rooms on either plan. Use the ruler for approximate checks. Change a dimension and press Enter. Check both plans, site, elevation, stair section and cutaway. Verify print scaling against the four-inch calibration bar on each 36 by 24 inch sheet. Only sheets explicitly marked 1:48 have that model scale at 100% print size. Never scale a screen capture.
-5. Use **Stage** to work through eight stages and 27 records. The project progress button shows the next outstanding item. Open issues lead the list. Record findings, including reviewer, date and source. Add one optional document to each record. Keep signed originals separately. Recording a file uploads it immediately to private storage. It persists after detaching it or discarding a draft. Recordings do not authenticate the author or contents.
+5. Use **Stage** to work through eight stages and 27 records. The project progress button shows the next outstanding item. Open issues lead the list. Record findings, including reviewer, date and source. Add one optional document to each record. Keep signed originals separately. Recording a file uploads it immediately to private storage. Detaching a file or discarding a draft does not delete it. A storage operator can remove abandoned files under the retention policy. Recordings do not authenticate the author or contents.
 6. In **Checks**, open missing survey, civil, bedroom or inspection inputs to enter reported observations. Revisit all affected records when the design changes. Evidence status is independent of calculated results. Entering a record alone cannot turn a failed check into an approval.
 7. **Save revision** persists a snapshot. Undo and redo affect the draft only. Restore an earlier snapshot to a draft, then save a new revision. Concurrent saves against an older revision return a conflict. Export a backup before switching away from an unsaved draft. Private JSON backups contain references to files in the original account, with no embedded file bytes.
 8. At handover, export the private report and archive the agency records, signed construction set, amendments and actual field records separately. Retain any required paper set. Fieldwork has no permit submission, automatic source updates, seal validation or agency synchronization.
 
+## Check the basis for a finding
+
+Open **Standards** and search for a check ID, reference, clause or publisher. Choose the stage and select **Linked to open findings**. For example, expand `IN-STAIRS` to see the proposed comparison, exceptions and evidence to collect. Use **Full register** to archive all references with the project review, including unresolved items. Protect this export as project information.
+
+A source can describe a method, exchange format or review process. Only the applicable authority determines the governing rules. Record the governing date and office in **Code review** and confirm them before relying on measurements. Preserve the signed records independently. Save a dated report after a change of scope, design, authority or rule edition.
+
 ## From a concept to a field record
 
-Use **Project tools** to open the disciplines. Save complete edits with **Save revision**. The application keeps saved snapshots in the local owner's workspace. The temporary undo list clears when you save. Restoring earlier geometry keeps the latest saved plan and field register.
+Use **Project tools** to open the disciplines. Save complete edits with **Save revision**. The application keeps saved snapshots in the signed-in owner's workspace. The temporary undo list clears when you save. Restoring earlier geometry keeps the latest saved plan and field register.
 
 1. **Building** starts with the concept template. Select a drawing component, or use the collection and object lists. Add, edit, duplicate and remove objects. The first object change separates the building from the concept dimensions. You can still move its site origin in the concept site view. The architectural editor uses orthogonal geometry, rectangular room zones and schematic roofs. Confirm room faces, connections, slopes and opening details independently. Default footing rows need sizes. No framing scheme is assumed.
 2. **Code review** records an applicant-selected office, scope and date. Document room uses and clear finished measurements with source references. Review the applicable [Indiana rules](https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/) and local exceptions. A passed calculation answers one question about its inputs. Manual, unsupported and missing checks remain visible. The preliminary review never grants release.
@@ -57,6 +63,7 @@ Use a full project backup for interdisciplinary review. Reduced Agent input supp
 
 ```sh
 node cli.mjs model validate house.json
+node cli.mjs standards review house.json --strict > standards.json
 node cli.mjs codes verify house.json --strict
 node cli.mjs structural analyze house.json
 node cli.mjs systems analyze house.json
@@ -70,7 +77,7 @@ node cli.mjs field export house.json > field.html
 node cli.mjs release check house.json
 ```
 
-The release check deliberately returns 1. The engine cannot approve a building. Browser printing works from the HTML file. For an optional vector PDF with sheet bookmarks, install Inkscape, Python 3 and pypdf, then run `node build-print.mjs house.json review.pdf` with a new output filename. The converter checks 36 × 24 inch page boxes, the bookmark count and the warning on each sheet.
+The standards review returns 1 for a failed comparison or unmapped finding. Strict mode also flags unresolved findings. Use a full project JSON backup. The release check deliberately returns 1. The engine cannot approve a building. Browser printing works from the HTML file. For an optional vector PDF with sheet bookmarks, install Inkscape, Python 3 and pypdf, then run `node build-print.mjs house.json review.pdf` with a new output filename. The converter checks 36 × 24 inch page boxes, the bookmark count and the warning on each sheet.
 
 ## AI review
 
@@ -93,13 +100,13 @@ For an image-driven study, give an agent a reference and the input file. Ask the
 
 Paste the returned object in **AI workspace**. It contains project, base, design and either changes or objects. Fieldwork compares the project ID, saved revision and a SHA-256 fingerprint of the current design with the proposal, validates allowed keys and ranges, then reruns checks on your actual draft. Entering a proposal never changes the saved model. Review the diff and unresolved findings before applying it. Save deliberately.
 
-The local /mcp endpoint exposes project_list, project_review, design_propose, building_model, building_propose and coordination_review. These tools use the local owner's saved revision and do not modify the project. Agent proposals may change dimensions and placement. Parcel extents, setbacks, survey uncertainty, grade observations, verdicts, rule selection and private evidence are outside the proposal contract.
+The /mcp endpoint exposes project_list, project_review, design_propose, building_model, building_propose and coordination_review. These tools use the current owner's saved revision and do not modify the project. Agent proposals may change dimensions and placement. Parcel extents, setbacks, survey uncertainty, grade observations, verdicts, rule selection and private evidence are outside the proposal contract.
 
 ## Scope of the calculations
 
 Blood 0.0.27 compiles the numerical functions to WebAssembly. The browser, server and CLI load the same build. Inputs are in inches for the house and feet for site coordinates, offsets, grade elevations and survey precision. Pitch is rise per 12. The template uses six-inch exterior walls, four-inch partitions, a 108-inch ground ceiling and a 52-inch upper knee wall. Upper height zones exclude dormers and finish thickness. The limited template is unsuitable for arbitrary freeform floor plans.
 
-Review the selected rules against the permit date, intended use, current local adoption, amendments and exceptions. The ruleset is a versioned snapshot, IN-2020-residential.2. The authority selector records a candidate. No automatic assignment is made for the actual Bloodfloor Studio tract.
+Review the selected rules against the permit date, intended use, current local adoption, amendments and exceptions. The ruleset is a versioned snapshot, IN-2020-residential.2. The authority selector records a candidate. The software does not assign a site to an authority automatically.
 
 - [Indiana adoption register](https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/) and [Indiana residential amendments](https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf). Read alongside the [2018 IRC base text](https://www.lumpkincounty.gov/DocumentCenter/View/3170/-2018-International-Residential-Code-IRC). Checks cover selected dimensions in R304 and R305, straight new interior stair rise and tread limits in R311, and spreads from reported field measurements. The tool does not check the full stair, exits, guards, structural adequacy or every room.
 - R310.2 net width, height, area and sill comparisons use reported normal-operation clear openings at the two upper bedrooms. These are not calculated from an exterior symbol or inferred from nominal glass size. Verify access, window operation, hardware and discharge separately.

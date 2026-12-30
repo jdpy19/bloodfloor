@@ -270,7 +270,7 @@ async function record(){
 }
 test('stage evidence requires attribution, stores private files, and flags outdated records', async () => {
   await start();
-  await click('Review stage progress');
+  await click(/^Review stage progress, /);
   await click(q('dialog .option'));
   await evidence('x');
   await click('Record evidence');
@@ -287,7 +287,7 @@ test('stage evidence requires attribution, stores private files, and flags outda
   await record();
   await stage(0);
   assert.ok(q('.task.blocked'));
-  await click('Review stage progress');
+  await click(/^Review stage progress, /);
   assert.match(modal().textContent,/Resolve first/);
   await close();
   await click(q('.task.blocked'));

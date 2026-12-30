@@ -6,6 +6,8 @@ import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,r
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {randomBytes} from 'node:crypto';
+import {storage} from '../server/bindings.mjs';
 import {snapshot} from '../server/backup.mjs';
 
 function setup(t,dir='live'){
@@ -91,17 +93,22 @@ test('atomic no-replace protects the source, existing files, symlinks and concur
 test('backup executable honors the configured and default data directories and reports failures',t=>{
   const entry=fileURLToPath(new URL('../scripts/backup.mjs',import.meta.url));
   for(const dir of ['.data','custom']){
-    const {base,source,to,folder}=setup(t,dir);
-    const run=(...args)=>spawnSync(process.execPath,[entry,...args],{cwd:base,env:dir==='.data'?{}:{BLOODFLOOR_DATA:folder},encoding:'utf8',timeout:10000});
+    const {base,source,folder,to}=setup(t,dir);
+    const env=dir==='.data'?{}:{BLOODFLOOR_DATA:folder};
+    const run=(...args)=>spawnSync(process.execPath,[entry,...args],{cwd:base,env,encoding:'utf8',timeout:10000});
     assert.equal(run().status,2);
+    storage(source).close();
+    const vault=join(base,'new.bfvault');
     assert.equal(run(to).status,1);
-    const db=new DatabaseSync(source);
-    db.exec('CREATE TABLE files (key TEXT PRIMARY KEY)');
-    db.close();
-    const result=run(to);
+    assert.equal(run(vault).status,1);
+    assert(!existsSync(to)&&!existsSync(vault));
+    env.BLOODFLOOR_BACKUP_KEY_FILE=join(base,'local.key');
+    writeFileSync(env.BLOODFLOOR_BACKUP_KEY_FILE,randomBytes(32),{mode:0o600});
+    assert.equal(run(to).status,1);
+    const result=run(vault);
     assert.equal(result.status,0,result.stderr);
-    assert.match(result.stdout,/Verified snapshot/);
-    const retry=run(to);
+    assert.match(result.stdout,/Verified encrypted snapshot/);
+    const retry=run(vault);
     assert.equal(retry.status,1);
     assert.match(retry.stderr,/already exists/);
   }

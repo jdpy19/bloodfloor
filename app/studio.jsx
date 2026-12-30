@@ -11,6 +11,8 @@ import {dxf} from '../drawings/cad.js';
 import {ifc} from '../drawings/bim.js';
 import {inspectBuilding} from '../domain/intake.js';
 import {modelTypes} from '../domain/model.js';
+import Standards from './standards';
+import {standardsFor,standardsReview} from '../domain/standards.js';
 import Workspace,{destinations} from './workspace';
 import {coord,currentModel,withCoord,buildingKeys} from '../domain/contract.js';
 import {previewProposal} from '../domain/proposals.js';
@@ -48,7 +50,7 @@ function Modal({title,children,close,busy}){
 }
 function Option({icon:Icon,title,info,action}){return <button className="option" onClick={action}><Icon/><span>{title}<small>{info}</small></span><ChevronRight/></button>}
 function CodeEntry({value,setValue}){return <textarea spellCheck={false} className="control code" aria-label="JSON input" value={value} onChange={e=>setValue(e.target.value)}/>}
-const captions={intake:'Import a building',replace:'Review building import',trace:'Measure a plan image',projects:'Projects',save:'Save revision',new:'New project',brief:'Project brief',check:'Review finding',overview:'Project record',task:'Document evidence',agent:'AI workspace',patch:'Review proposal',export:'Export project',parcel:'Import lot boundary',history:'Revision history',compare:'Compare revisions',ranges:'Template limits',schedule:'Room schedule',discard:'Unsaved changes',help:'About Fieldwork',inspiration:'Design reference'};
+const captions={standards:'Standards & evidence',intake:'Import a building',replace:'Review building import',trace:'Measure a plan image',projects:'Projects',save:'Save revision',new:'New project',brief:'Project brief',check:'Review finding',overview:'Project record',task:'Document evidence',agent:'AI workspace',patch:'Review proposal',export:'Export project',parcel:'Import lot boundary',history:'Revision history',compare:'Compare revisions',ranges:'Template limits',schedule:'Room schedule',discard:'Unsaved changes',help:'About Fieldwork',inspiration:'Design reference'};
 export default function Studio(){
   const [d,setD]=useState(starter),[saved,setSaved]=useState(starter),[project,setProject]=useState('sample'),[rev,setRev]=useState(0),[stampKey,setStamp]=useState({key:null,hash:''});
   const key=useMemo(()=>designKey(d),[d]),hash=stampKey.hash;
@@ -93,7 +95,9 @@ export default function Studio(){
     setMeasures({risers:r?.readings?.risers.join(', ')||'',treads:r?.readings?.treads.join(', ')||''});
     T(t);update(r?{...r}:{by:'',note:'',date:day(),file:null});setUpload(null);open('task');
   }
-  function dialogOpen(name){
+  const [sourceQuery,setSourceQuery]=useState('');
+  function dialogOpen(name,source=''){
+    if(name==='standards')setSourceQuery(source);
     if(name==='brief')update({name:d.name,notes:d.notes,location:d.location,jurisdiction:d.jurisdiction});
     if(name==='save')setText(rev?'':'Initial design');
     if(name==='agent'){
@@ -198,6 +202,7 @@ export default function Studio(){
   const fileIn=(cb,accept='.json,.geojson')=><label className="outline file"><FileUp/>Choose file<input type="file" accept={accept} onChange={e=>{const f=e.target.files[0];if(f)cb(f);e.target.value=''}}/></label>;
   function contents(){
     switch(dialog){
+      case 'standards':return <Standards review={review} download={saveAs} initial={sourceQuery}/>;
       case 'projects':return <>
         <Option icon={Plus} title="New project" info="Start from the editable farmhouse template" action={()=>{update({name:'',location:''});open('new')}}/>
         <Option icon={House} title="Modern Farmhouse" info="Bloodfloor Studio · Sample concept" action={()=>guarded(()=>loadProject('sample'))}/>
@@ -215,6 +220,7 @@ export default function Studio(){
       case 'trace':return <Trace d={d} apply={changes=>{if(change(changes)){close();select(0);message('Assumed dimension applied. Verify against measured plans.')}}}/>;
       case 'inspiration':return <><img src="/house.svg" alt="Farmhouse elevation study" className="reference"/><p>Bloodfloor Studio · Modern Farmhouse. This elevation study guides exterior style. All modeled dimensions are design assumptions.</p><button className="primary" onClick={()=>{select(2);close()}}>View front elevation</button><p><a className="textlink" href="/modern-farmhouse.html" target="_blank" rel="noopener">Open sample concept set<ArrowUpRight/></a></p></>;
       case 'check':return <><span className={'state '+finding.state}>{finding.state} · {finding.id}</span><h2>{finding.title}</h2><p>{finding.detail}</p>{finding.url?<External href={finding.url}>{finding.ref}</External>:<small>{finding.ref}</small>}
+        <p><button className="textlink" onClick={()=>dialogOpen('standards',standardsFor(finding)[0])}>Review standards & evidence</button></p>
         {finding.evidenceDesign&&finding.evidenceDesign!==hash&&<p className="notice">Earlier design record. Recheck all measurements before using them.</p>}
         {finding.task?<div className="actions"><button className="primary" onClick={()=>{const i=stages.findIndex(s=>s.tasks.some(t=>t.id===finding.task));chooseStage(i);taskOpen(stages[i].tasks.find(t=>t.id===finding.task))}}>Edit measurements</button></div>:finding.patch&&!custom?<><div className="diff"><span>Risers <b>{d.p.risers} → {finding.patch.risers}</b></span><span>New rise per step <b>{fmt(engine(propose(d,finding.patch)).riser)}″</b></span><span>Stair run <b>{ft(report.run)} → {ft(engine(propose(d,finding.patch)).run)}</b></span></div>
           <p>Adjusts the drawings and reruns all checks. Existing evidence will require review.</p>
@@ -248,7 +254,7 @@ export default function Studio(){
         {draftPatch.result.checks.filter(c=>c.state==='fail').map(c=><p key={c.id} className="warn">{c.title} · {c.detail}</p>)}
         {action('Replace in draft',()=>{edit(draftPatch.updated);setTab('model');close()})}</>;
       case 'agent':return <><p>Give an agent the model and review JSON. Paste its parameter changes here to preview the effects. Use changes for template dimensions or placement. Use objects for edits to building components. Object edits detach the building from the template. The input includes parcel geometry, building specs and check results. Proposals cannot change parcel boundaries, setbacks, evidence or rules.</p>
-        <div className="row"><button className="outline" onClick={()=>saveAs(slug+'-input.json',pretty({project,base:rev,design:hash,model:d.p,building:currentModel(d),custom,jurisdiction:d.jurisdiction,fields:designFields,checks:review.checks,policy}))}><Download/>Agent input</button>
+        <div className="row"><button className="outline" onClick={()=>saveAs(slug+'-input.json',pretty({project,base:rev,design:hash,model:d.p,building:currentModel(d),custom,jurisdiction:d.jurisdiction,fields:designFields,checks:review.checks,standards:standardsReview(review),policy}))}><Download/>Agent input</button>
         <a className="outline" href="/fieldwork-kit.zip" download><CodeXml/>CLI & source</a></div><h4>Proposed changes</h4>
         <CodeEntry value={text} setValue={setText}/><p>Lengths in inches. Lot dimensions, offsets, elevations and setbacks in feet. Pitch is rise per 12. Use the same project and revision.</p>{action('Check proposal',proposal)}</>;
       case 'patch':return <><p>Compare this proposal with your working draft.</p><div className="diff">{draftPatch.changes.map(c=><span key={c.key}>{c.key} <b>{c.before??'—'} → {c.after??'—'} {c.unit}</b></span>)}<span>Failed checks<b>{review.summary.fail} → {draftPatch.result.summary.fail}</b></span></div>
@@ -303,7 +309,7 @@ export default function Studio(){
     <button className="projectName" title="Open projects" onClick={openList}><FolderOpen/><span>{d.name}</span><ChevronDown/></button>
     <div className="topActions"><button className="outline wsSwitch" aria-label={tab==='concept'?'Project tools':'Concept'} onClick={()=>go(tab==='concept'?'overview':'concept')}><PanelsTopLeft/><span>{tab==='concept'?'Project tools':'Concept'}</span></button><div className="toolsCompact"><button className="icon" title="Undo" aria-label="Undo" disabled={!undo.length} onClick={()=>moveHistory(true)}><Undo2/></button><button className="icon" aria-label="Redo" title="Redo" disabled={!redo.length} onClick={()=>moveHistory(false)}><Redo2/></button></div>
     <button className="outline save" onClick={()=>dialogOpen('save')}>{dirty?<span className="dot"/>:<Save/>}<span>Save<span className="desktop"> revision</span></span></button>
-    <button className="primary export" onClick={()=>open('export')}><Download/><span>Export</span></button></div>
+    <button className="primary export" aria-label="Export" onClick={()=>open('export')}><Download/><span>Export</span></button></div>
    </header>
    {tab==='concept'?<>
    {sidebar&&<button aria-label="Close navigation" className="backdrop" onClick={()=>setSidebar(false)}/>}
@@ -314,11 +320,11 @@ export default function Studio(){
        <p>{d.location||'Set project location'}</p>
      </div>
      <button className="wsProject" onClick={()=>go('overview')}><Layers3/>Project tools<ChevronRight/></button>
-     <div className="navLabel"><span className="caps">Project stages</span><button aria-label="Review stage progress" onClick={()=>open('overview')}>{log.blocked.length?<strong className="warn">{log.blocked.length} open</strong>:keyset.length+'/'+tasks.length}</button></div>
+     <div className="navLabel"><span className="caps">Project stages</span><button aria-label={"Review stage progress, "+(log.blocked.length?log.blocked.length+" open":keyset.length+"/"+tasks.length)} onClick={()=>open('overview')}>{log.blocked.length?<strong className="warn">{log.blocked.length} open</strong>:keyset.length+'/'+tasks.length}</button></div>
      <nav className="stages" aria-label="Project stages">{stages.map((s,i)=>{
        const completed=s.tasks.every(t=>keyset.includes(t.id)),Icon=icons[i];
        return <button className={stage===i?'current':''} key={i} onClick={()=>chooseStage(i)}><Icon/><span>{s.name}</span>{log.blocked.some(t=>t.stage===i)?<TriangleAlert className="warn"/>:completed?<CircleCheck className="recorded"/>:stage===i?<ChevronRight/>:<CircleDashed/>}</button>})}</nav>
-     <nav className="bottom"><button onClick={openHistory}><History/>Revision history</button><button onClick={()=>dialogOpen('agent')}><SquareTerminal/>AI workspace</button><button onClick={()=>dialogOpen('help')}><Info/>About & scope</button></nav>
+     <nav className="bottom"><button onClick={openHistory}><History/>Revision history</button><button onClick={()=>dialogOpen('agent')}><SquareTerminal/>AI workspace</button><button onClick={()=>dialogOpen('standards')}><BookOpen/>Standards</button><button onClick={()=>dialogOpen('help')}><Info/>About & scope</button></nav>
    </aside>
    {custom&&<button className="wsFrozen" onClick={()=>go('model')}>Template reference only · Open current building<ArrowUpRight/></button>}
    <Viewer {...{sheet,select,part,rev,dirty,report,rotate,setRotate}} p={d.p} setPart={choosePart} review={report}/>

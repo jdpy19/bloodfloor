@@ -28,3 +28,13 @@ public/modern-farmhouse*.html
 *.pem
 *.key
 /backups/
+*.bfvault
+.recovery-*/
+.sealed-*/
+*.p12
+*.pfx
+*.crt
+*.jwks
+*.jwk
+/.secrets/
+/artifacts/

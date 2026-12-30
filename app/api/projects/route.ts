@@ -24,8 +24,8 @@ export async function GET(req:Request) {
     if(query.has('history'))return json(await history(user,id));
     const row=await latest(user,id,rev);
     return row?json(row):json({error:'Project revision unavailable.'},404);
-  }catch{
-    return unavailable();
+  }catch(error){
+    return unavailable(error);
   }
 }
 
@@ -75,7 +75,7 @@ export async function POST(req:Request) {
     }
     const row=await append(user,id,base,data.name,reason,JSON.stringify(data));
     return row?json(row,201):json({error:'This project changed in another tab. Export your draft, then reopen the latest saved revision.'},409);
-  }catch{
-    return unavailable();
+  }catch(error){
+    return unavailable(error);
   }
 }

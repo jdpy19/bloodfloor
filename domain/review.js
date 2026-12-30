@@ -5,15 +5,16 @@ import {engineeringReport} from './engineering.js';
 import {fieldReport} from './field.js';
 import {progress} from './stages.js';
 import {projectDay,validate} from './project.js';
+import {standardsReview,residentialSource,reviewedOn,citySource,countySource} from './standards.js';
 export const references={
   register:'https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/',
-  model:'https://lumpkincounty.gov/DocumentCenter/View/3170/-2018-International-Residential-Code-IRC#page=96',
+  model:residentialSource,
   amendments:'https://clarkcounty.in.gov/images/2026/Planning/2020-Indiana-Residential-Code-Final-Rule.pdf#page=9',
-  city:'https://www.noblesville.in.gov/DocumentCenter/View/376/Building-Permit-Submittal-Requirements-PDF',
+  city:citySource,
   inspections:'https://www.noblesville.in.gov/DocumentCenter/View/346/One-and-Two-Family-Residential-New-Construction-PDF',
-  county:'https://www.hamiltoncounty.in.gov/DocumentCenter/View/17693/Building-Permit-PDF'
+  county:countySource
 };
-export const reviewed='2026-12-30';
+export const reviewed=reviewedOn;
 export const authorityTable={
   'City of Noblesville':{link:references.city,types:['site','construction','foundation','mep','wall','floors','landscape','engineered'],conditional:['engineered'],note:'Confirm engineering requirements with the city and submit through its permit portal.'},
   'Hamilton County':{link:references.county,types:['application','parcel','deed','site','construction','foundation','floors','wall','elevations','drainage','truss'],conditional:['truss'],note:'Confirm the current packet. Include paper and PDF sets, a scaled paper site plan up to 11 × 17 inches and county drainage sign-off. For manufactured trusses, verify the Indiana architect’s or engineer’s signature and seal on each drawing and calculation page. Submit change addenda for review before work.'}
@@ -88,7 +89,7 @@ export function codeChecks(d,m,hash,b){
     const conditional=office.conditional.includes(key);
     add('DOC-'+key,key==='site'&&d.jurisdiction==='Hamilton County'?'Scaled site plan':categories[key],obsolete?'review':plan?'review':conditional?'review':'unknown',obsolete?'Linked edition is superseded or for another design.':plan?'Index link recorded. Have the issuer verify content, signatures and edition.':conditional?'Conditional. Confirm applicability and document the determination.':'Index and link this document in the plan room.',d.jurisdiction+' · New residential submittal',office.link,{category:key,linked:!!plan&&!obsolete,conditional});
   }
-  return {checks,scope,edition:codeVersion,reviewed};
+  return {checks,scope,edition:codeVersion,reviewed,asOf:c.asOf,jurisdiction:d.jurisdiction,office:office?.link};
 }
 const areas={model:'Building model',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Fieldwork',concept:'Concept',records:'Milestones'};
 export const counts=list=>Object.fromEntries(['pass','fail','unknown','review','unimplemented'].map(s=>[s,list.filter(c=>c.state===s).length]));
@@ -144,5 +145,5 @@ export function checkProject(d,hash,verify){
     note:'Decision support only. Confirm permit, scope, signed documents, construction releases and occupancy directly with the issuing authority.'};
 }
 export function publicReview(r){
-  return {policy:r.policy,design:r.design,checks:r.checks,summary:r.summary,gates:r.gates,approval:false,allowedToBuild:false,note:r.note};
+  return {policy:r.policy,design:r.design,standards:standardsReview(r),checks:r.checks,summary:r.summary,gates:r.gates,approval:false,allowedToBuild:false,note:r.note};
 }

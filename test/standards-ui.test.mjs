@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {start,click,change,aria,modal,q,all,close,downloads} from './dom.mjs';
+import {standards} from '../domain/standards.js';
+
+test('standards register links open findings to scoped evidence, source, stage and downloadable references',async()=>{
+  await start();
+  await click('Standards');
+  assert.match(q('.bfContext').textContent,/unconfirmed/i);
+  assert.equal(all('.bfSources details').length,standards.length);
+  await change(aria('Find a source or check'),'in-16');
+  assert.equal(all('.bfSources details').length,3);
+  const first=q('.bfSources details');
+  await click(first.querySelector('summary'));
+  assert.match(first.textContent,/IN-16 · fail/);
+  assert.equal(first.querySelector('a').target,'_blank');
+  await change(aria('Project stage'),'Closeout');
+  assert.equal(all('.bfSources details').length,0);
+  await click('Reset filters');
+  await click(q('.bfOptions input'));
+  assert(all('.bfSources details').length>0);
+  await change(aria('Find a source or check'),'ASTM-D1586');
+  assert.match(modal().textContent,/Blow counts cannot/);
+  await click('Full register');
+  const out=JSON.parse(await downloads.get('standards.json').text());
+  assert.equal(out.sources.length,standards.length);
+  assert.equal(out.allowedToBuild,false);
+  await close();
+  await click('Review fix');
+  await click('Review standards & evidence');
+  assert.equal(aria('Find a source or check').value,'IN-STAIRS');
+  assert.match(modal().textContent,/Record every finished riser/);
+  await close();
+  await click('Project tools');
+  await click('Standards');
+  assert.equal(aria('Find a source or check').value,'');
+  await close();
+  await click('AI workspace');
+  await click('Agent input');
+  const agent=JSON.parse(await [...downloads].find(([name])=>name.endsWith('-input.json'))[1].text());
+  assert.deepEqual(agent.standards,out);
+});
+
+test('a scoped review still warns about unmapped findings and missing direct links',async()=>{
+  const {createElement}=await import('react');
+  const {renderToStaticMarkup}=await import('react-dom/server');
+  const {default:Standards}=await import('../app/standards.jsx');
+  const review={code:{scope:true,jurisdiction:'Hamilton County',asOf:'2025-10-10'},checks:[{id:'NEW-UNMAPPED',state:'pass'}]};
+  const html=renderToStaticMarkup(createElement(Standards,{review,initial:''}));
+  assert.match(html,/Selected profile is within/);
+  assert.match(html,/2025-10-10/);
+  assert.match(html,/role="alert">Unmapped findings require manual review · NEW-UNMAPPED/);
+  assert.match(html,/No linked check in this design/);
+});

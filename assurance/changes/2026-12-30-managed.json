@@ -1,0 +1,68 @@
+[
+  {
+    "decision":"BF-ACCESS",
+    "files":["server/access.mjs","server/http.mjs","server/start.mjs"],
+    "reason":"Require mutually authenticated TLS and scoped, revocable tokens for each managed request. Preserve loopback isolation for a single local owner.",
+    "tests":["test/access.test.mjs","test/start.test.mjs","test/server.test.mjs"]
+  },
+  {
+    "decision":"BF-OBS",
+    "files":["server/http.mjs","server/storage.mjs"],
+    "reason":"Expose resource, outcome and timing for operational diagnosis. Reject requests that exhaust local budgets without logging sensitive content.",
+    "tests":["test/qa/load.mjs","test/access.test.mjs"]
+  },
+  {
+    "decision":"BF-HISTORY",
+    "files":["app/api/projects/route.ts","app/db.ts","server/bindings.mjs"],
+    "reason":"Bind requests to an authenticated workspace, recheck attachment presence at commit and give bounded actionable errors on failed writes.",
+    "tests":["test-api.mjs","test/access.test.mjs"]
+  },
+  {
+    "decision":"BF-FILES",
+    "files":["app/api/files/route.ts","server/scanner.mjs","server/bindings.mjs","server/storage.mjs","scripts/cleanup.mjs"],
+    "reason":"Check managed uploads with an external scanner, account for storage atomically and remove only old uploads that have no saved references.",
+    "tests":["test/storage.test.mjs","test/qa/clamav.mjs"]
+  },
+  {
+    "decision":"BF-DR",
+    "files":["scripts/backup.mjs","server/recovery.mjs","deploy/bloodfloor-backup.service","deploy/bloodfloor-backup.timer"],
+    "reason":"Require an encrypted vault even when the scheduler omits the service mode and require integrity, continuity, digest and owner checks before restoring to a fresh location.",
+    "tests":["test/recovery.test.mjs","test/qa/load.mjs"]
+  },
+  {
+    "decision":"BF-TRACE",
+    "files":["app/standards.jsx","app/workspace.jsx","domain/standards.js","domain/review.js"],
+    "reason":"Show the design basis and open evidence requirements per stage and finding. Leave unknowns unresolved and block construction release.",
+    "tests":["standards.test.mjs","test/standards-ui.test.mjs"]
+  },
+  {
+    "decision":"BF-ENGINE",
+    "files":["domain/verify.js"],
+    "reason":"Keep calculation links aligned with the versioned project reference registry across the browser and command line.",
+    "tests":["regression.mjs","coordination.test.mjs"]
+  },
+  {
+    "decision":"BF-AGENT",
+    "files":["work-cli.mjs"],
+    "reason":"Return a versioned read-only source and evidence report to agents with a human review requirement.",
+    "tests":["cli.test.mjs","test/ui.test.mjs"]
+  },
+  {
+    "decision":"BF-UI",
+    "files":["app/globals.css","app/studio.jsx"],
+    "reason":"Expose standards from the drawing view and correct text contrast, mobile export naming and the accessible progress label.",
+    "tests":["test/qa/browser.mjs","test/ui.test.mjs","test/standards-ui.test.mjs"]
+  },
+  {
+    "decision":"BF-BUILD",
+    "files":[".gitignore",".github/workflows/verify.yml","scripts/coverage.mjs","package.json","package-lock.json","test/qa/interchange.in","test/qa/interchange.txt"],
+    "reason":"Exclude local keys and snapshots from commits. Enforce unattended scanner, accessibility, interoperability and recovery checks with locked validation dependencies.",
+    "tests":["test/qa/interchange.py","test/assurance.test.mjs"]
+  },
+  {
+    "decision":"BF-CHANGE",
+    "files":["assurance/decisions.mjs","scripts/assurance.mjs","scripts/standards.mjs"],
+    "reason":"Reject new application files and changes that lack a decision, a referenced standard and an executable verification path.",
+    "tests":["test/assurance.test.mjs"]
+  }
+]

@@ -1,45 +1,61 @@
-# Security and production readiness review
+# Production readiness decision
 
-**30 December 2026 · Bloodfloor 0.3.0**
+**Bloodfloor 0.4.0 · 30 December 2026**
 
-**Decision** — Suitable for local, single-owner design review with trusted documents on a protected workstation. Hold internet deployment, multi-user operations and construction reliance. A new project needs an independent survey, jurisdiction-specific review, the required professional documents and confirmation of issued approvals. No test or software flag grants that authority.
+| Intended use | Decision | Evidence or condition |
+| --- | --- | --- |
+| Single-owner residential design and coordination | **Ready within scope** | Use a protected workstation, trusted files, encrypted storage and verified backups. Keep the local listener private. |
+| Managed service with isolated owners | **Ready for controlled staging** | Identity, storage, recovery and monitoring controls are implemented. A specific installation must pass the acceptance tests below before admitting users. |
+| Public signup, shared editing or high availability | **Out of scope** | One process, a local SQLite volume and an explicit account allowlist. No public signup, shared workspace or automatic failover. |
+| Issued drawings, professional approval or permission to build | **Blocked** | Drawings remain preliminary. No automated release. Keep approved documents independently and verify the requirements for the site and proposed work. |
 
-## Evidence
+The source repository is public. This does not make any project public. The separately hosted studio uses its own storage, identity, deployment and recovery controls.
 
-| Check | Observed result |
+## Evidence from this review
+
+| Check | Result or reproducible test |
 | --- | --- |
-| Automated runtime suite | 180 tests passed, zero failures, zero skipped |
-| V8 coverage on Node 24.24.0 | 100% of instrumented lines, branches and functions across all 49 application, CLI, API, backup and local server modules |
-| Blood 0.0.27 | Source checked. Six tests passed natively and the same six passed in the VM |
-| Rebuild | The Clang and LLD 19.1.7 build matched both shipped WebAssembly copies byte for byte |
-| Dependency audit | Three initial findings in the standalone dependency tree. The revised lockfile had zero reported vulnerabilities including development packages |
-| Project lifecycle | Save and history, stale concurrent writes, missing attachments, restored data, backup races, edited geometry and failed review gates tested |
-| Artifacts | 6 concept pages and 20 study pages checked for bookmarks, paper size and preliminary markings. Extracted CLI kit tested independently |
-| Release behavior | Sample release returned exit code 1. Approval, construction authorization and release all remained false |
+| Automated runtime suite | 212 passing, no skips or failures. Node 24.24.0 measured 100% of executable lines, branches and functions in 56 runtime modules. |
+| Software and project decisions | 15 decisions, 86 implementation and configuration paths, 38 source entries including 25 product references across eight phases. All 83 sample findings link to sources. |
+| Application dependencies | Clean npm install without package scripts. No advisories reported by the full npm audit at review time. Review host packages and validation tools separately. |
+| Identity and concurrency | In a 115-request local mutual TLS exercise, two owners used one project identifier. Both concurrent save pairs produced one success and one conflict. All 26 cross-owner file reads returned 404. Zero 5xx responses. |
+| Recovery | The same exercise read 96 requests at concurrency eight, recovered four revisions and two PDFs totaling 847,563 bytes, and verified historical data and isolation. Synthetic identities and a scanner protocol fixture keep this repeatable. The separate ClamD job repeats it across actual process restarts. |
+| Scanner | CI starts ClamD with one disposable benign signature, checks a clean round trip, denial of a marked file, scanner outage and no storage change for failed uploads. This does not measure real malware detection or signature freshness. |
+| Browser | Chromium at 1440 × 960 and 390 × 844. Sheet navigation, source search, keyboard dismissal, save, reload and history passed. Four automated accessibility scans found no violations in those states. Fixed text contrast and accessible names for progress and mobile export. |
+| Exchange | Independent ezdxf reads of template and edited-model R12 output returned the expected 720 × 480 inch footprint. IfcOpenShell validated sample IFC4 schema, EXPRESS rules, units and storey elevations. Strict PDF parsing checked 6 and 20 preliminary pages at 36 × 24 inches. |
+| Engine and distributions | The two Wasm copies match the reviewed digest. The CLI kit is extracted and tested independently. CI checks Blood 0.0.27 source and six VM tests. Sample release exits 1 with approval, construction authority and release all false. |
 
-Node measures the executable program, including transformed React JSX and TypeScript route modules. Its test suite exercises real React components with jsdom, the real Wasm engine, HTTP loopback and isolated SQLite databases. The tests supply browser geometry, image decoding and download behavior. Coverage excludes the compiler, Wasm internals, CSS, configuration, build and verification tooling, dependency code and generated bundles. This is a defensive source and configuration review with regression tests. It provides no independent penetration test, code certification, visual accuracy guarantee or load qualification.
+V8 measures the enumerated JS, transformed JSX and TypeScript runtime, including API, CLI and maintenance commands. It excludes dependencies, compiler and Wasm internals, styles, generated bundles, build and validation scripts, infrastructure and the separately hosted runtime. [CI](.github/workflows/verify.yml) and [the coverage inventory](scripts/coverage.mjs) define the checks. A successful run establishes these test outcomes for its commit. It cannot establish regulatory compliance, independent security assurance, accessibility conformance or peak capacity.
 
-## Issues addressed
+## Acceptance before broader use
 
-| Risk | Change and verification |
-| --- | --- |
-| Unnecessary server runtime and dependency exposure | Bundle a static browser client and dedicated HTTP routes. Remove server component rendering from this distribution. Lock versions, check package integrity and scan dev dependencies too. |
-| Unauthorized project access | Require a password, isolate the authenticated request context, check Host and Origin, enforce same-origin writes and deny unexpected paths. Exercise unauthenticated and cross-owner cases. |
-| Large or malformed bodies | Count actual streamed bytes. Reject malformed UTF-8, false lengths and unsupported formats. Bound archive downloads as well as uploads. |
-| File substitution and unsafe rendering | Bind metadata to stored files, verify hashes on local reads, normalize names, restrict inline PDF use, and escape exported text. Check the gallery allowlist and CAD transformations. |
-| Lost updates and unsafe state | Use conditional inserts, preserve historical field records, and reject stale agent proposals. Correct the project brief form after opening an evidence record. |
-| Private data leaks | Omit hosted configuration, personal art and project records. Limit client errors and CLI diagnostics. Keep gallery output separate from project backups. |
-| Unrecoverable work | Capture committed WAL pages with SQLite's online backup, check integrity and publish without replacement. Exercise restoration of revisions and document bytes. |
-| False confidence in checks | Detect more partial roof and opening conflicts, reject missing design hashes and conflicting evidence, and preserve a blocked construction release. |
+Record the candidate commit, operator, environment, date, evidence location, outstanding risks, responsible reviewer and decision for each row. Keep secrets and logs outside the public repository. A failing prerequisite keeps that deployment closed.
 
-## Release gates still open
-
-1. **Before exposing the service** — Replace the loopback password with managed identity, per-user authorization, session revocation and TLS. Add rate and storage limits, upload scanning, retention and deletion workflows, and tenant-boundary tests. Obtain an independent security review.
-2. **Before institutional use** — Validate the target hardware and supported desktop and mobile browsers, define recovery objectives, schedule encrypted backups, rehearse restoration off-device and monitor availability, disk pressure, rejected writes and restore failures. Load-test realistic document sets.
-3. **Before field reliance** — Have the responsible professionals and authority verify project inputs, applicability, adopted editions and amendments, load paths, engineering calculations, surveying controls, sheet coordination, print scale and required original records. Validate DXF and IFC interoperability in the actual downstream tools. Record changes and recheck the affected work. Maintain the approved construction set independently.
+| Priority | Owner | Required evidence |
+| --- | --- | --- |
+| P0 | Identity and infrastructure | On [the target gateway](docs/DEPLOYMENT.md), verify issuer and client claims, MFA, explicit enrollment, login, refresh, logout, revocation, trust rotation, missing client certificate denial, two real test accounts, scoped agent access and monitor-only readiness. |
+| P0 | Operations | Verify encrypted disks, application service account, scanner updates and age alerts, successful clean upload, harmless marker denial, scanner failure, quota response, protected logs and alert delivery. Confirm [retention and cleanup](docs/STORAGE.md) against preservation obligations. |
+| P0 | Recovery owner | Install and monitor the [backup job](docs/RECOVERY.md), escrow keys separately and restore an off-site vault on another protected host. Confirm approved recovery time and maximum data loss, current access policy and rollback. |
+| P0 | Security reviewer | Independently assess access boundaries, deployment configuration, document handling, build provenance and incident response. Record remediation and retest before exposing the service. |
+| P1 | Product and operations | Test representative project sizes, peak load, sustained writes, scanner latency and recovery on target hardware. Approve limits. Check actual supported browsers, touch, zoom, keyboard and assistive technology with field users. |
+| Per project | Responsible professionals and authority | Confirm jurisdiction, governing dates, amendments, zoning and PUD terms, survey control, geotechnical basis, complete structural and trade design, required releases, inspections and occupancy records. Verify scale, revision and exchange results in the recipient's tools. Maintain the issued set separately. |
 
 ## Reproduce
 
-Use a clean checkout. Run `npm ci --ignore-scripts`, `npm audit --audit-level=low` and `npm run check`. Run `blood test --engine vm` inside `engine`. In a disposable checkout with the native toolchain, run `sh build-engine.sh` and `git diff --exit-code -- engine/fieldwork.wasm public/fieldwork.wasm`. See [the operating guide](OPERATIONS.md) for engineering limits and primary references.
+Use a clean Git checkout on Linux with Node.js 24.24.0, OpenSSL, zip and unzip. Set `BLOODFLOOR_CHANGE_BASE` to the full commit ID immediately preceding the proposed change. Omit it for an inventory-only check.
 
-Review guidance includes [OWASP upload controls](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html), [OWASP request forgery controls](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html) and [GitHub Actions hardening](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions).
+```sh
+npm ci --ignore-scripts --no-audit
+npm audit --audit-level=low
+npm run check
+CHROME_BIN="$(command -v google-chrome)" npm run browser
+python3.12 -m venv /tmp/bloodfloor-qa
+/tmp/bloodfloor-qa/bin/pip install --only-binary=:all: --require-hashes -r test/qa/interchange.txt
+/tmp/bloodfloor-qa/bin/python test/qa/interchange.py
+node test/qa/clamav.mjs
+systemd-analyze verify deploy/bloodfloor-backup.service deploy/bloodfloor-backup.timer
+```
+
+The wheel lock targets CPython 3.12 on x86-64 Linux. The scanner test requires an installed ClamD binary and Unix socket support. Use an isolated test host. CI verifies the Blood tool archive and runs the source checks. To verify the native rebuild separately, use Blood 0.0.27 with Clang and LLD 19 in a disposable checkout. Run `sh build-engine.sh` and `git diff --exit-code -- engine/fieldwork.wasm public/fieldwork.wasm`.
+
+See [security findings](SECURITY.md), [software decisions](STANDARDS.md), [project review procedure](docs/PRODUCT-STANDARDS.md) and [calculation limits](OPERATIONS.md).

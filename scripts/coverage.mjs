@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 // Enumerate runtime sources independently of imports. A new, untested module must
 // fail the build even if the test runner never loaded it.
-const files=globSync(['app/**/*.{ts,jsx}','server/**/*.mjs','scripts/backup.mjs','domain/**/*.js','drawings/**/*.js','*cli.mjs']).sort();
+const files=globSync(['app/**/*.{ts,jsx}','server/**/*.mjs','scripts/backup.mjs','scripts/cleanup.mjs','domain/**/*.js','drawings/**/*.js','*cli.mjs']).sort();
 const tests=globSync(['test/*.test.mjs','*.test.mjs','regression.mjs','test-api.mjs']).sort();
 assert(files.includes('app/client.jsx')&&files.includes('app/api/projects/route.ts'));
 const run=spawnSync(process.execPath,[
