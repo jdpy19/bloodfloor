@@ -19,6 +19,7 @@ Bloodfloor 0.7 uses the same compiled Blood module for the studio, API, command 
 | Log sequence, active ticket order and milestone progress | [history.blood](../engine/history.blood) |
 | Structural reactions, load paths, stress, deflection, thermal loss, power and water | [engineering.blood](../engine/engineering.blood) |
 | Survey placement, clearance, utilities, drainage, terrain and site totals | [civil.blood](../engine/civil.blood) |
+| Neighborhood routes, signed average slopes, lot intersections, areas and layer totals | [development.blood](../engine/development.blood) |
 | Building objects, intersections, rooms, flight geometry, template and takeoffs | [model.blood](../engine/model.blood) |
 | Site envelope, profiles and IFC dimensions | [geometry.blood](../engine/geometry.blood) |
 | Pixel calibration, coordinate transforms and decimal field comparisons | [measurement.blood](../engine/measurement.blood) |
@@ -42,7 +43,9 @@ The offline kit includes [engineering labels](../domain/engineering.json), [temp
 
 ## Contract
 
-[The adapter](../domain/blood.js) checks ABI revision 7 and the release guard on installation. The web client must finish loading the module before opening a project. Offline Node clients can load the same file synchronously. Missing or incompatible modules stop the operation. Keep the entire kit together when copying it. Deploy the host and ABI 7 module together. Saved project and building formats are unchanged. Low-level ABI 6 calls are incompatible.
+[The adapter](../domain/blood.js) checks ABI revision 8 and the release guard on installation. The web client must finish loading the module before opening a project. Offline Node clients can load the same file synchronously. Missing or incompatible modules stop the operation. Keep the entire kit together when copying it. Deploy the host and ABI 8 module together. Legacy projects still open. Older hosts cannot read projects with a development plan.
+
+Development plans use local feet measured east and south. Coordinates on the 0.001 ft input grid are doubled in integer grid units for exact orientation and edge midpoint tests. Shared lot edges are allowed. Crossing, containment and coincident interiors count as overlap. The grid describes numeric precision only. The signed average slope is 100 times the endpoint elevation change divided by the sum of horizontal segment lengths. Retention totals sum individual plan areas, including any overlap. They cannot establish storage, drainage capacity or compliance. See [boundary and comparison tests](../development-analysis.test.mjs).
 
 The host bounds and validates the input shape. It passes numeric arrays as binary64 values, identifiers as UTF-8 bytes, and lengths as element counts. A transfer owns its allocation for one call and frees it on return or exception. Copy outputs before freeing the slice. Reacquire views after calls that can grow memory. Each discipline decodes its own status codes. Never interpret an unknown code as a pass.
 

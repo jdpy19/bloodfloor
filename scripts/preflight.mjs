@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 
 const wasm=readFileSync('engine/fieldwork.wasm');
 assert.deepEqual(wasm,readFileSync('public/fieldwork.wasm'),'Browser and server engines differ.');
-assert.equal(createHash('sha256').update(wasm).digest('hex'),'78f28f362465cfa411437103ef7b1b954197b2d6d91e32dd2d93deedf1e1876d','Rebuild, review and update the expected engine digest.');
+assert.equal(createHash('sha256').update(wasm).digest('hex'),'663106169b3a087d285f27d407f6a5007f12f2f33bc136c075893ba19166a2ec','Rebuild, review and update the expected engine digest.');
 assert(WebAssembly.validate(wasm));
 const module=new WebAssembly.Module(wasm);
 assert.deepEqual(WebAssembly.Module.imports(module),[],'Engine must be self-contained');

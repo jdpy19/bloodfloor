@@ -9,10 +9,10 @@ import {currentModel} from './domain/contract.js';
 
 test('A browser without the Blood module stops before any numerical fallback',()=>{
   const e=blood();
-  assert.equal(e.engine_abi(),7);
-  assert.throws(()=>install({...e,engine_abi:()=>6}),/refresh/);
+  assert.equal(e.engine_abi(),8);
+  assert.throws(()=>install({...e,engine_abi:()=>7}),/refresh/);
   assert.throws(()=>install({...e,rule_release:()=>1}),/refresh/);
-  assert.throws(()=>install({engine_abi:()=>7}),/refresh/);
+  assert.throws(()=>install({engine_abi:()=>8}),/refresh/);
   assert.equal(blood(),e);
   const host=globalThis.process;
   try{

@@ -1,0 +1,196 @@
+namespace fieldwork
+
+// BF-ENGINE. Local feet east and south. The editing grid is 0.001 ft,
+// independent of survey accuracy. Doubling grid units makes exact edge
+// midpoints available for interior tests. At ±100000 ft, a determinant
+// fits in i64, as does a sum of 64 signed area terms (≤ 5.12e18).
+@derive(Copy)
+priv struct DevPoint { x:i64, y:i64 }
+
+priv fn dev_read(raw:[f64], polygon:bool, mut pts:[DevPoint]) -> bool {
+    if raw.len()%2!=0 || pts.len()>64 || raw.len()!=2*pts.len() ||
+        pts.len()<2 || (polygon && pts.len()<3) {return false}
+    for i in 0..pts.len() {
+        let x=raw[2*i]
+        let y=raw[2*i+1]
+        if !(std.f64.abs(x)<=100000.0 && std.f64.abs(y)<=100000.0) {return false}
+        let u=geom_round(x*1000.0)
+        let v=geom_round(y*1000.0)
+        if u/1000.0!=x || v/1000.0!=y {return false}
+        pts[i]=DevPoint{x:u.to_i64()*2,y:v.to_i64()*2}
+    }
+    true
+}
+
+priv fn dev_same(a:DevPoint,b:DevPoint) -> bool {a.x==b.x && a.y==b.y}
+
+priv fn dev_cross(a:DevPoint,b:DevPoint,c:DevPoint) -> i64 {
+    (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+}
+
+priv fn dev_on(a:DevPoint,b:DevPoint,p:DevPoint) -> bool {
+    std.num.min(a.x,b.x)<=p.x && p.x<=std.num.max(a.x,b.x) &&
+    std.num.min(a.y,b.y)<=p.y && p.y<=std.num.max(a.y,b.y) && dev_cross(a,b,p)==0
+}
+
+priv fn dev_straddles(a:DevPoint,b:DevPoint,c:DevPoint,d:DevPoint) -> bool {
+    let u=dev_cross(a,b,c)
+    let v=dev_cross(a,b,d)
+    (u<0 && v>0) || (u>0 && v<0)
+}
+
+// The signed sum also determines which side of a shared line is occupied.
+priv fn dev_twice_area(pts:[DevPoint]) -> i64 {
+    let total:i64=0
+    for i in 0..pts.len() {
+        let a=pts[i]
+        let b=pts[(i+1)%pts.len()]
+        total+=a.x*b.y-a.y*b.x
+    }
+    total
+}
+
+priv fn dev_simple(pts:[DevPoint],polygon:bool) -> i32 {
+    let n=pts.len()
+    for i in 0..n {
+        for j in 0..i {if dev_same(pts[i],pts[j]) {return 2}}
+    }
+    let edges=if polygon {n} else {n-1}
+    for i in 0..edges {
+        let a=pts[i]
+        let b=pts[(i+1)%n]
+        // Adjacent edges may meet but may not double back. Also reject
+        // any T contact, including a vertex in a nonadjacent edge.
+        for k in 0..n {
+            if k!=i && k!=(i+1)%n && dev_on(a,b,pts[k]) {return 3}
+        }
+        for j in (i+2)..edges {
+            let c=pts[j]
+            let d=pts[(j+1)%n]
+            if dev_straddles(a,b,c,d) && dev_straddles(c,d,a,b) {return 3}
+        }
+    }
+    0
+}
+
+// Feature indices: road, sewer, electric, retention, lot, grade.
+// Measure horizontal route length and signed average percent change in
+// drawing order. Neither a gravity flow test nor a retention volume model.
+@export("development_feature")
+pub fn development_feature(kind:i32,raw:[f64],start:f64,end:f64,mut out:[f64]) -> i32 {
+    let polygon=kind==3 || kind==4
+    let n=raw.len()/2
+    let data:[DevPoint;64]=[DevPoint{x:0,y:0};64]
+    if kind<0 || kind>5 || out.len()!=3 || n>64 || !dev_read(raw,polygon,mut data[..n]) {return 1}
+    let status=dev_simple(data[..n],polygon)
+    if status!=0 {return status}
+    std.slice.fill(mut out,std.f64.NAN)
+    if polygon {
+        let area=dev_twice_area(data[..n])
+        if area==0 {return 3}
+        out[0]=std.f64.abs(area.to_f64())/8000000.0
+    } else {
+        let run=0.0
+        for i in 1..n {
+            let dx=(data[i].x-data[i-1].x).to_f64()
+            let dy=(data[i].y-data[i-1].y).to_f64()
+            run+=std.f64.sqrt(dx*dx+dy*dy)
+        }
+        out[1]=run/2000.0
+        if (kind==1 || kind==5) && start.is_finite() && end.is_finite() {
+            out[2]=slope(start,end,out[1])
+        }
+    }
+    0
+}
+
+priv fn dev_midpoint_inside(a:DevPoint,b:DevPoint,ring:[DevPoint],same_winding:bool) -> bool {
+    let p=DevPoint{x:(a.x+b.x)/2,y:(a.y+b.y)/2}
+    let state=false
+    for j in 0..ring.len() {
+        let c=ring[j]
+        let d=ring[(j+1)%ring.len()]
+        if dev_on(c,d,p) {
+            // The midpoint lies on the interior of a coincident segment.
+            // Adjacent lots occupy opposite sides, identical lots do not.
+            let forward=(b.x-a.x)*(d.x-c.x)+(b.y-a.y)*(d.y-c.y)>0
+            return forward==same_winding
+        }
+        if (c.y>p.y)!=(d.y>p.y) && (dev_cross(c,d,p)>0)==(d.y>c.y) {state=!state}
+    }
+    state
+}
+
+// Proper crossings imply interior overlap. Otherwise split each edge at
+// every touching vertex. Between successive contacts a midpoint represents
+// the entire open segment, even in concave parcels and inscribed polygons.
+priv fn dev_enters(src:[DevPoint],ring:[DevPoint],same_winding:bool) -> bool {
+    for i in 0..src.len() {
+        let a=src[i]
+        let b=src[(i+1)%src.len()]
+        while !dev_same(a,b) {
+            let stop=b
+            for j in 0..ring.len() {
+                let c=ring[j]
+                let d=ring[(j+1)%ring.len()]
+                if dev_straddles(a,b,c,d) && dev_straddles(c,d,a,b) {return true}
+                if !dev_same(a,c) && dev_on(a,stop,c) {stop=c}
+            }
+            if dev_midpoint_inside(a,stop,ring,same_winding) {return true}
+            a=stop
+        }
+    }
+    false
+}
+
+// Called after each lot passes development_feature and the host filters
+// disjoint bounding boxes. Invalid frames conservatively signal conflict.
+@export("development_overlap")
+pub fn development_overlap(left:[f64],right:[f64]) -> bool {
+    let a:[DevPoint;64]=[DevPoint{x:0,y:0};64]
+    let b:[DevPoint;64]=[DevPoint{x:0,y:0};64]
+    let n=left.len()/2
+    let m=right.len()/2
+    if n>64 || m>64 || !dev_read(left,true,mut a[..n]) || !dev_read(right,true,mut b[..m]) {return true}
+    let same=(dev_twice_area(a[..n])>0)==(dev_twice_area(b[..m])>0)
+    dev_enters(a[..n],b[..m],same) || dev_enters(b[..m],a[..n],same)
+}
+
+// A rollup of measured features, independent of which layers are visible.
+// Retention is the sum of plan areas, not storage capacity or a union.
+@export("development_summary")
+pub fn development_summary(rows:[f64],mut out:[f64]) -> i32 {
+    if rows.len()%3!=0 || out.len()!=6 {return 1}
+    std.slice.fill(mut out,0.0)
+    for i in 0..(rows.len()/3) {
+        let kind=rows[3*i]
+        let value=rows[3*i+1]
+        let linked=rows[3*i+2]
+        if !eng_numeric(kind,0.0,5.0,true) || !value.is_finite() || value<=0.0 || !(linked==0.0 || linked==1.0) {return 1}
+        if kind<4.0 {out[kind.to_u64()]+=value}
+        if kind==4.0 {out[4]+=1.0;out[5]+=linked}
+    }
+    0
+}
+
+test "development area, shared edges and containment" {
+    let out:[f64;3]=[0.0;3]
+    let lot:[f64;8]=[0.0,0.0,10.0,0.0,10.0,10.0,0.0,10.0]
+    assert development_feature(4,lot,0.0,0.0,mut out)==0
+    assert out[0]==100.0 && out[1].is_nan() && out[2].is_nan()
+    assert development_overlap(lot,lot)
+    assert !development_overlap(lot,[10.0,0.0,11.0,0.0,10.0,10.0])
+    assert development_overlap(lot,[10.0,0.0,0.0,0.0,10.0,10.0])
+    assert development_feature(2,[0.0,0.0,1.0,1.0,0.0,1.0,1.0,0.0],0.0,0.0,mut out)==3
+}
+
+test "development signed average slope and missing elevations" {
+    let out:[f64;6]=[0.0;6]
+    let route:[f64;6]=[0.0,0.0,3.0,4.0,8.0,4.0]
+    assert development_feature(1,route,711.0,710.0,mut out[..3])==0
+    assert out[0].is_nan() && out[1]==10.0 && out[2]== -10.0
+    assert development_feature(5,route,std.f64.NAN,710.0,mut out[..3])==0
+    assert out[2].is_nan()
+    assert development_summary([1.0,10.0,0.0,4.0,100.0,1.0],mut out)==0
+    assert out[1]==10.0 && out[4]==1.0 && out[5]==1.0
+}

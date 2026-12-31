@@ -17,6 +17,7 @@ import {modelTypes} from '../domain/model.js';
 import Standards from './standards';
 import {standardsFor,standardsReview} from '../domain/standards.js';
 import Workspace,{destinations} from './workspace';
+import Development from './development';
 import {coord,currentModel,withCoord} from '../domain/contract.js';
 import {previewProposal} from '../domain/proposals.js';
 import {checkProject,publicReview} from '../domain/review.js';
@@ -35,7 +36,7 @@ const pictures={
   issue:<TriangleAlert className="warn"/>,complete:<CircleCheck className="recorded"/>,pending:<CircleDashed/>,
   history:<History/>,terminal:<SquareTerminal/>,book:<BookOpen/>,info:<Info/>,arrow:<ArrowUpRight/>,model:<SlidersHorizontal/>,
   checks:<ShieldCheck/>,stage:<ClipboardList/>,close:<X/>,plus:<Plus/>,house:<House/>,clock:<Clock3/>,scan:<ScanLine/>,
-  cad:<PenTool/>,bim:<Building2/>,hardhat:<HardHat/>,json:<FileJson/>,code:<CodeXml/>
+  cad:<PenTool/>,bim:<Building2/>,hardhat:<HardHat/>,json:<FileJson/>,code:<CodeXml/>,neighborhood:<Map/>
 };
 const clone=val=>structuredClone(val),pretty=val=>JSON.stringify(val,null,2);
 const day=projectDay;
@@ -54,6 +55,9 @@ function checkedFile(kind,file){
 }
 function uploadFile(file){
   return api('files?name='+encodeURIComponent(file.name),{method:'POST',headers:{...headers,'Content-Type':file.type},body:file});
+}
+function parcelPatch(input,{width,depth}){
+  return JSON.parse(describe('studio_parcel',{lot:readParcel(input),width,depth}));
 }
 function saveAs(name,text,type='application/json'){
   const href=URL.createObjectURL(new Blob([text],{type}));const link=document.createElement('a');
@@ -80,6 +84,7 @@ export default function Studio(){
   const go=value=>{if(!busy)send('go',value)};
   const [rotate,setRotate]=useState(0);
   const [err,error]=useState(''),[toast,note]=useState(''),[busy,setBusy]=useState(false);
+  const [drawing,setDrawing]=useState(false);
   const [undo,U]=useState([]),[redo,R]=useState([]),[projects,P]=useState([]),[revs,H]=useState([]),[comparison,cmp]=useState(null);
   const [finding,F]=useState(null),[task,T]=useState(null),[form,update]=useState({}),[text,setText]=useState(''),[upload,setUpload]=useState(null),[draftPatch,setPatch]=useState(null);
   const [measures,setMeasures]=useState({});
@@ -163,8 +168,8 @@ export default function Studio(){
     return()=>{valid=false};
   },[d,key,stampKey.key]);
   useEffect(()=>{
-    function before(e){if(dirty){e.preventDefault();e.returnValue=''}}
-    function keys(e){if(stampKey.key!==key||!ready||busy||dialog||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return;
+    function before(e){if(dirty||drawing){e.preventDefault();e.returnValue=''}}
+    function keys(e){if(stampKey.key!==key||!ready||busy||drawing||dialog||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return;
       if(e.ctrlKey||e.metaKey){
         if(e.key==='s'){e.preventDefault();dialogOpen('save')}
         if(e.key.toLowerCase()==='z'){e.preventDefault();moveHistory(!e.shiftKey)}
@@ -175,11 +180,32 @@ export default function Studio(){
   });
   const openList=()=>{open('projects');api('projects').then(P).catch(e=>error(e.message))};
   const openHistory=()=>work(async()=>{H(rev?await api('projects?id='+project+'&history'):[]);open('history')});
+  async function append(id,base,data,reason){
+    const result=await api('projects',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id,base,data,reason})});
+    P(rows=>[{...result,title:data.name},...rows.filter(row=>row.project!==id)]);
+    return result;
+  }
   async function save(){
     const id=project==='sample'?crypto.randomUUID():project;
-    const reason=text.trim();
-    const result=await api('projects',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id,base:rev,data:d,reason})});
+    const result=await append(id,rev,d,text.trim());
     setProject(id);setRev(result.rev);setSaved(d);U([]);R([]);close();message('Revision '+result.rev+' saved privately');
+  }
+  // BF-DEVELOPMENT. Copy the local boundary once. A later sketch edit
+  // cannot shift a home's placement, evidence or geographic coordinates.
+  function createHome(lot){
+    if(!confirm('Save a new template home on a copy of '+lot.name+'? Check placement and fit in the home project. Later lot edits stay separate. Save the neighborhood revision to keep the link.'))return;
+    work(async()=>{
+      const id=crypto.randomUUID();
+      const title=lot.name+' · Home · '+d.development.name;
+      const home=starter(title.length<=90?title:lot.name+' · '+id.slice(0,6),false);
+      Object.assign(home.p,parcelPatch(JSON.stringify(lot.points),home.p));
+      home.p.risers=16;
+      validate(home);
+      await append(id,0,home,'Initial home concept');
+      const features=d.development.features.map(f=>f.id===lot.id?{...f,project:id}:f);
+      edit({...d,development:{...d.development,features}});
+      message('Home created. Save this revision to keep the lot link.');
+    });
   }
   async function record(){
     const {details,error,review}=JSON.parse(describe('studio_record',{
@@ -262,7 +288,7 @@ export default function Studio(){
         });
       }
       case 'parcel':return view({text},{apply:submit(()=>{
-        const patch=JSON.parse(describe('studio_parcel',{lot:readParcel(text),width:d.p.width,depth:d.p.depth}));
+        const patch=parcelPatch(text,d.p);
         const nd=validate(replaceDimensions(d,patch));
         if(!engine(nd).lot.valid)throw Error('Check for overlapping edges or a self-intersecting parcel.');
         edit(nd);select(1);close();
@@ -295,7 +321,7 @@ export default function Studio(){
     }
   }
   return <div className="app" inert={stampKey.key!==key?true:undefined}>
-   {nativeView('studio_layout',{...historyState,busy,tab,stage,panel,sheet,log,sidebar,showTools,dirty,custom,sample:d.sample,name:d.name,location:d.location},{
+   {nativeView('studio_layout',{...historyState,busy:busy||drawing,tab,stage,panel,sheet,log,sidebar,showTools,dirty,custom,sample:d.sample,name:d.name,location:d.location},{
      go,open,dialog:dialogOpen,list:openList,history:openHistory,sidebar:()=>send('menu',true),hide:()=>send('menu',false),concept:()=>go('concept'),
      panel:showPanel,stage:chooseStage,collapse:()=>send('collapse'),undo:()=>moveHistory(true),redo:()=>moveHistory(false)
    },{...pictures,
@@ -303,7 +329,9 @@ export default function Studio(){
     'body-model':<Inspector key={sheet+'-'+part} {...{d,report,part,setPart:choosePart,sheet,change,showPanel}} openCheck={inspect} open={dialogOpen}/>,
     'body-checks':<Findings hash={hash} report={report} openCheck={inspect}/>,
     'body-stage':<Milestones go={go} key={stage} open={dialogOpen} {...{d,log,stage,chooseStage,taskOpen,select}}/>,
-    workspaceBody:<Workspace key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
+    workspaceBody:<Workspace key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy||drawing} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
+      development={<Development {...{project,projects,busy}} value={d.development} lock={setDrawing} change={development=>edit({...d,development})}
+        onCreate={createHome} onOpen={id=>window.open('/?project='+id+'&view=concept','_blank','noopener')}/>}
       record={id=>{const stage=stages.find(s=>s.tasks.some(t=>t.id===id));taskOpen(stage.tasks.find(t=>t.id===id))}} upload={uploadFile}/>
    })}
    {dialog&&<Modal key={dialog} title={caption} close={close} busy={busy}>{err&&<div className="error" role="alert">{err}</div>}{contents()}</Modal>}

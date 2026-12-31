@@ -277,6 +277,7 @@ pub fn workspace_view(packet:[u8],mut dst:[u8]) -> i32 {
     ws_revision(mut ui,root,locked)
     match tab {
         "overview" => ui_slot(mut ui,"overview"),
+        "development" => ui_slot(mut ui,"development"),
         "code" => ui_slot(mut ui,"code"),
         "model" => {
             ui_open(mut ui,"div","wsHint")

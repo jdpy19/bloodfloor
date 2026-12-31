@@ -23,6 +23,12 @@ npm start
 
 Open [the local studio](http://127.0.0.1:4173/) as **studio** with the password you entered. Use a unique random password of 20–128 printable ASCII characters without spaces. The server listens on IPv4 loopback. Use this numeric address, including the port. Keep it off shared networks and reverse proxies. After stopping it, run `unset BLOODFLOOR_PASSWORD`. Choose a new password at restart to rotate access. The program does not store the password.
 
+### Neighborhoods and planned unit developments
+
+Open **Neighborhood** in the sidebar or under **Project tools**. Inspect the 28-lot example, then choose **Use example** to edit it or **Start blank** for your own plan. Toggle lots, roads, sewer, electric, grade and retention independently. Pick a feature on the map or search the list. **Draw** accepts map points or typed east and south offsets in feet.
+
+Select a lot and choose **Create home** to save a new project with a copy of its local boundary. You can also use **Edit feature** to link an existing project. **Save revision** keeps the link in the neighborhood. **Open home** opens the latest saved house in another tab. Each project keeps its own history. See [working with a development](OPERATIONS.md#working-with-a-development) for measurement conventions, limits and recovery.
+
 ### Codes and ordinances
 
 Click the project title and enter the proposed house latitude and longitude in the brief. Open **Standards → Codes & ordinances** to see candidate sources for Indiana, Hamilton or Marion County, and the mapped municipality or planning area. Verify the office and local amendments before relying on a checklist. Search for `sewer` to compare connection requirements with development rules. The [import guide](docs/REGULATIONS.md) explains how to archive PDFs privately and add another jurisdiction to the public reference index.

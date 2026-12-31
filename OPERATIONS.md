@@ -13,6 +13,31 @@ Bloodfloor is a residential design and review studio. Each owner works in a sepa
 7. **Save revision** persists a snapshot. Undo and redo affect the draft only. Restore an earlier snapshot to a draft, then save a new revision. Concurrent saves against an older revision return a conflict. Export a backup before switching away from an unsaved draft. Private JSON backups contain references to files in the original account, with no embedded file bytes.
 8. At handover, export the private report and archive the agency records, signed construction set, amendments and actual field records separately. Retain any required paper set. Fieldwork has no permit submission, automatic source updates, seal validation or agency synchronization.
 
+## Working with a development
+
+Each studio project can carry one neighborhood plan alongside its house. Use a dedicated project for a development if its evidence needs to stay separate. Open **Neighborhood** from the concept sidebar or **Project tools**. A project without a plan shows a read-only example. Inspect it freely. **Start blank** creates an empty draft, and **Use example** copies the synthetic plan. Rename the plan with the pencil next to its title. The project picker still uses the project brief name.
+
+1. Choose a feature type and **Draw**. Place points in order or choose **Enter coordinates** before placing the first point. The map snaps to whole feet. The editor accepts up to three decimals. Use a common origin with positive X east and positive Y south. Drag to pan. Use the zoom controls to inspect a selection or fit the plan.
+2. Use **Finish drawing** to check coordinates and add a name, measurements and notes. Record sources, date and datum in notes. Keep unknown measurements empty. The editor closes polygons automatically. It rejects crossings, repeated corners, backtracking and overlapping lot interiors. Lots may share an edge.
+3. Use **Add to plan** or **Apply changes**. Toggle layers to isolate systems or filter the list to find an asset. Layer totals always include hidden features. The review is preliminary. Obtain a coordinated survey and qualified civil and utility review before relying on it.
+4. Select a lot. **Create home** immediately saves an independent template house with a one-time local parcel copy and a suggested placement. Verify the placement, dimensions, setbacks and geographic location in that project. Only parcels supported by the home editor can be copied, including width and depth of 20–20,000 ft. Alternatively, **Edit feature → Home project** links an existing saved project without changing it. A home may appear once in a plan.
+5. **Save revision** on the parent project to keep the plan and its links. **Open home** opens the latest saved revision in a new tab. Neither direction synchronizes future boundary or building edits. Deleting a lot, undoing a link or discarding a draft leaves the home in Projects.
+
+| Layer | Measurement and limitation |
+| --- | --- |
+| Lots | Plan area and an optional pad elevation. A sketch cannot establish a surveyed boundary or building fit. |
+| Roads | Horizontal centerline length and optional width. Unknown widths use a symbolic line. |
+| Sewer | Horizontal length and signed average slope from the first invert to the last. Negative values fall in drawing order. |
+| Electric | Horizontal route length. Excludes vertical runs and slack. |
+| Grade | Signed average percent change between elevations on one datum along the drawn route. Local grades may differ. |
+| Retention | Summed polygon areas, counting overlap. Enter planned and required volumes in cubic feet from a separate study. No capacity is inferred from area. |
+
+The optional `development` object holds a name and up to 256 features. Each has a stable ID, kind, name, notes and 2–64 local points within ±100,000 ft. Polygons need at least three corners. These are software limits. Complex intersecting bounding boxes also have a processing budget. The entire project save request must fit in 1,500,000 bytes. Large models or field registers share that limit.
+
+**Revision and recovery.** Changing the plan changes the parent design reference, so review earlier evidence again. Compare or restore a prior revision through History. Saved revisions remain intact. A private project backup includes the sketch, notes and linked project IDs. It omits the linked projects and attachment bytes. Back up the full database for recovery. An imported link without a matching project in the active workspace shows as unavailable. Relink it explicitly.
+
+**Upgrade.** Deploy the JavaScript and ABI 8 Wasm together. Existing projects without a plan keep their previous design references. Back up before upgrading. Older versions cannot open snapshots containing a development. Keep an ABI 8 reader or restore the pre-upgrade database into a separate location for rollback.
+
 ## Check the basis for a finding
 
 Open **Standards** and search for a check ID, reference, clause or publisher. Choose the stage and select **Linked to open findings**. For example, expand `IN-STAIRS` to see the proposed comparison, exceptions and evidence to collect. Use **Full register** to archive all references with the project review, including unresolved items. Protect this export as project information.

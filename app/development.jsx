@@ -1,0 +1,280 @@
+'use client';
+import {useState,useMemo,useEffect,useRef} from 'react';
+import {Search,SquarePen,Plus,Minus,Scan,Undo2,Check,House,ChevronRight,Eye,EyeOff,Focus} from 'lucide-react';
+import {sampleDevelopment,emptyDevelopment,developmentLimits,validateDevelopment} from '../domain/development.js';
+import {analyzeFeature,summarizeDevelopment} from '../domain/developmentAnalysis.js';
+import DevelopmentEditor from './development-editor.jsx';
+import './development.css';
+
+const layers={
+  lot:{label:'Lots',color:'#447965',fields:{padZ:null,project:null}},
+  road:{label:'Roads',color:'#636b6a',fields:{width:null}},
+  sewer:{label:'Sewer',color:'#843a70',fields:{startZ:null,endZ:null}},
+  electric:{label:'Electric',color:'#a85a05',fields:{}},
+  grade:{label:'Grade',color:'#85633b',fields:{startZ:null,endZ:null}},
+  retention:{label:'Retention',color:'#146f8c',fields:{storage:null,required:null}}
+};
+const polygon=k=>k==='lot'||k==='retention';
+const kinds=Object.keys(layers);
+const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:1,maximumSignificantDigits:3,roundingPriority:'morePrecision'});
+const blank=[[0,0],[1000,700]];
+function extent(points){
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+  const left=Math.min(...xs),top=Math.min(...ys),right=Math.max(...xs),bottom=Math.max(...ys);
+  return {x:(left+right)/2,y:(top+bottom)/2,width:right-left,height:bottom-top};
+}
+function frame(points,padding){
+  const {x,y,width,height}=extent(points);
+  const size=Math.max(width,height*1.45,1)*padding;
+  return {x,y,size};
+}
+function Layers({plan,hidden,toggle,locked}){
+  const totals=useMemo(()=>summarizeDevelopment(plan),[plan]);
+  const grade=plan.features.filter(f=>f.kind==='grade').length;
+  const counts={lot:totals.lots+' · '+totals.linked+' linked',grade:grade+' runs',retention:number.format(totals.retention)+' ft²'};
+  return <div className="devLayers" role="group" aria-label="Map layers">
+    {kinds.map(kind=>{
+      const {color,label}=layers[kind],off=hidden.includes(kind);
+      return <button key={kind} disabled={locked} aria-pressed={!off}
+        onClick={()=>toggle(kind)} title={off?'Show '+label:'Hide '+label}>
+        <span><i style={{background:color}}/>{label}{off?<EyeOff/>:<Eye/>}</span>
+        <strong>{counts[kind]??number.format(totals[kind])+' ft'}</strong>
+      </button>;
+    })}
+  </div>;
+}
+
+// The sketch is in a single local plane. Only display transforms and labels
+// are computed here. Blood measures the original unrounded coordinates.
+function Shape({feature,active,unit}){
+  const {points,kind,name,project,padZ,width}=feature;
+  const {color}=layers[kind];
+  const {x,y,width:w,height:h}=extent(points);
+  const font=unit*16;
+  const ink=active?'#083e34':color;
+  const size=Math.min(w/Math.max(4,name.length*.62),h/4,font);
+  const road=kind==='road';
+  const dash={sewer:'10 4',electric:'2 5',grade:'12 6 2 6'};
+  const label=project?'Linked':padZ===null?'Pad —':number.format(padZ)+' ft';
+  const {slope}=useMemo(()=>analyzeFeature(feature),[feature]);
+  return <g data-feature={feature.id} className={active?'isPicked':''}>
+    <title>{name}</title>
+    {polygon(kind)?<>
+      <polygon points={points.join(' ')} fill={kind==='lot'?(active?'#b1dbc3':'#e2ecdc'):'url(#basin)'}
+        stroke={ink} vectorEffect="non-scaling-stroke" strokeWidth={active?3:1.2}/>
+      {size>unit*9&&<text x={x} y={y} fontSize={size} fill={kind==='lot'?'#254e3e':'#125d76'} textAnchor="middle" fontWeight="700">
+        {name}
+        {kind==='lot'&&<tspan x={x} dy="1.3em" fontSize={size*.82} fontWeight="550">{label}</tspan>}
+      </text>}
+    </>:<g fill="none" strokeLinejoin="round" strokeLinecap="round">
+      {road&&<><polyline points={points.join(' ')} stroke={ink} strokeWidth={(width??unit*5)+unit*3}/>
+        <polyline points={points.join(' ')} stroke={active?'#678982':'#929996'} strokeWidth={width??unit*5}/></>}
+      <polyline points={points.join(' ')} stroke={road?'white':ink} strokeWidth={active?4:road?1.5:2.6}
+        strokeDasharray={dash[kind]??'7 6'} vectorEffect="non-scaling-stroke"/>
+      {!road&&points.map(([a,b],i)=><circle key={i} cx={a} cy={b} r={unit*(active?5:3)}
+        fill="white" stroke={ink} strokeWidth={unit*2}/>)}
+      {slope!==null&&<text x={points[0][0]} y={points[0][1]-unit*9} fontSize={font} fill={ink} fontWeight="700"
+        stroke="#f3f5ec" strokeWidth={unit*5} paintOrder="stroke">{number.format(slope)}%</text>}
+      <polyline points={points.join(' ')} stroke="transparent" strokeWidth="12" vectorEffect="non-scaling-stroke"/>
+    </g>}
+  </g>;
+}
+function PlanMap({plan,features,selected,select,sketch,plot,preview,locked}){
+  const [view,setView]=useState(null);
+  const drag=useRef(null);
+  const full=useMemo(()=>frame(plan.features.length?plan.features.flatMap(f=>f.points):blank,1.18),[plan]);
+  const {x,y,size}=view??full;
+  const unit=size/1050,height=size/1.45;
+  const step=10**Math.floor(Math.log10(size/6));
+  const scale=step*(size/step>=20?2:1);
+  const draft=preview??sketch?.points;
+  const ordered=features.slice().sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind));
+  function zoom(factor){setView({x,y,size:Math.max(.01,Math.min(500000,size*factor))})}
+  function down(event){
+    if(event.button!==0)return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current={x:event.clientX,y:event.clientY,scale:event.currentTarget.getScreenCTM().a,
+      id:event.target.closest('[data-feature]')?.dataset.feature,cx:x,cy:y};
+  }
+  function move(event){
+    const d=drag.current;
+    if(!d)return;
+    const dx=event.clientX-d.x,dy=event.clientY-d.y;
+    if(Math.abs(dx)+Math.abs(dy)>5){
+      d.moved=true;
+      setView({x:d.cx-dx/d.scale,y:d.cy-dy/d.scale,size});
+    }
+  }
+  function up(event){
+    const d=drag.current;
+    drag.current=null;
+    if(!d||d.moved)return;
+    if(sketch){
+      const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(event.currentTarget.getScreenCTM().inverse());
+      plot([Math.round(p.x),Math.round(p.y)]);
+    }else if(!locked)select(d.id);
+  }
+  return <div className="devCanvas">
+    <svg className="devDrawing" viewBox={[x-size/2,y-height/2,size,height].join(' ')}
+      role="img" aria-label="Neighborhood site plan. Use the feature list for details."
+      data-draw={!!sketch} onPointerDown={down} onPointerUp={up} onPointerMove={move} onPointerCancel={()=>{drag.current=null}}>
+      <defs>
+        <pattern id="devGrid" patternUnits="userSpaceOnUse" width={scale/2} height={scale/2}>
+          <path d={'M0 '+scale/2+'V0H'+scale/2} fill="none" stroke="#cfdad0" strokeWidth={unit}/>
+        </pattern>
+        <pattern id="basin" width={unit*10} height={unit*10} patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+          <rect width={unit*10} height={unit*10} fill="#c0e4eb"/>
+          <path d={'M0 0V'+unit*10} stroke="#81bdcd" strokeWidth={2*unit}/>
+        </pattern>
+      </defs>
+      <rect x={x-size*3} y={y-size*3} width={size*6} height={size*6} fill="url(#devGrid)"/>
+      {ordered.map(f=><Shape key={f.id} feature={f} active={selected?.id===f.id} unit={unit}/>)}
+      {draft&&<g stroke="#094537" strokeWidth={unit*3}>
+        <polyline points={draft.join(' ')} fill="none" strokeDasharray={unit*7}/>
+        {draft.map(([a,b],i)=><circle key={i} cx={a} cy={b} r={unit*5} fill="white"/>)}
+      </g>}
+      <g transform={'translate('+(x-size*.47)+' '+(y+height*.465)+')'} pointerEvents="none">
+        <rect x={-8*unit} y={-28*unit} width={Math.max(scale,95*unit)+16*unit} height={37*unit} rx={4*unit} fill="#fff" opacity=".94"/>
+        <path d={'M0 '+(-5*unit)+'V0H'+scale+'v'+(-5*unit)} stroke="#324e48" strokeWidth={unit*2} fill="none"/>
+        <text fontSize={unit*15} y={-9*unit} fill="#29463d">{scale} ft</text>
+      </g>
+    </svg>
+    <div className="devNorth" aria-hidden="true">N<svg viewBox="0 0 24 32"><path d="M12 0 1 30 12 23Z" fill="currentColor"/><path d="M12 0 23 30 12 23Z" fill="#a5bbb2"/></svg></div>
+    <div className="devZoom">
+      <button aria-label="Zoom in" onClick={()=>zoom(.65)}><Plus/></button>
+      <button aria-label="Zoom out" onClick={()=>zoom(1.5)}><Minus/></button>
+      <button aria-label="Fit plan" onClick={()=>setView(null)}><Scan/></button>
+      {selected&&<button aria-label="Zoom to selection" title="Zoom to selection" onClick={()=>setView(frame(selected.points,1.8))}><Focus/></button>}
+    </div>
+  </div>;
+}
+
+function FeatureIndex({features,select,query,search,filter,setFilter}){
+  const rows=features.filter(f=>(!filter||f.kind===filter)&&(f.name+' '+layers[f.kind].label).toLowerCase().includes(query.toLowerCase().trim()));
+  return <div className="devIndex">
+    <div className="devFind">
+      <label><Search/><input aria-label="Find a lot or utility" placeholder="Find a lot or utility" type="search"
+        value={query} onChange={e=>search(e.target.value)}/></label>
+      <select aria-label="Filter feature list" className="control" value={filter} onChange={e=>setFilter(e.target.value)}>
+        <option value="">All visible layers</option>
+        {kinds.map(k=><option key={k} value={k}>{layers[k].label}</option>)}
+      </select>
+    </div>
+    {!rows.length&&<p>No matching features on visible layers.</p>}
+    {kinds.map(kind=>{
+      const group=rows.filter(f=>f.kind===kind);
+      return group.length>0&&<section key={kind}>
+        <h4>{layers[kind].label} · {group.length}</h4>
+        {group.map(f=>{
+          const {area,length,slope}=analyzeFeature(f);
+          const summary=area!==null?number.format(area)+' ft²':number.format(length)+' ft';
+          return <button key={f.id} onClick={()=>select(f.id)}>
+            <span>{f.name}</span>{f.project&&<House aria-label="Linked home"/>}
+            <small>{slope===null?summary:number.format(slope)+'%'}</small><ChevronRight/>
+          </button>;
+        })}
+      </section>;
+    })}
+  </div>;
+}
+
+function Rename({plan,finish}){
+  const [name,set]=useState(plan.name),[error,fail]=useState('');
+  return <form className="devRename" onSubmit={e=>{
+    e.preventDefault();
+    try{finish(validateDevelopment({...plan,name:name.trim()}))}catch(err){fail(err.message)}
+  }}>
+    <input aria-label="Development name" className="control" required maxLength={developmentLimits.name}
+      value={name} onChange={e=>set(e.target.value)}/>
+    <button className="primary">Rename</button>
+    <button type="button" className="outline" onClick={()=>finish(plan)}>Cancel</button>
+    {error&&<p role="alert">{error}</p>}
+  </form>;
+}
+
+export default function Development({value,project,projects,change,lock,busy,onCreate,onOpen}){
+  const example=useMemo(sampleDevelopment,[]);
+  const plan=value??example;
+  const [hidden,hide]=useState([]),[id,pick]=useState(),[kind,choose]=useState('lot');
+  const [sketch,draw]=useState(null),[draft,setDraft]=useState(null),[preview,show]=useState(null);
+  const [renaming,rename]=useState(false),[editing,onEditing]=useState(false);
+  const [query,search]=useState(''),[filter,setFilter]=useState('');
+  const [problem,warn]=useState('');
+  const rail=useRef(null);
+  const locked=!!(sketch||draft||editing||renaming);
+  useEffect(()=>{lock(locked);return()=>lock(false)},[locked,lock]);
+  const features=useMemo(()=>plan.features.filter(f=>!hidden.includes(f.kind)),[plan,hidden]);
+  const selected=features.find(f=>f.id===id);
+  const current=draft??selected;
+  function select(next){
+    pick(next);
+    rail.current.scrollTop=0;
+  }
+  function update(next){
+    setDraft(null);show(null);
+    const others=plan.features.filter(f=>f.id!==id);
+    const features=next&&selected?plan.features.map(f=>f.id===id?next:f):next?[...others,next]:others;
+    change({...plan,features});
+    select(next?.id);
+  }
+  function begin(){
+    select(null);
+    hide(hidden.filter(k=>k!==kind));
+    draw({kind,points:[]});
+  }
+  function plot(p){
+    if(sketch.points.length>=developmentLimits.points){warn('Use up to 64 points.');return}
+    if(p.some(v=>Math.abs(v)>developmentLimits.coordinate)){warn('Choose a point within 100,000 ft of the origin.');return}
+    warn('');
+    draw({...sketch,points:[...sketch.points,p]});
+  }
+  function finish(manual){
+    const points=manual?Array.from({length:polygon(kind)?3:2},()=>[null,null]):sketch.points;
+    setDraft({kind,points,id:'',name:'',notes:'',...layers[kind].fields});
+    show(manual?null:points);
+    draw(null);warn('');
+  }
+  return <section className="development" aria-label="Neighborhood plan" inert={busy?true:undefined}>
+    <div className="devHead">
+      {renaming?<Rename plan={plan} finish={next=>{change(next);rename(false)}}/>:<div>
+        <span className="caps">{value?'Neighborhood / PUD':'Example neighborhood'}</span>
+        <h2>{plan.name}{value&&<button disabled={locked} className="icon" aria-label="Rename development" onClick={()=>rename(true)}><SquarePen/></button>}</h2>
+      </div>}
+      {!value?<div className="wsRow">
+        <button className="outline" onClick={()=>{select(null);hide([]);search('');setFilter('');change(emptyDevelopment())}}>Start blank</button>
+        <button className="primary" onClick={()=>change(example)}>Use example</button>
+      </div>:sketch?<div className="wsRow">
+        <button className="outline" disabled={!sketch.points.length} aria-label="Undo point"
+          onClick={()=>{warn('');draw({...sketch,points:sketch.points.slice(0,-1)})}}><Undo2/></button>
+        <button className="outline" onClick={()=>{warn('');draw(null)}}>Cancel</button>
+        <button className="primary" disabled={sketch.points.length<(polygon(kind)?3:2)} onClick={()=>finish(false)}><Check/>Finish drawing</button>
+      </div>:!locked&&<div className="wsRow">
+        <select className="control" aria-label="Feature type" value={kind} onChange={e=>choose(e.target.value)}>
+          {kinds.map(k=><option key={k} value={k}>{layers[k].label}</option>)}
+        </select>
+        <button className="primary" disabled={plan.features.length>=developmentLimits.features} onClick={begin}><Plus/>Draw</button>
+      </div>}
+    </div>
+    {sketch?<div className="devInstructions" role="status">
+      <span>{problem||'Tap the map to place points in order. Drag to pan. Snaps to whole feet.'} · {sketch.points.length} points</span>
+      <button className="textlink" disabled={!!sketch.points.length} onClick={()=>finish(true)}>Enter coordinates</button>
+    </div>:<Layers {...{plan,hidden,locked}} toggle={k=>{
+      if(selected?.kind===k)select(null);
+      hide(hidden.includes(k)?hidden.filter(x=>x!==k):[...hidden,k]);
+    }}/>}
+    <div className="devBoard">
+      <PlanMap key={String(!!value)} {...{plan,features,selected,select,sketch,plot,preview,locked}}/>
+      <aside ref={rail} className="devRail" aria-label="Plan features">
+        {current?<DevelopmentEditor key={current.id||current.kind} feature={current} readOnly={!value}
+          {...{plan,project,projects,onOpen,onCreate,onEditing}} onPreview={show} onSave={update}
+          onDelete={()=>update(null)} onCancel={()=>{setDraft(null);select(null)}}/>:
+          sketch?<div className="devSketch">
+            <h3>{layers[kind].label}</h3>
+            <p>East / south offsets in feet. {polygon(kind)?'Place at least three corners. The outline closes automatically.':'Place at least two points.'}</p>
+            <ol>{sketch.points.map(([a,b],i)=><li key={i}>{a}, {b}</li>)}</ol>
+          </div>:<FeatureIndex {...{features,select,query,search,filter,setFilter}}/>}
+      </aside>
+    </div>
+    <p className="devNoteLine">Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
+  </section>;
+}

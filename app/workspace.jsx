@@ -14,7 +14,7 @@ import ModelEditor from './model';
 import EngineeringEditor from './engineering';
 import FieldEditor from './field';
 
-export const destinations={concept:'Concept',overview:'Overview',model:'Building',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Field log'};
+export const destinations={concept:'Concept',overview:'Overview',development:'Neighborhood',model:'Building',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Field log'};
 import {nativeView} from './native';
 const labels=Object.fromEntries(stages.flatMap(s=>s.tasks.map(t=>[t.id,t.title])));
 const icons={external:<ArrowUpRight/>,next:<ChevronRight/>,book:<BookOpen/>,right:<ArrowRight/>,download:<Download/>,upload:<FileUp/>};
@@ -94,7 +94,7 @@ function Exchange({r,w,hash,project,rev,dirty,download,commit}){
     commit:()=>{commit(receive(reply));show(null)}
   },icons);
 }
-export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record}){
+export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record,development}){
   const w=coord(d),m=currentModel(d),scroll=useRef(null);
   useEffect(()=>{scroll.current.scrollTop=0;scroll.current.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest'})},[tab]);
   const on=k=>value=>edit(withCoord(d,{[k]:value}));
@@ -104,7 +104,7 @@ export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upl
     go,history,agent:()=>open('agent'),
     reset:()=>{if(confirm('Replace edited geometry with the concept template? You can undo until the next save.'))on('model')(null)}
   },{
-    left:<ArrowLeft/>,alert:<ShieldAlert/>,history:<History/>,agent:<SquareTerminal/>,
+    development,left:<ArrowLeft/>,alert:<ShieldAlert/>,history:<History/>,agent:<SquareTerminal/>,
     overview:<Overview {...{r,go,open,download,record}}/>,
     code:<Code {...{d,r,hash,edit,go,download,locked,lock}}/>,
     model:<ModelEditor identity={{name:d.name,revision:dirty?'draft':rev,hash}} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>,

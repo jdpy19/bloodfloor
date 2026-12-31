@@ -7,16 +7,69 @@ import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {studio} from '../../server/http.mjs';
 
-const password=randomUUID();
-const app=studio({password,filename:':memory:'});
-app.listen(0,'127.0.0.1');
-await once(app,'listening');
-const origin='http://127.0.0.1:'+app.address().port;
 const axe=createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-let browser;
-try{
-  browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
-  for(const [width,height] of [[1440,960],[390,844]]){
+
+// BF-UI. Use a fresh plan and home in the disposable studio for each
+// viewport. Verify the link still resolves after a full project reload.
+async function neighborhood(page,audit,width,origin){
+  await page.goto(origin+'/?project=sample&view=development');
+  const ready=()=>page.locator('.app:not([inert]) .topbar:not([inert])').waitFor();
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const lot=page.locator('.devIndex button').filter({hasText:'Lot 01'});
+  await button('Use example').click();
+  await ready();
+  await lot.waitFor();
+  assert(await page.locator('.fwWorkspace').evaluate(node=>node.scrollWidth<=node.clientWidth));
+  await audit();
+  await lot.click();
+  await button('Edit feature').click();
+  await page.getByLabel('Pad elevation (ft)').fill('801.25');
+  assert(await page.locator('.devEditor').evaluate(node=>node.scrollWidth<=node.clientWidth));
+  await audit();
+  await button('Apply changes').click();
+  await ready();
+  page.once('dialog',dialog=>dialog.accept());
+  await button('Create home').click();
+  await button('Open home').waitFor();
+  const title=await page.locator('.devHome strong').innerText();
+  await page.locator('.save').click();
+  await page.getByRole('dialog').getByRole('button',{name:'Save revision'}).click();
+  await page.waitForURL(url=>url.searchParams.get('project')?.length===36);
+  const plan=new URL(page.url()).searchParams.get('project');
+  await page.reload();
+  await ready();
+  await lot.click();
+  await page.getByText('801.25 ft',{exact:true}).waitFor();
+  await audit();
+  const [home]=await Promise.all([page.context().waitForEvent('page',{timeout:10000}),button('Open home').click()]);
+  await home.locator('.app:not([inert]) .sheets .active').waitFor({timeout:10000});
+  const url=new URL(home.url());
+  assert.equal(url.origin,origin);
+  assert.equal(url.searchParams.get('view'),'concept');
+  assert.equal(url.searchParams.get('project')?.length,36);
+  assert.notEqual(url.searchParams.get('project'),plan);
+  assert.equal(await home.locator('.projectName span').innerText(),title);
+  assert(await home.evaluate(()=>window.opener===null));
+  const parcel=await home.evaluate(async id=>{
+    const response=await fetch('/api/projects?id='+id);
+    const {lotW,lotD,points}=(await response.json()).data.p;
+    return {lotW,lotD,points};
+  },url.searchParams.get('project'));
+  assert.deepEqual(parcel,{lotW:110,lotD:135,points:[[0,0],[110,0],[110,135],[0,135]]});
+  await home.close();
+  assert.equal(new URL(page.url()).searchParams.get('project'),plan);
+  assert.equal(new URL(page.url()).searchParams.get('view'),'development');
+  console.log(width,'neighborhood editing, revision reload and linked home passed');
+}
+
+// Each viewport owns its project list, data and request budgets.
+async function verify(browser,width,height){
+  const password=randomUUID();
+  const app=studio({password,filename:':memory:'});
+  app.listen(0,'127.0.0.1');
+  try{
+    await once(app,'listening');
+    const origin='http://127.0.0.1:'+app.address().port;
     const context=await browser.newContext({viewport:{width,height},httpCredentials:{username:'studio',password,origin}});
     const page=await context.newPage();
     await page.addInitScript({path:axe});
@@ -109,10 +162,18 @@ try{
     await page.locator('.app:not([inert])').waitFor();
     assert.deepEqual(failures,[]);
     console.log(width,'incompatible module blocked, reload recovered');
+    await neighborhood(page,audit,width,origin);
+    assert.deepEqual(failures,[]);
     await context.close();
+  }finally{
+    app.closeAllConnections();
+    app.close();
   }
+}
+
+const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
+try{
+  for(const [width,height] of [[1440,960],[390,844]])await verify(browser,width,height);
 }finally{
-  await browser?.close();
-  app.closeAllConnections();
-  app.close();
+  await browser.close();
 }

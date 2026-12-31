@@ -215,6 +215,9 @@ priv fn dialog_compare(mut ui:Ui,root:std.json.DocNode) {
     }
     dialog_pair(mut ui,"Brief or location",dialog_status(brief))
     dialog_pair(mut ui,"Site polygon",dialog_status(lot))
+    if old.get("development").is_some() || draft.get("development").is_some() {
+        dialog_pair(mut ui,"Neighborhood",dialog_status(dialog_changed(old,draft,"development")))
+    }
     for key in ["model","engineering","code","field"] {
         dialog_pair(mut ui,key,dialog_status(dialog_changed(first,second,key)))
     }
