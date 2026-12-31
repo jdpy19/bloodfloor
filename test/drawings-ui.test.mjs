@@ -138,6 +138,14 @@ test('Private set supports evidence, normalized pins, supersession and verified 
   await choose(/^Source file/,original);
   await click('Add update to draft');
   await until(()=>q('.fwView'));
+  await click('Trade sheets ZIP');
+  await until(()=>downloads.has('trade-sheets.zip')||q('.fwExports [role=alert]'));
+  const trade=await downloads.get('trade-sheets.zip').text();
+  assert.match(trade,/Rev B/);
+  assert.match(trade,/PDF page 3/);
+  assert.match(trade,/Project milestones · [0-9]+ blocked/);
+  assert.match(trade,/Permit checklist unavailable/);
+  assert.doesNotMatch(trade,/Rev A|records.json|Reviewed after field coordination/);
   await click('Report only');
   const report=await downloads.get('field-register.html').text();
   assert.match(report,/Reviewed after field coordination/);

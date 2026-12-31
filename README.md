@@ -27,6 +27,8 @@ Open [the local studio](http://127.0.0.1:4173/) as **studio** with the password 
 
 Click the project title and enter the proposed house latitude and longitude in the brief. Open **Standards → Codes & ordinances** to see candidate sources for Indiana, Hamilton or Marion County, and the mapped municipality or planning area. Verify the office and local amendments before relying on a checklist. Search for `sewer` to compare connection requirements with development rules. The [import guide](docs/REGULATIONS.md) explains how to archive PDFs privately and add another jurisdiction to the public reference index.
 
+Open **Project tools → Code review → Permit checklist**. Confirm the office and date, enter site facts and track the evidence for each phase. Use **Plan room → Trade sheets ZIP** to take current indexed PDFs offline. Extract the ZIP and open `index.html`. Review [the builder and trade handoff](OPERATIONS.md#builder-and-trade-handoff) before distribution. Generated drawings are preliminary. The builder must obtain and verify issued construction documents and external approvals.
+
 ### Try a review
 
 1. Open **Modern Farmhouse** and check the stair finding. In **Standards**, search for `IN-STAIRS` and review the edition, exceptions and evidence required. Change the count from 15 to 16 risers and review the new run, landing and headroom. Save a revision.

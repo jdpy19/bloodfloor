@@ -1,0 +1,269 @@
+namespace fieldwork
+
+// BF-PERMIT. Only a mapped site may opt into these permit routes. The
+// consolidated city handles the primary packet for included towns. Their
+// separate local actions remain in the workflow regardless of that choice.
+priv fn mapped_office(name:[u8]) -> bool {
+    for office in ["Arcadia, Indiana","Atlanta, Indiana","Carmel, Indiana","Cicero, Indiana",
+        "Fishers, Indiana","Sheridan, Indiana","Westfield, Indiana","Indianapolis, Indiana",
+        "Beech Grove, Indiana","Lawrence, Indiana","Southport, Indiana","Speedway, Indiana",
+        "Cumberland, Indiana"] {
+        if std.bytes.eq(name,std.bytes.of_str(office).view_of()) {return true}
+    }
+    false
+}
+
+// Imported project data can select facts and attach evidence. It cannot
+// supply authority names, links, requirements, findings or release states.
+priv fn permit_valid(permit:std.json.DocNode) -> bool {
+    if !coord_exact(permit,["facts","evidence"]) {return false}
+    let facts=permit.get("facts").unwrap_or(permit)
+    let evidence=permit.get("evidence").unwrap_or(permit)
+    if !facts.is_object() || !evidence.is_object() || evidence.len()>256 {return false}
+    let fields=facts.fields()
+    while fields.next(facts) is .Some(field) {
+        let key=field.key_str()
+        if key=="disturbed" {
+            let area=field.value.as_f64().unwrap_or(std.f64.NAN)
+            if !ge_bound(area,0.0,1000000000.0,false) {return false}
+        } else {
+            if key!="common" && key!="septic" && key!="well" && key!="highway" && key!="flood" && key!="trusses" {return false}
+            let value=field.value.as_str().unwrap_or("")
+            if value!="yes" && value!="no" {return false}
+        }
+    }
+    let entries=evidence.fields()
+    while entries.next(evidence) is .Some(entry) {
+        let r=entry.value
+        if !law_id(entry.key_str()) || !coord_exact(r,["basis","reference","catalog","rules","sheet"]) || !coord_attributed(r) {return false}
+        if !command_hex(std.bytes.of_str(eng_text(r,"catalog")).view_of(),false) {return false}
+        if !register_stamp(r,"rules") {return false}
+        if !register_label(r,"sheet",0,80,true) {return false}
+    }
+    true
+}
+
+priv fn permit_primary(route:std.json.DocNode) -> str {
+    if nav_flag(route,"consolidated") {return "Indianapolis, Indiana"}
+    let city=eng_text(route,"municipality")
+    if city!="" {return city}
+    eng_text(route,"planning")
+}
+
+// IDEM CSGP applicability. Screen total *disturbance*, never parcel area.
+// A smaller project can fall under a larger common plan. Neither a zero nor
+// an applicant response establishes an exemption or resolves MS4 controls.
+priv fn permit_trigger(source:str,category:str,facts:std.json.DocNode) -> str {
+    if source=="MAR-LAW-DRAIN" {
+        // City of Lawrence § 5-2-6-4(A). The local screen starts below
+        // the statewide CSGP threshold. A larger project can also control.
+        let area=facts.get("disturbed").unwrap_or(facts).as_f64().unwrap_or(-1.0)
+        if area>=43560.0 {return "Individual lot · verify own notice, city permit and pollution prevention plan"}
+        if area>=200.0 {return "City stormwater application before building permit"}
+        if area<0.0 || coord_string(facts,"common")=="" {return "Confirm disturbance and common plan"}
+        if coord_string(facts,"common")=="yes" {return "Check larger project permit and individual lot controls"}
+        return "Below 200 ft² · verify exclusions"
+    }
+    if source=="IN-STORM" {
+        let area=facts.get("disturbed").unwrap_or(facts).as_f64().unwrap_or(-1.0)
+        let common=coord_string(facts,"common")
+        if area>=43560.0 || common=="yes" {return "Coverage review triggered"}
+        if area<0.0 || common=="" {return "Confirm disturbance and common plan"}
+        return "Below area screen · verify local controls"
+    }
+    let key=if category=="truss" {"trusses"} else {match source {
+        "IN-OSS" | "HAM-OSS-APP" | "MAR-HEALTH-14" => "septic", "IN-WELL" | "HAM-WELL" | "MAR-HEALTH-18" => "well",
+        "IN-DRIVE" => "highway", "IN-FLOOD" => "flood", _ => ""
+    }}
+    if key=="" {return ""}
+    match coord_string(facts,key) {
+        "yes" => "Condition reported", "no" => "Verify exclusion", _ => "Site condition unknown"
+    }
+}
+
+priv fn permit_source(sources:std.json.DocNode,id:str) -> str {
+    if sources.get(id) is .Some(record) {
+        let url=coord_string(record,"url")
+        if law_url(url) {return url}
+    }
+    ""
+}
+
+// Derive the document list and citations from the same site-filtered rows.
+// Unverified categories can prompt review but never mandate an upload.
+@export("permit_profile")
+pub fn permit_profile(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let route=root.get("route").unwrap_or(root)
+    let profiles=root.get("profiles").unwrap_or(root)
+    let sources=root.get("sources").unwrap_or(root)
+    let facts=root.get("facts").unwrap_or(root)
+    if !profiles.is_array() || !sources.is_object() || !facts.is_object() || eng_text(route,"status")!="matched" {return -1}
+    let county=eng_text(route,"county")
+    let city=eng_text(route,"municipality")
+    let primary=permit_primary(route)
+    let lead=""
+    let note=""
+    let title=""
+    let checklist=std.bytes.Bytes.new()
+    let mandatory=std.bytes.Bytes.new()
+    let types=Vec.new<str>()
+    let optional=Vec.new<str>()
+    let steps=std.bytes.Bytes.new()
+    let found=0u64
+    let areas=profiles.elems()
+    while areas.next(profiles) is .Some(area) {
+        let name=eng_text(area,"name")
+        if name!="Indiana" && name!=city && name!=county && name!=primary {continue}
+        let authority=eng_text(area,"office")
+        let origin=eng_text(area,"lead")
+        if name==primary {
+            lead=permit_source(sources,origin)
+            title=authority.clone()
+            note=eng_text(area,"note")
+        }
+        let items=area.get("items").unwrap_or(area)
+        if !items.is_array() || items.len()==0 || authority=="" {return -1}
+        found+=1
+        for i in 0..items.len() {
+            let row=items.at(i).unwrap_or(items)
+            if !row.is_array() || row.len()!=6 {return -1}
+            let id=json_cell(row,0)
+            let source=permit_source(sources,id)
+            // Only candidate IDs from the dated site selection can activate.
+            if source=="" {continue}
+            let stage=json_cell(row,1)
+            let key=json_cell(row,2)
+            let mode=json_cell(row,3)
+            let action=json_cell(row,4)
+            let locator=json_cell(row,5)
+            if action=="" || locator=="" || !law_id(id) {return -1}
+            if stage!="site" && stage!="permit" && stage!="build" && stage!="closeout" {return -1}
+            if mode!="review" && mode!="required" && mode!="conditional" {return -1}
+            let marker=std.bytes.of_str(key)
+            if key!="" {
+                if !coord_category(marker.view_of()) {return -1}
+                if !packet_contains(checklist.view_of(),marker.view_of()) {
+                    checklist.push_str(" $key")
+                    types.push(key.clone())
+                }
+                if mode=="required" {mandatory.push_str(" $key")}
+            }
+            let trigger=permit_trigger(id,key,facts)
+            let label="${origin}-${i+1}"
+            if !law_id(label) {return -1}
+            if steps.len()>0 {steps.push_byte(44)}
+            steps.push_str("{\"key\":${std.json.encode(label)},\"source\":${std.json.encode(id)},\"url\":${std.json.encode(source)},")
+            steps.push_str("\"authority\":${std.json.encode(authority)},\"region\":${std.json.encode(name)},\"stage\":${std.json.encode(stage)},")
+            steps.push_str("\"category\":${std.json.encode(key)},\"mode\":${std.json.encode(mode)},\"trigger\":${std.json.encode(trigger)},")
+            steps.push_str("\"action\":${std.json.encode(action)},\"locator\":${std.json.encode(locator)}}")
+        }
+    }
+    if found<2 || steps.len()==0 {return -1}
+    for i in 0..types.len() {
+        if !packet_contains(mandatory.view_of(),std.bytes.of_str(types[i]).view_of()) {optional.push(types[i].clone())}
+    }
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"office\":${std.json.encode(title)},\"link\":${std.json.encode(lead)},\"note\":${std.json.encode(note)},")
+    out.push_str("\"types\":${std.json.encode(types)},\"conditional\":${std.json.encode(optional)},\"steps\":[")
+    out.push_bytes(steps.view_of())
+    out.push_str("]}")
+    fmt_finish(out,mut dst)
+}
+
+// A reference is a record of a review, never an approval. Bind the
+// reference to the design, catalog, linked file identity and PDF page.
+priv fn permit_state(row:std.json.DocNode,root:std.json.DocNode) -> str {
+    let key=eng_text(row,"category")
+    let mode=eng_text(row,"mode")
+    let evidence=root.get("evidence").unwrap_or(root)
+    let links=root.get("links").unwrap_or(root)
+    let documents=root.get("documents").unwrap_or(root)
+    let sheet=""
+    if key!="" && links.get(key) is .Some(link) {
+        let id=eng_text(link,"set")
+        let page=nav_page(link)
+        sheet="$id#$page"
+    }
+    let trigger=eng_text(row,"trigger")
+    if trigger=="Site condition unknown" || trigger=="Confirm disturbance and common plan" {return "Check site conditions"}
+    if key!="" {
+        let status=documents.get(key).unwrap_or(documents).as_u64().unwrap_or(0)
+        if status==2 {return "Superseded sheet"}
+        if status==3 {return "Stale design"}
+        if status==1 {return "Missing sheet"}
+        if status!=4 && (mode=="required" || trigger=="Condition reported") {return "Link current sheet"}
+    }
+    if evidence.get(eng_text(row,"key")) is .Some(record) {
+        if !nav_flag(root,"confirmed") {return "Confirm office"}
+        if eng_text(record,"basis")!=eng_text(root,"hash") || eng_text(record,"catalog")!=eng_text(root,"catalog") ||
+            eng_text(record,"rules")!=eng_text(root,"rules") || eng_text(record,"sheet")!=sheet {return "Recheck evidence"}
+        return "Reference recorded"
+    }
+    if mode=="conditional" {return "Check applicability"}
+    if mode=="required" {return "Evidence needed"}
+    "Manual review"
+}
+
+// Keep private evidence, plan IDs and form values off the public wire.
+// The four stage counts are independent of the construction release flag.
+@export("permit_progress")
+pub fn permit_progress(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let steps=root.get("steps").unwrap_or(root)
+    if !steps.is_array() || steps.len()==0 {return -1}
+    let out=std.bytes.Bytes.new()
+    let total=0u64
+    let count=0u64
+    let next=""
+    out.push_str("{\"groups\":[")
+    for stage in ["site","permit","build","closeout"] {
+        let label=match stage {
+            "site" => "Site and utilities", "permit" => "Permit application",
+            "build" => "Construction and inspections", _ => "Occupancy and closeout"
+        }
+        if stage!="site" {out.push_byte(44)}
+        out.push_str("{\"stage\":\"$stage\",\"label\":\"$label\",\"items\":[")
+        let group=0u64
+        let pending=0u64
+        let rows=steps.elems()
+        while rows.next(steps) is .Some(row) {
+            if eng_text(row,"stage")!=stage {continue}
+            let status=permit_state(row,root)
+            if status!="Reference recorded" {
+                if next=="" {next=eng_text(row,"action")}
+                pending+=1
+            }
+            if group>0 {out.push_byte(44)}
+            let bytes=row.raw_bytes()
+            out.push_bytes(bytes[..bytes.len()-1])
+            out.push_str(",\"status\":${std.json.encode(status)}}")
+            group+=1
+        }
+        total+=pending
+        count+=group
+        out.push_str("],\"open\":$pending}")
+    }
+    if count!=steps.len() {return -1}
+    let rules=eng_text(root,"rules")
+    if !register_stamp(root,"rules") {return -1}
+    let confirmed=nav_flag(root,"confirmed")
+    let gap=nav_flag(root,"gap")
+    let summary=if !confirmed {"Confirm the permit route. $total of $count actions need evidence."}
+        else if gap {"Town code missing. Obtain the local requirements. $total of $count actions need evidence."}
+        else if total>0 {"$total of $count actions need evidence. Verify conditional items and document exclusions."}
+        else {"References recorded. Confirm every decision with the issuing authorities before work."}
+    out.push_str("],\"rules\":\"$rules\",\"summary\":${std.json.encode(summary)},\"next\":${std.json.encode(next)},\"open\":$total,\"count\":$count,")
+    out.push_str("\"confirmed\":$confirmed,\"gap\":$gap,\"approval\":false,\"allowedToBuild\":false}")
+    fmt_finish(out,mut dst)
+}
+
+test "CSGP includes exactly one acre and smaller common plan work" {
+    let doc=try {std.json.Doc.parse_bytes(b"[{\"disturbed\":43559,\"common\":\"no\"},{\"disturbed\":43560},{\"disturbed\":1,\"common\":\"yes\"}]")?} catch {std.json.Bad{..}=>return}
+    let rows=doc.root()
+    assert permit_trigger("IN-STORM","",rows.at(0).unwrap_or(rows))=="Below area screen · verify local controls"
+    assert permit_trigger("IN-STORM","",rows.at(1).unwrap_or(rows))=="Coverage review triggered"
+    assert permit_trigger("IN-STORM","",rows.at(2).unwrap_or(rows))=="Coverage review triggered"
+}

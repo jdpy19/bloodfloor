@@ -16,7 +16,7 @@ export function canonical(x){
 }
 export function designExtension(d){
   const w=coord(d);
-  return canonical([codeVersion,w.model,w.engineering,w.code.scope,w.code.asOf]);
+  return canonical([codeVersion,w.model,w.engineering,w.code.scope,w.code.asOf,...(w.code.permit&&Object.keys(w.code.permit.facts).length?[w.code.permit.facts]:[])]);
 }
 function ck(v,msg){if(!v)throw Error(msg)}
 function shape(x,keys){ck(x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)),'Unexpected review field')}
@@ -59,7 +59,8 @@ const reviewIssues=[
   null,'Unexpected review field','Invalid room readings','Check room ID, use and source.',
   'Use inches for net clear width, height and sill.','Invalid scope or code date','Invalid record group',
   'Unknown document type','Choose an indexed plan sheet','Unknown code input',
-  'Add a valid measurement and a drawing or field reference.'
+  'Add a valid measurement and a drawing or field reference.',
+  'Check permit site conditions, evidence and catalog revision.'
 ];
 export function proposeObjects(d,ops){
   ck(Array.isArray(ops)&&blood().revision_count(ops.length),'Provide 1 to 50 object edits');

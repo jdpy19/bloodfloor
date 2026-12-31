@@ -1,6 +1,7 @@
 // The selectors below are implementation choices informed by the references.
 // ISO catalogue descriptions establish scope, not clause-level certification.
 export const sources={
+  'LAW-DRAIN':['Lawrence code § 5-2-6-4(A)','https://codelibrary.amlegal.com/codes/lawrence/latest/lawrence_in/0-0-0-18082'],
   'HAM-GIS':['Hamilton County zoning jurisdictions','https://www.hamiltoncounty.in.gov/620/Zoning-Jurisdictions'],
   'INDY-GIS':['Indianapolis and Marion County municipal GIS','https://gis.indy.gov/server/rest/services/OpenData/OpenData_Boundaries/MapServer/6'],
   'IN-MUNI':['Indiana county and municipality directory','https://www.in.gov/counties/'],
@@ -57,6 +58,18 @@ export const decisions=[
     {'NIST-53':'CP-9, CP-10, SC-28',GCM:'Authenticated encryption, 96-bit IV and 128-bit tag',KEYS:'Key protection and lifecycle',RECOVERY:'Recovery exercises and maintenance'},
     'engine/retention.blood server/backup.mjs server/recovery.mjs scripts/backup.mjs deploy/bloodfloor-backup.service deploy/bloodfloor-backup.timer',
     'test/backup.test.mjs test/recovery.test.mjs test/qa/load.mjs service.test.mjs'),
+  record('BF-PERMIT','A filing requirement, evidence reference or working drawing can be mistaken for construction authorization',
+    'Allow only the matched and confirmed route. Compose state, county, municipal and consolidated city actions from reviewed sources. Evaluate explicit site conditions in Blood. Check current plan editions and pages. Bind a private reference to the design, catalog, rule set and sheet. Keep uncertain exclusions and local gaps visible.',
+    'Professionals and offices must verify legal boundaries, source completeness, site inputs, field conditions, signatures and permission. A current PDF, printed checklist or recorded decision cannot authorize work.',
+    {'NIST-53':'SI-7, SI-10 file integrity, closed input shapes and evidence validation','IEEE-29148':'Per-action source and locator traceability','ISO-19650-4':'Revision and suitability checks before exchanging plans','IN-CSGP':'One-acre screening and common plans','LAW-DRAIN':'Lawrence individual lots and the 200 square foot threshold','IN-IRC':'Scope of selected new residential comparisons','CUMB-1131':'Cumberland transition'},
+    'domain/permits.json domain/regulations.json engine/local_permits.blood engine/permit.blood engine/coordination.blood engine/code_report.blood engine/standards.blood engine/verification.blood engine/template_report.blood engine/jurisdiction.blood engine/worksheet_view.blood engine/review_input.blood domain/project.js domain/contract.js domain/standards.js domain/site.js domain/review.js domain/permit.js regulations-cli.mjs app/studio.jsx app/workspace.jsx app/globals.css',
+    'mapped-packets.test.mjs permit-workflow.test.mjs test/permit-workflow.test.mjs site-geography.test.mjs site-routing.test.mjs test/qa/browser.mjs'),
+  record('BF-TRADE','A crew can open an obsolete issue or receive unrelated private field records',
+    'Build the trade index from current indexed sets in Blood. Preserve page links and unresolved flags. Separate duplicate sheet codes and preserve issue history only in the private archive. Verify each selected original before delivery.',
+    'A sheet code is a navigation hint. An enclosed PDF includes all of its pages. Review content, dimensions, issue and authorized distribution before sharing a copy.',
+    {'NIST-53':'AC-6 and SI-7 minimize disclosure and check original bytes','ISO-19650-2':'Current and superseded information containers','ISO-19650-4':'Suitability review at exchange',WCAG:'Named links, keyboard access and text flags'},
+    'engine/field_report.blood engine/field_view.blood domain/field.js domain/fieldArchive.js app/field.jsx',
+    'field.test.mjs test/drawings-ui.test.mjs'),
   record('BF-LOCATION','A mailing address, stale polygon or overlapping authority could select the wrong provisions',
     'Use a private WGS 84 house point. Match county, municipality and planning polygons independently in Blood. List candidate sources by date. Withhold disputed matches and require an explicit matching office before enabling its checklist.',
     'The 25 metre review band is a product safeguard. It cannot measure legal uncertainty. Confirm actual boundaries, effective dates, agency powers, annexations, parcels, utility districts and gaps with the authorities.',

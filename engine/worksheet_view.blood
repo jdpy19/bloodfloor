@@ -455,7 +455,7 @@ priv fn ws_documents(mut ui:Ui,root:std.json.DocNode,checks:std.json.DocNode) {
     ui_end(mut ui)
     ui_end(mut ui)
     if eng_text(office,"link")=="" {
-        ui_label(mut ui,"p","","Select a supported permitting office for the residential checklist.")
+        ui_label(mut ui,"p","","Select a supported permitting office for the residential checklist. Enter house coordinates in the project brief to find other local offices.")
         ui_end(mut ui)
         return
     }
@@ -503,6 +503,7 @@ pub fn code_view(packet:[u8],mut dst:[u8]) -> i32 {
     let ui=ui_new()
     ui_open(mut ui,"fragment","")
     ws_authority(mut ui,root,checks)
+    if root.get("workflow") is .Some(report) {permit_panel(mut ui,root,report)}
     ws_dimensions(mut ui,root,checks)
     ui_slot(mut ui,"zones")
     ws_documents(mut ui,root,checks)
@@ -561,4 +562,124 @@ pub fn exchange_view(packet:[u8],mut dst:[u8]) -> i32 {
     }
     ui_end(mut ui)
     ui_finish(ui,mut dst)
+}
+
+// BF-PERMIT. Current, stale and missing evidence retain distinct labels.
+// Neither a portal link nor a recorded reference can change the release.
+priv fn permit_fact(mut ui:Ui,facts:std.json.DocNode,key:str,label:str) {
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,label)
+    ws_control(mut ui,"select","fact",coord_string(facts,key))
+    ui_prop(mut ui,"arg",key)
+    ui_option(mut ui,"","Unconfirmed")
+    ui_option(mut ui,"yes","Yes")
+    ui_option(mut ui,"no","No")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn permit_conditions(mut ui:Ui,facts:std.json.DocNode) {
+    ui_open(mut ui,"div","wsInputs")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Total disturbance (ft²)")
+    ws_control(mut ui,"input","fact",ws_value(facts.get("disturbed").unwrap_or(facts)))
+    ui_prop(mut ui,"arg","disturbed")
+    ui_prop(mut ui,"type","number")
+    ui_prop(mut ui,"min","0")
+    ui_prop(mut ui,"max","1000000000")
+    ui_prop(mut ui,"step","any")
+    ui_prop(mut ui,"placeholder","Unknown")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    permit_fact(mut ui,facts,"common","Larger common development plan")
+    permit_fact(mut ui,facts,"septic","On-site sewage")
+    permit_fact(mut ui,facts,"well","Private well")
+    permit_fact(mut ui,facts,"highway","State highway access")
+    permit_fact(mut ui,facts,"flood","Flood hazard or floodway")
+    permit_fact(mut ui,facts,"trusses","Manufactured trusses")
+    ui_end(mut ui)
+}
+
+priv fn permit_control(mut ui:Ui,root:std.json.DocNode,row:std.json.DocNode,canEdit:bool) {
+    let key=eng_text(row,"key")
+    let evidence=root.get("evidence").unwrap_or(root)
+    let existing=evidence.get(key).unwrap_or(evidence)
+    let reference=eng_text(existing,"reference")
+    if reference!="" {ui_label(mut ui,"p","permitNote","Recorded · $reference")}
+    if !canEdit {return}
+    if eng_text(root,"editKey")!=key {
+        ws_action(mut ui,"textlink","chooseAction",key,if reference=="" {"Add reference"} else {"Review reference"},"")
+        return
+    }
+    let value=eng_text(root,"proof")
+    ui_open(mut ui,"form","permitProof")
+    ui_prop(mut ui,"submit","recordProof")
+    ui_open(mut ui,"label","")
+    ui_text(mut ui,"Permit, inspection or written determination")
+    ws_control(mut ui,"input","proof",value)
+    ui_number(mut ui,"maxLength",180)
+    ui_prop(mut ui,"placeholder","Document number, issuer and date")
+    ui_flag(mut ui,"autoFocus",true)
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_open(mut ui,"div","wsRow")
+    ui_open(mut ui,"button","primary")
+    ui_prop(mut ui,"type","submit")
+    ui_flag(mut ui,"disabled",coord_length(value).1<2)
+    ui_text(mut ui,"Record reference")
+    ui_end(mut ui)
+    if reference!="" {ws_action(mut ui,"textlink","clearProof",key,"Clear reference","")}
+    ws_action(mut ui,"textlink","cancelProof","","Cancel","")
+    ui_end(mut ui)
+    ui_end(mut ui)
+}
+
+priv fn permit_panel(mut ui:Ui,root:std.json.DocNode,report:std.json.DocNode) {
+    ui_open(mut ui,"div","wsBox permitPanel")
+    ui_open(mut ui,"div","wsHead")
+    ui_label(mut ui,"h3","","Permit checklist")
+    ui_button(mut ui,"outline","printPermits")
+    ui_flag(mut ui,"disabled",!nav_flag(root,"ready"))
+    ui_slot(mut ui,"download")
+    ui_text(mut ui,"Printable checklist")
+    ui_end(mut ui)
+    ui_end(mut ui)
+    ui_label(mut ui,"p","",eng_text(report,"summary"))
+    ui_label(mut ui,"p","","Use disturbed land area across the project, including grading and access. Changing these facts requires an evidence recheck.")
+    permit_conditions(mut ui,root.get("facts").unwrap_or(root))
+    let canEdit=nav_flag(report,"confirmed")
+    if !canEdit {ui_label(mut ui,"p","permitNote","Confirm the office and wait for the design review before recording references.")}
+    ui_label(mut ui,"p","","Attach the current PDF pages in the submittal index below. Verify every reference, exclusion and inspection directly with the issuer.")
+    let groups=report.get("groups").unwrap_or(report)
+    let phases=groups.elems()
+    while phases.next(groups) is .Some(phase) {
+        let name=eng_text(phase,"label")
+        let count=me_value(phase,"open")
+        ui_open(mut ui,"details","permitPhase")
+        ui_open(mut ui,"summary","")
+        ui_text(mut ui,"$name · $count open")
+        ui_end(mut ui)
+        let items=phase.get("items").unwrap_or(phase)
+        let rows=items.elems()
+        while rows.next(items) is .Some(row) {
+            let mode=eng_text(row,"mode")
+            let trigger=eng_text(row,"trigger")
+            let state=eng_text(row,"status")
+            let source=eng_text(row,"source")
+            let locator=eng_text(row,"locator")
+            let authority=eng_text(row,"authority")
+            ui_open(mut ui,"div","permitAction")
+            ui_label(mut ui,"small","","$authority · $mode")
+            ui_label(mut ui,"p","",eng_text(row,"action"))
+            if trigger!="" {ui_label(mut ui,"b","permitTrigger",trigger)}
+            ui_open(mut ui,"div","wsRow")
+            ui_label(mut ui,"span",if state=="Reference recorded" {"wsStatus"} else {"wsStatus review"},state)
+            ws_link(mut ui,eng_text(row,"url"),"$source · $locator")
+            ui_end(mut ui)
+            permit_control(mut ui,root,row,canEdit)
+            ui_end(mut ui)
+        }
+        ui_end(mut ui)
+    }
+    ui_end(mut ui)
 }

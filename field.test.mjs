@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   appendField,documentKinds,fieldDay,fieldFiles,fieldHandover,fieldKinds,fieldReport,fieldRows,
-  parseIndex,seedField,validateField
+  parseIndex,seedField,tradeIndex,validateField
 } from './domain/field.js';
 
 const HASH='a'.repeat(64),NEXT='b'.repeat(64);
@@ -111,7 +111,7 @@ test('Aggregate output excludes private data and printable register encodes untr
   assert.doesNotMatch(html,/<script|<iframe|src=|href=/i);
 });
 
-import {fieldArchive} from './domain/fieldArchive.js';
+import {fieldArchive,tradeArchive} from './domain/fieldArchive.js';
 import {createHash} from 'node:crypto';
 import {crc32} from 'node:zlib';
 const sha=data=>createHash('sha256').update(data).digest('hex');
@@ -310,4 +310,103 @@ test('Historical ABI retains direct issue, sequence and closure checks',async()=
   assert.equal(engine.record_replacement(true,false,20250301,20250302,false),0);
   assert.equal(engine.record_closure(true,0,2,true,true,true,true,20250301,20250302,true,true),1);
   assert.equal(engine.record_closure(true,0,2,true,true,true,true,20250301,20250302,true,false),0);
+});
+
+test('trade ZIP includes only current whole PDFs, live flags and indexed links, excluding the private register',async()=>{
+  const original=archiveInputs(),requests=[];
+  const prior={...plan(3),edition:'Earlier copy'};
+  const stale={...plan(4),basis:NEXT,edition:'Stale copy'};
+  original.plans=[prior,stale,{...original.plans[0],replaces:prior.file.id,edition:'Rev 2 <script>',
+    pages:parseIndex('3|A102|New floor\n5|e-101|Light <img>\n8|M1.0|Ductwork\n12|P1|First page')}];
+  const reopened=appendField(original,HASH,{...item,ticket:1,date:'2025-03-18',status:'hold',page:5});
+  const withOpen=appendField(reopened,HASH,{...item,status:'open',page:5});
+  const data=appendField(withOpen,HASH,{kind:'change',status:'hold',title:'Private hold',note:'Do not export this',owner:'Private reviewer'});
+  const packet=await unpack(await tradeArchive(data,HASH,{request:url=>{
+    requests.push(url);
+    return response(originals[0]);
+  }}));
+  const pdf='files/'+file(1).id+'.pdf';
+  assert.deepEqual(requests,['/api/files?id='+file(1).id]);
+  assert.deepEqual([...packet.keys()],['index.html',pdf,'manifest.json']);
+  assert.deepEqual(packet.get(pdf),originals[0]);
+  const html=packet.get('index.html').toString(),manifest=packet.get('manifest.json').toString();
+  assert.equal(JSON.parse(manifest).sha256['index.html'],sha(packet.get('index.html')));
+  for(const word of ['Electrical','Mechanical','Architecture','Other sheets','Rev 2 &lt;script&gt;','Light &lt;img&gt;','2 on hold','Hold #1','Open #4','Overdue','No authorization to build','@media print'])
+    assert.ok(html.includes(word),word);
+  for(const n of [3,5,8,12])assert.ok(html.includes('href="'+pdf+'#page='+n+'"'));
+  assert.doesNotMatch(html,/Plumbing/);
+  const light=html.match(/<article>[^]*?<\/article>/g).find(row=>row.includes('e-101'));
+  assert.match(light,/Hold #1/);
+  assert.match(light,/Open #4/);
+  assert.doesNotMatch(html.replace(light,''),/Hold #1/);
+  for(const [,id] of html.matchAll(/href="#([^"]+)"/g))assert.ok(html.includes('id="'+id+'"'));
+  for(const value of [file(2).id,file(3).id,file(4).id])assert.ok(!(html+manifest).includes(value));
+  assert.doesNotMatch(html+manifest,/Earlier copy|Stale copy|<script|<img|https?:|\/api\/|private (?:reviewer|hold|design|person|adjustment|decision)|Do not export|On-site|\.png|records\.json/i);
+  const full=fieldHandover(data,HASH,true);
+  assert.match(full,/href="#ticket-1"/);
+  assert.match(full,/id="ticket-1"/);
+  assert.match(full,/Earlier copy/);
+  assert.match(full,/Superseded/);
+  assert.match(full,/Stale copy/);
+  assert.doesNotMatch(full.split('id="all-sets"')[0],/Earlier copy|Stale copy/);
+});
+
+test('ambiguous sheet codes stay together for resolution and a missing current edition refuses export',async()=>{
+  const data={plans:[plan(),plan(2)],events:[]};
+  data.plans[1].pages=parseIndex('1|a103|Another floor\n2|FP101|Sprinklers\n3|Z99|Owner index');
+  const html=fieldHandover(data,HASH,true);
+  assert.match(html,/Fire protection/);
+  assert.match(html,/Resolve duplicate codes · 2/);
+  assert.equal(html.match(/Duplicate code · Confirm edition/g).length,2);
+  assert.match(html,/Other sheets · 1/);
+  const never={request:()=>assert.fail('no current PDF should be requested')};
+  await assert.rejects(()=>tradeArchive(data,NEXT,never),/current PDF/);
+  await assert.rejects(()=>tradeArchive(data,'bad basis',never));
+  await assert.rejects(()=>tradeArchive(seedField(),HASH,never),/current PDF/);
+  await assert.rejects(()=>tradeArchive(archiveInputs(),HASH,{request:()=>response(new Uint8Array(originals[0].length))}),/failed verification/);
+  const closed=await unpack(await tradeArchive(archiveInputs(),HASH,{request:()=>response(originals[0])}));
+  assert.doesNotMatch(closed.get('index.html').toString(),/Hold #|Open #|ticket-1|Private decision/);
+});
+
+test('all 1,920 indexed pages fit a trade handoff with exact edition and page flags',()=>{
+  const prefixes=['G','C','L','A','S','M','P','E','FA','T','I','X'];
+  const plans=Array.from({length:16},(_,set)=>({...plan(set+1),
+    pages:Array.from({length:120},(_,i)=>({page:i+1,code:prefixes[i%12]+(100+set*120+i),title:'Detail'}))
+  }));
+  const data=appendField({plans,events:[]},HASH,{...item,status:'hold',plan:file(16).id,page:120});
+  const {sets,html}=tradeIndex(data,HASH);
+  assert.deepEqual(sets,plans.map((_,i)=>i));
+  assert.equal(html.match(/<article>/g).length,1920);
+  assert.equal(html.match(/href="#group-/g).length,prefixes.length);
+  assert.equal(html.match(/Hold #1/g).length,1);
+  assert.ok(html.includes('files/'+file(16).id+'.pdf#page=120">X2019'));
+  assert.match(html,/Set 16 · Issue 16 · 2025-02-28 · PDF page 120<\/small> <b>Hold #1/);
+});
+
+test('crew index distinguishes blocked milestones, unassigned holds and holds on superseded sheets',()=>{
+  const held=appendField(start(),HASH,{...item,status:'hold'});
+  const data=appendField(held,HASH,{kind:'change',status:'hold',title:'Private request',note:'Private change',owner:'Private reviewer'});
+  data.plans.push(plan(2,file(1).id));
+  const milestones=Array(27).fill('recorded');
+  milestones[16]='blocked';
+  milestones[17]='open';
+  milestones[18]='outdated';
+  const context={milestones,open:8,gap:true,scope:false};
+  const {html,sets}=tradeIndex(data,HASH,context);
+  assert.deepEqual(sets,[1]);
+  assert.match(html,/Field tickets · 2 on hold/);
+  assert.match(html,/Active field holds<\/b> #(?:1 #2|2 #1)<\/p>/);
+  assert.match(html,/Project milestones · 1 blocked · 1 open · 1 to recheck/);
+  assert.match(html,/Stop affected work/);
+  assert.match(html,/Permit checklist · 8 actions need evidence/);
+  assert.match(html,/Town code missing/);
+  assert.match(html,/outside verified scope/);
+  assert.doesNotMatch(html,/Private|Issue 1|Project log/);
+  const clear=tradeIndex(start(),HASH,{...context,gap:false,scope:true}).html;
+  assert.match(clear,/Field tickets · 0 on hold/);
+  assert.match(clear,/Project milestones · 1 blocked/);
+  assert.doesNotMatch(clear,/Town code missing|outside verified scope|Active field holds/);
+  const absent=tradeIndex(start(),HASH).html;
+  assert.match(absent,/milestone status unavailable/);
+  assert.match(absent,/Permit checklist unavailable/);
 });

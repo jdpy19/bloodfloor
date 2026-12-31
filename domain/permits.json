@@ -1,0 +1,452 @@
+[
+  {
+    "name": "Indiana",
+    "lead": "IN-RULES",
+    "office": "Indiana and local reviewing offices",
+    "note": "Confirm the current adoption and municipal amendments for the permit date.",
+    "items": [
+      ["IN-SURVEY", "site", "", "review", "Confirm limits, easements, survey classification and controlling datum with the surveyor.", "865 IAC 1-12 · survey practice"],
+      ["IN-STORM", "site", "", "conditional", "Check IDEM coverage before disturbing land. Include clearing, access, stockpiles, utilities, common areas and the larger development. Verify local erosion controls separately.", "CSGP applicability · one acre or larger common plan"],
+      ["IN-OSS", "site", "", "conditional", "For on-site sewage, document soil suitability, proposed system, county health permit and conditions before installation.", "410 IAC 6-8.3 · site evaluation and permit"],
+      ["IN-WELL", "site", "", "conditional", "If using a private well, verify the well contractor, location, separation, construction and applicable local approval.", "312 IAC 12 · rules 1–3"],
+      ["IN-DRIVE", "site", "", "conditional", "For state highway access, verify the access permit, frontage, sight distance and approved entrance before road work.", "INDOT driveway permit guide · application and review"],
+      ["IN-FLOOD", "site", "", "conditional", "Check mapped flood hazards and floodway limits against the survey. Confirm elevation data, permits and local floodplain review.", "DNR floodplain management guide"],
+      ["IN-IRC", "permit", "", "review", "Confirm the applicable residential edition, amendments, exceptions and design scope for this filing.", "675 IAC 14-4.4 · applicability"],
+      ["IN-RULES", "build", "", "review", "Before concealing work, verify the project inspection schedule, trade releases and approved changes with each office.", "Adopted rules · project coordination check"],
+      ["IN-RULES", "closeout", "", "review", "Collect final inspections, resolved corrections, record drawings and written occupancy decisions from the responsible offices.", "Adopted rules · project closeout check"]
+    ]
+  },
+  {
+    "name": "Hamilton County, Indiana",
+    "lead": "HAM-PERMIT",
+    "office": "Hamilton County Plan Commission",
+    "note": "Use this packet only within the county Plan Commission area. Other county agencies can still review sites in municipal planning areas.",
+    "items": [
+      ["HAM-SUR-AREAS", "site", "", "review", "Check the Surveyor’s review area for the parcel. Confirm regulated drain easements, crossings and required county permits separately.", "p. 1 · review areas 1–4"],
+      ["HAM-OSS-APP", "site", "", "conditional", "For on-site sewage, coordinate at least three borings with a licensed soil scientist and county health staff. Use the bedroom-based minimum letter for design only.", "p. 1 · steps 1–2"],
+      ["HAM-WELL", "site", "", "conditional", "For a new private well, provide the driller’s license and a scaled plan showing separations, sewers, wells, animals, water features and contamination risks.", "p. 1 · well construction and repair"],
+      ["HAM-PERMIT", "site", "parcel", "required", "Record the parcel ID and mailing, phone and email details for the owner and contractor.", "p. 1 · owner, contractor and parcel"],
+      ["HAM-PERMIT", "site", "deed", "required", "Include a copy of the recorded deed.", "p. 1 · deed"],
+      ["HAM-PERMIT", "site", "site", "required", "Provide a scaled PDF and a paper plan up to 11 × 17 inches. Show parcel dimensions, setbacks, easements, drive, improvements, well and septic layout as applicable.", "p. 1 · site plan"],
+      ["HAM-PERMIT", "site", "drainage", "required", "Obtain drainage approval from the Hamilton County Surveyor.", "p. 1 · drainage"],
+      ["HAM-UDO", "site", "", "required", "Confirm site plan approval and the applicable health requirements for water and sewage before permit issuance.", "Art. 26 § 4.A.v and C.i · p. 218"],
+      ["HAM-OSS-APP", "permit", "", "conditional", "For new construction on septic, submit the application, two floor plan copies and two scaled septic plans. Verify drainage outlet approval where needed and obtain the county health permit.", "p. 1 · steps 3–4"],
+      ["HAM-PERMIT", "permit", "application", "required", "Sign and date the improvement location application. Verify the scope of the release.", "pp. 1 and 4 · application"],
+      ["HAM-UDO", "permit", "", "required", "Apply for the occupancy certificate with the building permit application.", "Art. 26 § 4.B.iv and vi · p. 218"],
+      ["HAM-PERMIT", "permit", "construction", "required", "Submit the complete construction set on paper and as a PDF.", "pp. 1–2 · construction documents"],
+      ["HAM-PERMIT", "permit", "foundation", "required", "Dimension footings and walls. Identify beams, floor framing, foundation access and applicable basement equipment.", "p. 2 · foundation"],
+      ["HAM-PERMIT", "permit", "floors", "required", "Include every level with room uses, dimensions, openings, framing spans, attic access and rail locations.", "pp. 2–3 · floor plan"],
+      ["HAM-PERMIT", "permit", "wall", "required", "Show grade, footing depths, foundation dimensions, materials and insulation values on a wall or building section.", "p. 3 · sections"],
+      ["HAM-PERMIT", "permit", "elevations", "required", "Show all sides with overall height, roof pitch, openings, finishes and any chimney height.", "p. 3 · elevations"],
+      ["HAM-PERMIT", "permit", "truss", "conditional", "For manufactured trusses, provide paper and PDF drawings and calculations. Verify an Indiana architect or engineer signed and sealed every page.", "pp. 1 and 3 · truss package"],
+      ["HAM-OSS-APP", "build", "", "conditional", "For septic, keep the installation exposed and out of service until the health department inspects it and signs off.", "p. 1 · step 5"],
+      ["HAM-UDO", "build", "", "review", "Confirm inspection stages and track the six-month start and 18-month primary structure deadlines. Verify any special use or extension with the director.", "Art. 26 §§ 3 and 4.C.v · pp. 217–219"],
+      ["HAM-PERMIT", "build", "", "conditional", "If work differs from submitted drawings, send the drawing addendum for review before making the change.", "p. 3 · changes"],
+      ["HAM-WELL", "closeout", "", "conditional", "Before using a new private well, obtain a county health inspection, satisfactory water sample result and release.", "p. 1 · release for use"],
+      ["HAM-UDO", "closeout", "", "required", "Verify completion against the approved site plan and obtain the occupancy certificate before use.", "Art. 26 § 4.B.i–ii · p. 218"]
+    ]
+  },
+  {
+    "name": "Noblesville, Indiana",
+    "lead": "NOB-PERMIT",
+    "office": "Noblesville Department of Planning and Development",
+    "note": "Check the planning boundary and utility approvals separately. Engineering handles public improvements and the sanitary lateral.",
+    "items": [
+      ["NOB-PERMIT", "site", "site", "required", "Submit the surveyed site plan for the proposed residence.", "p. 1 · residential new construction"],
+      ["NOB-PLOT", "site", "", "review", "Review the surveyor or engineer stamp, setbacks, easements, right-of-way, utilities, grading, flood routes and elevation information for the lot.", "pp. 1–2 · plot plan guidelines"],
+      ["NOB-PERMIT", "permit", "construction", "required", "Submit the coordinated construction plans.", "p. 1 · residential new construction"],
+      ["NOB-PERMIT", "permit", "foundation", "required", "Include the foundation drawings.", "p. 1 · residential new construction"],
+      ["NOB-PERMIT", "permit", "mep", "required", "Include the mechanical, electrical and plumbing plans.", "p. 1 · residential new construction"],
+      ["NOB-PERMIT", "permit", "wall", "required", "Provide the wall sections.", "p. 1 · residential new construction"],
+      ["NOB-PERMIT", "permit", "floors", "required", "Include the floor plans.", "p. 1 · residential new construction"],
+      ["NOB-PERMIT", "permit", "landscape", "required", "Provide the landscape plan.", "p. 1 · residential new construction"],
+      ["NOB-PERMIT", "permit", "engineered", "conditional", "Confirm whether the city requires engineered construction plans for this design and submit them if requested.", "p. 1 · residential new construction"],
+      ["NOB-INSPECT", "build", "", "required", "Post the permit card facing the street by the first inspection. Maintain the temporary entrance, sediment barrier and inlet protection.", "§§ 1–2.a · p. 2"],
+      ["NOB-INSPECT", "build", "", "required", "Get the footing inspection before pouring and foundation approval before framing or backfill.", "§ 2.c–d · pp. 2–3"],
+      ["NOB-INSPECT", "build", "", "conditional", "Schedule any sewer lateral with Engineering. For a slab home, coordinate both foundation and slab inspections before backfill.", "§ 2.e–f · p. 3"],
+      ["NOB-INSPECT", "build", "", "required", "Make the house weather tight and complete framing and rough trades. Get approval before insulation or closing walls and ceilings.", "§ 2.g · p. 3"],
+      ["NOB-INSPECT", "build", "", "conditional", "Arrange the driveway or sidewalk inspection with Engineering after forming and before pouring.", "§ 2.h · p. 3"],
+      ["NOB-INSPECT", "closeout", "", "required", "Complete building and engineering finals, plus architectural review when applicable. Obtain the occupancy certificate before bringing in belongings.", "§ 2.i–j · pp. 3–4"]
+    ]
+  },
+  {
+    "name": "Arcadia, Indiana",
+    "lead": "HAM-ARC-FORMS",
+    "office": "Arcadia Building Commissioner",
+    "note": "Select the town or country form for the site. Check each detached structure separately with the commissioner.",
+    "items": [
+      ["HAM-ARC-FORMS", "site", "", "required", "Select the new home form for the lot inside or outside town. Check the separate manufactured home forms if applicable.", "New home application choices"],
+      ["HAM-ARC-BLD", "site", "site", "required", "Provide a plat or sketch with lot boundaries and the proposed building location.", "§ 150.21(A)(1)"],
+      ["HAM-ARC-BLD", "permit", "construction", "required", "Submit two sets of drawings and specifications describing the work.", "§ 150.21(A)(1)"],
+      ["HAM-ARC-BLD", "permit", "", "required", "Obtain the building permit for the house before starting. Confirm separate permits for other structures.", "§ 150.21(B)"],
+      ["HAM-ARC-BLD", "permit", "", "conditional", "If the work requires a state design release, provide the release before permit issuance.", "§ 150.21(A)(2)"],
+      ["HAM-ARC-BLD", "build", "", "review", "Confirm inspection stages with the commissioner. Provide access and check readiness to avoid a reinspection.", "§ 150.22(A)–(C)"],
+      ["HAM-ARC-BLD", "closeout", "", "required", "Verify an issued occupancy certificate covers the intended use and area before anyone moves in.", "§ 150.24"]
+    ]
+  },
+  {
+    "name": "Atlanta, Indiana",
+    "lead": "HAM-ATL-CONS",
+    "office": "Atlanta Building Commissioner",
+    "note": "Check the current town form and applicable improvement location process. Confirm the controlling edition of the building ordinance.",
+    "items": [
+      ["HAM-ATL-CONS", "site", "site", "required", "Show the building relative to lot lines on a scaled plot plan, including streets, curbs, sidewalks and proposed changes.", "§ 151.16(B)(3)"],
+      ["HAM-ATL-CONS", "permit", "construction", "required", "Provide scaled plans and specifications identifying the location and extent of work.", "§ 151.16(B)(2)"],
+      ["HAM-ATL-CONS", "permit", "", "required", "Submit the commissioner’s application with contact details and applicable fees. Obtain the permit before construction.", "§§ 151.15–151.17"],
+      ["HAM-ATL-BLD", "permit", "", "conditional", "If applicable, include the state design release and the required advanced structural component information.", "Art. II § 2.2.d–e · p. 3"],
+      ["HAM-ATL-BLD", "build", "", "review", "Confirm the inspection sequence with the commissioner and arrange any fire department review.", "Art. III §§ 1–2 · p. 4"],
+      ["HAM-ATL-CONS", "closeout", "", "required", "Obtain an occupancy certificate from the commissioner before use. Verify any limits on partial or temporary occupancy.", "§ 151.18"]
+    ]
+  },
+  {
+    "name": "Carmel, Indiana",
+    "lead": "HAM-CAR-APPLY",
+    "office": "Carmel Building Safety Office",
+    "note": "Confirm permit-specific inspections and whether an eligible private provider will perform any Class 2 inspections.",
+    "items": [
+      ["HAM-CAR-PERMIT", "site", "", "conditional", "For a new subdivision section, verify the recorded secondary plat, engineering and utility releases, street signs and erosion measures.", "Items 1–8 · subdivision releases"],
+      ["HAM-CAR-UDO", "permit", "application", "required", "Apply for the improvement location permit and check the building code requirements in Chapter 7, Article 3.", "§§ 9.02.A and 9.04.A"],
+      ["HAM-CAR-APPLY", "permit", "construction", "required", "Register and apply, then use the assigned permit number and email instructions to upload plans through ProjectDox.", "Residential permits · online submittal"],
+      ["HAM-CAR-APPLY", "permit", "", "review", "Identify the builder responsible for the trades, inspection appointments and fees. Confirm any separate permits.", "Residential permits · builder of record"],
+      ["HAM-CAR-INSPECT", "build", "", "required", "For city inspections, provide the permit number at least one business day ahead. Get footing approval before pouring.", "p. 1 · general and footing"],
+      ["HAM-CAR-INSPECT", "build", "", "conditional", "For permits submitted on or after April 27, 2026, get applicable foundation and under-slab plumbing approvals before backfill.", "pp. 1–2 · foundation and under-slab plumbing"],
+      ["HAM-CAR-INSPECT", "build", "", "required", "Post the original permit placard facing the street after footing or under-slab approval and maintain erosion controls.", "p. 1 · general information"],
+      ["HAM-CAR-UDO", "closeout", "", "required", "Arrange the final inspection, obtain all required approvals and secure the occupancy certificate before use.", "§ 9.02.A and C"]
+    ]
+  },
+  {
+    "name": "Cicero, Indiana",
+    "lead": "HAM-CIC-PERMIT",
+    "office": "Cicero / Jackson Township Plan Commission",
+    "note": "File through the Cicero SDL portal. Verify packet changes and the correct driveway office for town or township lots.",
+    "items": [
+      ["HAM-CIC-PACKET", "site", "parcel", "required", "Give the parcel number, owner and contractor mailing addresses and contact details.", "p. 1 · checklist"],
+      ["HAM-CIC-PACKET", "site", "deed", "conditional", "Provide the deed or confirm acceptance of other ownership evidence.", "p. 1 · checklist"],
+      ["HAM-CIC-BLD", "site", "site", "required", "Include an engineer-certified boundary plat or site sketch showing the proposed location.", "§ 150.06"],
+      ["HAM-CIC-PACKET", "site", "", "required", "Provide scaled paper and electronic site plans with easements, setbacks and improvements. Include well and septic permits or public tap receipts.", "p. 1 · site and utilities"],
+      ["HAM-CIC-PACKET", "site", "drainage", "conditional", "If county drainage review applies, obtain the Surveyor’s lot approval.", "p. 1 · lot drainage"],
+      ["HAM-CIC-PACKET", "site", "", "conditional", "For a new driveway, verify the road owner. Route town cuts to Cicero Utilities and county cuts to Hamilton County Highway.", "p. 1 · driveway and road cut"],
+      ["HAM-CIC-PERMIT", "permit", "", "required", "Secure the zoning administrator’s permit before work. Retrieve the inspection checklist from the portal.", "Building permits · new construction"],
+      ["HAM-CIC-PACKET", "permit", "construction", "required", "Provide paper and electronic plan sets identifying elevation changes.", "p. 1 · construction documents"],
+      ["HAM-CIC-PACKET", "permit", "foundation", "required", "Dimension footings and slabs and identify foundation walls, girders, joists, access and basement equipment where applicable.", "p. 7 · foundation plan"],
+      ["HAM-CIC-PACKET", "permit", "floors", "required", "Show every level, including any basement, with room uses, openings, framing spans and attic access.", "p. 7 · floor plans"],
+      ["HAM-CIC-PACKET", "permit", "wall", "required", "Show materials, grade, footing depths and insulation values.", "p. 7 · building section"],
+      ["HAM-CIC-PACKET", "permit", "elevations", "required", "Show all four sides, overall height, roof pitch and any chimney height.", "p. 7 · elevations"],
+      ["HAM-CIC-PACKET", "permit", "truss", "conditional", "For manufactured trusses, verify the Indiana design professional’s seal on calculations and submit both copies.", "pp. 1 and 7 · trusses"],
+      ["HAM-CIC-BLD", "build", "", "required", "Get inspection before pouring foundation concrete and before concealing mechanical, electrical, plumbing or insulation work.", "§ 150.09"],
+      ["HAM-CIC-PACKET", "closeout", "", "required", "Obtain all earlier inspection approvals before requesting final inspection.", "p. 6 · final inspection"],
+      ["HAM-CIC-BLD", "closeout", "", "required", "Verify an occupancy certificate covering the proposed use before occupancy.", "§ 150.15"]
+    ]
+  },
+  {
+    "name": "Fishers, Indiana",
+    "lead": "HAM-FIS-BLD",
+    "office": "Fishers Permitting and Inspections",
+    "note": "Check subdivision section release separately from the individual house permit. A released section does not authorize building.",
+    "items": [
+      ["HAM-FIS-SITE", "site", "", "review", "Use the current Unified Development Ordinance to confirm improvement location requirements for the district and any planned development.", "§ 155.01"],
+      ["HAM-FIS-PERMIT", "site", "", "conditional", "In a new subdivision, confirm section release with Planning and Engineering. Check roads, utilities, plat recording, stabilization and applicable bonds.", "Full section release · items 1–12"],
+      ["HAM-FIS-BLD", "site", "site", "required", "Supply documentation showing the lot boundaries and any further site details requested for review.", "§ 154.17"],
+      ["HAM-FIS-BLD", "permit", "construction", "required", "Provide plans and specifications defining the work for the building permit.", "§ 154.17"],
+      ["HAM-FIS-BLD", "permit", "", "conditional", "For work subject to a state design release, furnish a copy before permit issuance.", "§ 154.17"],
+      ["HAM-FIS-BLD", "permit", "", "required", "Obtain the building permit before construction. Confirm the scope of permits for other buildings on the lot.", "§ 154.15"],
+      ["HAM-FIS-BLD", "build", "", "review", "Confirm inspection stages with the city. Prepare the work for inspection and coordinate fire system inspections when applicable.", "§ 154.19"],
+      ["HAM-FIS-BLD", "closeout", "", "conditional", "For a Class 2 home, apply for the occupancy certificate 24 hours before final inspection on the city form.", "§ 154.26 · Class 2"],
+      ["HAM-FIS-BLD", "closeout", "", "required", "Confirm approvals and an issued occupancy certificate covering the intended area before use.", "§ 154.26 · occupancy"],
+      ["HAM-FIS-PERMIT", "closeout", "", "conditional", "If responsible for the subdivision infrastructure, obtain record drawing approval and verify stabilization, bond and stormwater closeout.", "Subdivision improvement permit closeout"]
+    ]
+  },
+  {
+    "name": "Sheridan, Indiana",
+    "lead": "HAM-SHE-UDO",
+    "office": "Sheridan Department of Building Safety",
+    "note": "Confirm the town’s current packet before filing. The published building safety provision refers to a reserved chapter. Request the enacted building ordinance.",
+    "items": [
+      ["HAM-SHE-AREA", "site", "", "review", "Confirm jurisdiction and the applicable building code with the Department of Building Safety.", "§ 152.18(A)"],
+      ["HAM-SHE-UDO", "site", "site", "required", "Submit a scaled site or development plan with parcel description, structures and sizes, easements, access dimensions, rights-of-way and elevations.", "§ 4.8.B.1"],
+      ["HAM-SHE-PACKET", "site", "", "review", "Check the survey and area map, water and sewer approvals or well and septic permits, road or curb cut, legal drains and site plan copy count.", "p. 2 · items 2–7"],
+      ["HAM-SHE-UDO", "permit", "application", "required", "File the improvement location application with supporting information. Apply for the occupancy certificate before permit issuance.", "§§ 4.5 and 4.8.B, I"],
+      ["HAM-SHE-UDO", "permit", "", "conditional", "For a dwelling in an agricultural district, include a signed agricultural activity notice.", "§ 4.8.B.3 and Appendix A"],
+      ["HAM-SHE-PACKET", "permit", "construction", "required", "Prepare two construction sets and confirm the current submission method with the town.", "p. 2 · item 8"],
+      ["HAM-SHE-PACKET", "permit", "foundation", "required", "Show footing width, thickness and depth below grade.", "p. 2 · item 8.a"],
+      ["HAM-SHE-PACKET", "permit", "floors", "required", "Include framing on plans for every floor.", "p. 2 · item 8.b"],
+      ["HAM-SHE-PACKET", "permit", "elevations", "required", "Identify exterior materials on the elevations.", "p. 2 · item 8.c"],
+      ["HAM-SHE-PACKET", "permit", "wall", "required", "Include a wall or building section.", "p. 2 · item 8.d"],
+      ["HAM-SHE-PACKET", "permit", "truss", "conditional", "Include calculations and details for any trusses.", "p. 2 · item 8.e"],
+      ["HAM-SHE-PACKET", "permit", "", "review", "Confirm the applicable energy calculation method and documentation with the town and design professional.", "p. 2 · item 10"],
+      ["HAM-SHE-UDO", "build", "", "review", "Confirm release for vertical construction and applicable water and fire approvals. Do not rely on a foundation-only release for a home.", "§ 4.8.D.1–2"],
+      ["HAM-SHE-PACKET", "build", "", "conditional", "Provide the listed equipment and fuel-burning appliance specifications before rough-in inspection where applicable.", "p. 2 · item 9"],
+      ["HAM-SHE-UDO", "closeout", "", "required", "Confirm applicable infrastructure acceptance and secure the occupancy certificate before use.", "§§ 4.5 and 4.8.D.3, I"]
+    ]
+  },
+  {
+    "name": "Westfield, Indiana",
+    "lead": "HAM-WES-SUBMIT",
+    "office": "Westfield Building Division",
+    "note": "Confirm the city’s current single-family attachment list and the road authority. Track Public Works inspections separately from building inspections.",
+    "items": [
+      ["HAM-WES-SUBMIT", "site", "", "conditional", "Include the property’s legal description when outside a recorded subdivision.", "Item 1 · property"],
+      ["HAM-WES-SUBMIT", "site", "site", "required", "Provide a scaled plan with north arrow, lot or address, lines, structures, setbacks, easements, right-of-way, footprint, drive and drainage.", "Item 1 · plot plan"],
+      ["HAM-WES-SUBMIT", "site", "", "conditional", "Obtain applicable well, septic or utility approvals. For frontage on a county road, get county driveway cut approval.", "Item 3 · utilities and road access"],
+      ["HAM-WES-SUBMIT", "permit", "construction", "required", "Include the building and erosion control applications, erosion information and drawings with roof framing and stair sections where applicable.", "Items 2 and 4"],
+      ["HAM-WES-SUBMIT", "permit", "foundation", "required", "Dimension footings, piers and thickened slabs. Locate foundation drains.", "Item 2 · foundation"],
+      ["HAM-WES-SUBMIT", "permit", "wall", "required", "Detail exterior walls and member sizes in a section from footing to roof covering.", "Item 2 · cross-sections"],
+      ["HAM-WES-SUBMIT", "permit", "floors", "required", "Show all stories, room names, doors, windows, girders and framing sizes, spans, species and spacing.", "Item 2 · floor and framing"],
+      ["HAM-WES-SUBMIT", "permit", "elevations", "required", "Show every side, roof pitches, height, materials and any district-specific facade requirements.", "Item 2 · elevations"],
+      ["HAM-WES-SUBMIT", "permit", "truss", "conditional", "If using engineered trusses, verify the required Indiana stamp.", "Item 2 · engineered trusses"],
+      ["HAM-WES-SUBMIT", "permit", "landscape", "conditional", "Provide a landscape plan or the signed single-family acknowledgment. Check the applicable option.", "Item 3 · landscaping"],
+      ["HAM-WES-SUBMIT", "permit", "", "required", "Identify the energy compliance pathway and provide applicable certificates.", "Item 3 · energy"],
+      ["HAM-WES-PERMIT", "build", "", "required", "Post the permit card and confirm bookings. Record the initial erosion and infrastructure inspection, then the footing inspection before pouring.", "pp. 1 and 5–6 · permit and inspection sequence"],
+      ["HAM-WES-PERMIT", "build", "", "required", "Wait for foundation or under-slab approval before backfill. Keep rough trades exposed for inspection and drywall fasteners visible before finishing.", "pp. 1–2 · foundation, rough-in and drywall"],
+      ["HAM-WES-PERMIT", "build", "", "conditional", "Keep the sump connection exposed if installed. Arrange any sidewalk form and subgrade inspection before pouring.", "p. 2 · sump and sidewalk"],
+      ["HAM-WES-PERMIT", "closeout", "", "required", "Complete the building and erosion or infrastructure finals. Resolve fees and obtain an occupancy certificate before move-in.", "pp. 1–2 and 9 · finals"],
+      ["HAM-WES-PERMIT", "closeout", "", "conditional", "For a winter yard deferral, track the May 15 inspection deadline and obtain the permanent certificate.", "p. 10 · temporary occupancy"]
+    ]
+  },
+  {
+    "name": "Marion County, Indiana",
+    "lead": "MAR-CODE",
+    "office": "Marion County metropolitan review and public health",
+    "note": "Identify the municipal building office, drainage reviewer, road owner and utilities separately.",
+    "items": [
+      ["MAR-GIS", "site", "", "review", "Confirm the parcel, municipal boundary, zoning district, overlays and flood mapping with the reviewing offices.", "MapIndy property and zoning layers"],
+      ["MAR-CODE", "site", "site", "review", "Verify zoning commitments and location permit authority. Unless exempt, obtain the permit with legal description, scaled site plan and elevations.", "§§ 740-801–802"],
+      ["MAR-HISTORIC", "site", "", "conditional", "Check local historic designation and obtain preservation review for covered exterior work before changing the site.", "Certificate of appropriateness"],
+      ["MAR-DRAIN", "site", "", "review", "Identify grading, drainage changes and regulated drains. Check which stormwater manual, permit and exemptions apply.", "§ 101.02"],
+      ["MAR-HEALTH-14", "permit", "", "conditional", "For on-site sewage, apply with requested soil and design evidence and installer certification. Post the construction permit.", "§ 14-201"],
+      ["MAR-HEALTH-18", "permit", "", "conditional", "For a private drinking well and pump, have licensed installers obtain prior health authorization and meet each five-business-day filing deadline.", "§§ 18-201–202, 209"],
+      ["MAR-HEALTH-14", "build", "", "conditional", "For septic work, use certified supervision and notify the Health Officer for final inspection at least 48 hours or two working days before covering.", "§§ 14-204–205"],
+      ["MAR-HEALTH-14", "closeout", "", "conditional", "Verify health approval and timely septic completion within the one-year permit term. Check whether a separate operating permit applies.", "§§ 14-205–208"],
+      ["MAR-HEALTH-18", "closeout", "", "conditional", "Before drinking from a new or opened well, verify inspection and water sample approval. Obtain the well record within 30 days of drilling.", "§§ 18-205–206"]
+    ]
+  },
+  {
+    "name": "Indianapolis, Indiana",
+    "lead": "MAR-INDY-PLAN",
+    "office": "Indianapolis Department of Business and Neighborhood Services",
+    "note": "Check the Class 2 review path and any included town conditions before filing.",
+    "items": [
+      ["MAR-INDY-PLAN", "site", "application", "conditional", "For a new house, confirm any location permit exemption. Otherwise submit the signed residential development application.", "p. 1 · Administrative and location permit"],
+      ["MAR-INDY-ILP", "site", "site", "required", "Show boundaries, legal description, easements, access, watercourses, structures and dimensions to all lot lines on a scaled site plan.", "pp. 1–2 · § 740-802(A)"],
+      ["MAR-INDY-PLAN", "site", "", "conditional", "For a new residence served by Citizens, obtain the sewer lateral permit. Verify alternate service or septic requirements separately.", "p. 2 · Additional details 6–7"],
+      ["MAR-INDY-DRN", "site", "drainage", "conditional", "If a drainage permit applies, submit scaled plans, technical report, calculations, pollution prevention and maintenance documents for approval.", "pp. 1–2 · § 561-224"],
+      ["MAR-INDY-ROW", "site", "", "conditional", "Coordinate new driveway, curb and public excavation approvals with the road owner before right-of-way work.", "Infrastructure and right-of-way"],
+      ["MAR-INDY-CLASS2", "permit", "parcel", "required", "Supply the lot, property address, owner, applicant, use, work value and relevant district approvals.", "Class 2 application · A–M and W"],
+      ["MAR-INDY-PLAN", "permit", "", "required", "File the residential checklist and applicable permit forms. Include a statement of intent for owner work.", "p. 1 · Administrative"],
+      ["MAR-INDY-PROVIDER", "permit", "", "conditional", "If using private review or inspection, confirm eligibility, provider qualifications, certifications and permit exhibits through the city portal.", "Private provider permit application"],
+      ["MAR-INDY-TRADE", "permit", "construction", "required", "Identify structural and trade scopes. Submit two scaled sets including framing and header details. Confirm electronic submission rules.", "pp. 1–2 · Plan sets and specifications"],
+      ["MAR-INDY-PLAN", "permit", "floors", "required", "Show each floor, room use, doors, windows, bedroom egress and smoke detectors. Label stair geometry where applicable.", "p. 2 · New home and additional details"],
+      ["MAR-INDY-PLAN", "permit", "wall", "required", "Detail each wall type from roof through foundation, including opening framing.", "p. 2 · New home items 2 and 4"],
+      ["MAR-INDY-TRADE", "permit", "foundation", "required", "Dimension the foundation, footings, supports, underfloor access and applicable ventilation.", "p. 1 · Foundation plan"],
+      ["MAR-INDY-TRADE", "permit", "elevations", "required", "Show every exterior face and coordinate the opening schedule with egress dimensions.", "p. 1 · Exterior elevations and opening schedule"],
+      ["MAR-INDY-PLAN", "permit", "truss", "conditional", "For roof trusses, provide engineer-sealed truss specifications.", "p. 2 · Additional details 2"],
+      ["MAR-INDY-TRADE", "permit", "engineered", "conditional", "For design methods outside the residential code, obtain the seal of an Indiana-licensed design professional.", "p. 2 · Alternate methods"],
+      ["MAR-INDY-PLAN", "permit", "", "conditional", "Provide an energy report if using the performance or total UA alternative.", "p. 2 · Additional details 5"],
+      ["MAR-INDY-CODE", "build", "", "required", "Coordinate foundation inspection before concrete. Give city notice unless using qualified private inspections. Confirm release before pouring.", "§§ 536-402–403"],
+      ["MAR-INDY-CODE", "build", "", "conditional", "For city inspections, give separate rough trade notices before cover and fixtures. Notify for frame and masonry inspection before interior coverings.", "§§ 536-402–403"],
+      ["MAR-DRAIN", "closeout", "", "conditional", "For covered drainage facilities, coordinate completion notice, final inspection, surety release and record drawings with the city.", "§§ 103.06–103.07"],
+      ["MAR-INDY-PROVIDER", "closeout", "", "conditional", "For private inspections, document each required stage instead of city notices. Submit the complete inspection report and obtain final inspection before occupancy.", "Private provider inspection reports"],
+      ["MAR-INDY-CODE", "closeout", "", "required", "File applicable certificates within 14 days of completion and before use. Check subcontractor signatures and professional or private filings.", "§§ 536-301–304"]
+    ]
+  },
+  {
+    "name": "Beech Grove, Indiana",
+    "lead": "MAR-BEECH-OFFICE",
+    "office": "Beech Grove Building Commissioner",
+    "note": "Coordinate the metropolitan location permit with the city building permit.",
+    "items": [
+      ["MAR-BEECH-OFFICE", "site", "", "required", "Obtain the Indianapolis improvement location permit and bring it to Beech Grove City Hall with the plans.", "Requirements for any structure"],
+      ["MAR-BEECH-OFFICE", "permit", "construction", "required", "Submit the new house plans and completed permit application for Building Commissioner review.", "Requirements for any structure"],
+      ["MAR-BEECH-OFFICE", "permit", "", "conditional", "For general and trade contractors, check license status, insurance naming the city and original bonds on file with the Clerk-Treasurer.", "License requirements"],
+      ["MAR-BEECH-PERMIT", "permit", "", "required", "Obtain a current written building permit covering the work and responsible party before construction.", "§ 150.015"],
+      ["MAR-BEECH-INSPECT", "build", "", "required", "Coordinate required city inspections. Prepare work for review and correct deficiencies before requesting another inspection.", "§ 150.287"],
+      ["MAR-BEECH-CO", "closeout", "", "required", "Obtain the occupancy certificate and verify its scope and duration before anyone occupies the house.", "§ 150.290"]
+    ]
+  },
+  {
+    "name": "Lawrence, Indiana",
+    "lead": "MAR-LAW-OFFICE",
+    "office": "City of Lawrence Building Department",
+    "note": "Schedule utility inspections separately from building inspections. Verify any written waiver or extension.",
+    "items": [
+      ["MAR-LAW-DRAIN", "site", "", "conditional", "Check disturbed area and the larger development. Review stormwater filing before the building permit, including lots below 200 ft² in a permitted project.", "§ 5-2-6-4(A)(1)–(4)"],
+      ["MAR-LAW-DOCS", "site", "site", "required", "Show existing and new structures, sizes and distances to lot lines, unless the commissioner grants a waiver or modification.", "§ 2-1-1-10(A)(6)"],
+      ["MAR-LAW-BUILD", "permit", "", "required", "File the signed scope, property description, use and valuation. Obtain permits for the house and applicable trades.", "§ 2-1-1-9(A)–(D)"],
+      ["MAR-LAW-DOCS", "permit", "construction", "required", "Provide at least two sets unless waived. Confirm approval for electronic media and show bracing when directed.", "§ 2-1-1-10(A)"],
+      ["MAR-LAW-DOCS", "permit", "engineered", "conditional", "Use a registered design professional where required by law or for special conditions identified by the commissioner.", "§ 2-1-1-10(A)"],
+      ["MAR-LAW-DOCS", "permit", "elevations", "conditional", "For work in a flood hazard area, show applicable flood limits, design elevations and the lowest floor including the basement.", "§ 2-1-1-10(A)(5)"],
+      ["MAR-LAW-BUILD", "build", "", "required", "Keep the permit on site. Monitor the 180-day start and inspection intervals and obtain any written extension.", "§ 2-1-1-9(G), (I)"],
+      ["MAR-LAW-DOCS", "build", "", "required", "Keep the reviewed plan set and required installation instructions on site. Resubmit departures for approval.", "§ 2-1-1-10(A)(3), (B)–(C)"],
+      ["MAR-LAW-OFFICE", "build", "", "review", "Confirm notice periods with Lawrence Utilities for water and sewer and the Building Department for other inspections.", "Inspection scheduling"],
+      ["MAR-LAW-INSPECT", "build", "", "required", "Request foundation inspection after excavation, forms and reinforcement. Obtain approval before concrete.", "§ 2-1-1-12(A)(1), (C)"],
+      ["MAR-LAW-INSPECT", "build", "", "required", "Obtain rough trade approvals before concealment and framing inspection. Check the tested ground-loop exception.", "§ 2-1-1-12(A)(2)–(3), (C)"],
+      ["MAR-LAW-INSPECT", "closeout", "", "required", "Provide flood elevation evidence when applicable and arrange final inspection before occupancy.", "§ 2-1-1-12(A)(5)"],
+      ["MAR-LAW-CO", "closeout", "", "required", "Obtain the building commissioner’s occupancy certificate for the new house before use. Verify temporary conditions.", "§ 2-1-1-13"]
+    ]
+  },
+  {
+    "name": "Southport, Indiana",
+    "lead": "MAR-SOUTH-REVIEW",
+    "office": "Southport Clerk-Treasurer and Building Commissioner",
+    "note": "File forms and trade licenses with the Clerk-Treasurer. Confirm inspection stages with the Building Commissioner.",
+    "items": [
+      ["MAR-SOUTH-BUILD", "site", "", "conditional", "For a site in the 100-year floodplain, provide the applicable DNR permit or letter of authorization for review.", "§ 13.04.220(B)–(E)"],
+      ["MAR-SOUTH-REVIEW", "site", "drainage", "review", "Ask the Clerk-Treasurer whether the site development storm permit applies and request its application.", "Trades’ licenses and building permits"],
+      ["MAR-SOUTH-FORM", "permit", "parcel", "required", "Complete the signed city application and worksheet with contacts, parcel, scope, use, lot dimensions, setbacks and utilities.", "pp. 1–2 · Permit worksheet"],
+      ["MAR-SOUTH-FORM", "permit", "construction", "conditional", "Attach appropriate project drawings to the work description. Verify the exhibits for this new house.", "p. 2 · Description of work"],
+      ["MAR-SOUTH-REVIEW", "permit", "", "required", "File the signed building permit paperwork and verify applicable general, craft and plumbing credentials.", "Trades’ licenses and building permits"],
+      ["MAR-SOUTH-ROW", "permit", "", "conditional", "Apply for street cuts or construction and utility work within the city right-of-way.", "Street cut and right-of-way application"],
+      ["MAR-SOUTH-BUILD", "build", "", "required", "Coordinate required inspections after issuance. If work is stopped, obtain written authorization before resuming.", "§§ 13.04.240 and 13.04.290"],
+      ["MAR-SOUTH-BUILD", "closeout", "", "required", "Request final inspection. Obtain the applicable full, partial or temporary occupancy certificate before use.", "§ 13.04.280"]
+    ]
+  },
+  {
+    "name": "Speedway, Indiana",
+    "lead": "MAR-SPEED-PERMIT",
+    "office": "Speedway Clerk-Treasurer and Building Commissioner",
+    "note": "Coordinate metropolitan zoning with town permits. Track each permit’s one-year validity and the separate trade inspections.",
+    "items": [
+      ["MAR-SPEED-ZONE", "site", "", "review", "Check proposed construction with Indianapolis metropolitan development. Coordinate any necessary variance through the town.", "Zoning and variance procedure"],
+      ["MAR-SPEED-DRAIN", "site", "drainage", "review", "Confirm construction stormwater review, erosion controls and applicable MS4 requirements with the town.", "Construction site requirements"],
+      ["MAR-SPEED-STRUCT", "permit", "parcel", "required", "File the signed structural application with property, owner, scope, contractor, area, stories and value.", "p. 1 · Structural application"],
+      ["MAR-SPEED-PERMIT", "permit", "", "required", "Obtain the structural permit for the new house and track the one-year validity period from issuance.", "Construction permits"],
+      ["MAR-SPEED-PERMIT", "permit", "", "conditional", "Use licensed specialists to obtain mechanical permits for electrical, plumbing and HVAC work.", "Mechanical permits"],
+      ["MAR-SPEED-TRADE", "permit", "", "conditional", "For sewer or service line replacement or repair, request the additional right-of-way application.", "p. 1 · Sewer and service line work"],
+      ["MAR-SPEED-INSPECT", "build", "", "required", "Request footing inspection before concrete. Check slab preparation, insulation and under-slab trades before any slab pour.", "Structural and trade inspections"],
+      ["MAR-SPEED-INSPECT", "build", "", "required", "Have the foundation inspected before framing, corner brace nailing before wrap and framing before insulation or drywall.", "Structural inspections"],
+      ["MAR-SPEED-INSPECT", "build", "", "conditional", "Schedule the brick inspection while installation is between four and six feet high.", "Structural inspections · brick"],
+      ["MAR-SPEED-INSPECT", "build", "", "conditional", "Schedule applicable plumbing, electrical and mechanical rough inspections. Keep the site available for 48 hours after calling.", "Trade inspections and site availability"],
+      ["MAR-SPEED-INSPECT", "closeout", "", "required", "Complete structural and trade finals and resolve applicable reinspection fees before obtaining occupancy documentation.", "Final inspections and fees"]
+    ]
+  },
+  {
+    "name": "Cumberland, Indiana",
+    "lead": "MAR-CUMB-CODE",
+    "office": "Cumberland Planning Department",
+    "note": "Marion-side jurisdiction changes January 1, 2027. Confirm the governing date and handling of any pending permit.",
+    "items": [
+      ["MAR-CUMB-CODE", "site", "", "review", "Confirm the parcel is in the Marion County portion. Verify which code and filing office apply on the project date.", "Town code and local regulations"],
+      ["MAR-CUMB-PRIOR", "permit", "", "required", "Before January 1, 2027, use Indianapolis for the Marion-side building permit. Confirm transition arrangements for open files.", "House Bill 1131 · change of jurisdiction"],
+      ["MAR-CUMB-PERMIT", "site", "parcel", "conditional", "If the parcel is absent from the town portal, contact planning with the address, owner of record and parcel identifier.", "FAQ · address lookup"],
+      ["MAR-CUMB-PERMIT", "permit", "construction", "required", "File the new home plans and exhibits through the town portal. Obtain document approval and permits before work.", "Building permits · 1–2 family submittals"],
+      ["MAR-CUMB-PERMIT", "permit", "", "required", "Choose the town or a private provider for Class 2 plan review and inspections. Submit the corresponding documentation.", "Building permits · Class 2 review"],
+      ["MAR-CUMB-PERMIT", "permit", "", "conditional", "For a new Cumberland or GEMs sanitary connection, apply with the connection location and pipe details.", "Sanitary sewer"],
+      ["MAR-CUMB-PERMIT", "permit", "", "conditional", "Check town street cut requirements for public right-of-way changes and contact INDOT for US 40 work.", "Street cut"],
+      ["MAR-CUMB-PERMIT", "build", "", "required", "Use the permit number to request town inspections online. Confirm assigned inspection stages and appointments before covering work.", "Inspections · new residential checklist"],
+      ["MAR-CUMB-PERMIT", "closeout", "", "review", "Review the final inspection reports in the portal. Confirm any outstanding work, fees and occupancy authorization with planning.", "Inspections and permit activity"]
+    ]
+  },
+  {
+    "name": "Clermont, Indiana",
+    "lead": "MAR-CLERMONT-SCOPE",
+    "office": "Clermont Town Council",
+    "note": "Confirm the adopted text during recodification. County ordinances also apply.",
+    "items": [
+      ["MAR-CLERMONT-SCOPE", "site", "", "review", "Confirm which municipal code revision is in force before relying on the posted proposed compilation.", "Clermont town ordinances"],
+      ["MAR-CLERMONT-SCOPE", "build", "", "review", "Check trailer parking exceptions, sidewalk access and the delivery route before staging equipment.", "Traffic · 6-5-1.5-0, 6-5-5-0 and 6-6-2-0"]
+    ]
+  },
+  {
+    "name": "Homecroft, Indiana",
+    "lead": "MAR-HOME-UPDATES",
+    "office": "Homecroft town administration",
+    "note": "Verify town amendments separately from the metropolitan permit file.",
+    "items": [
+      ["MAR-HOME-HIST", "site", "", "review", "Check the parcel against the Homecroft Historic District and verify any local preservation controls independently.", "National Register record 95001536"],
+      ["MAR-HOME-CODE", "permit", "", "review", "Request the current provisions affecting site access, excavation and street use from Homecroft.", "Town ordinance compilation"],
+      ["MAR-HOME-UPDATES", "permit", "", "review", "Reconcile separately posted amendments with the compilation and request newer enacted provisions.", "Ordinances and public records"]
+    ]
+  },
+  {
+    "name": "Meridian Hills, Indiana",
+    "lead": "MAR-HILLS-UPDATES",
+    "office": "Meridian Hills Town Council and Town Engineer",
+    "note": "Verify current amendments to the older compilation and the parcel’s historical district mapping.",
+    "items": [
+      ["MAR-HILLS-STANDARDS", "site", "site", "review", "Compare current yards with the former Meridian Hills district standards. Confirm the historic map and applicable exceptions.", "Chapter XIV · dwelling district regulations"],
+      ["MAR-HILLS-CODE", "permit", "", "review", "Before public excavation, confirm the 72-hour notice procedure, emergency exception, utility locations and any town permit or bond.", "Chapter V · article 1, §§ 1–2"],
+      ["MAR-HILLS-CODE", "build", "", "review", "Keep material storage and construction debris off streets and sidewalks. Check current town controls.", "Chapter V · article 3, §§ 2–3"],
+      ["MAR-HILLS-CODE", "closeout", "", "review", "Arrange town review and restoration of construction damage to nearby streets, curbs, shoulders and berms.", "Chapter V · article 3, § 4"]
+    ]
+  },
+  {
+    "name": "Rocky Ripple, Indiana",
+    "lead": "MAR-ROCKY-CODE",
+    "office": "Rocky Ripple Town Council",
+    "note": "Coordinate a separate town driveway review with Indianapolis permitting.",
+    "items": [
+      ["MAR-ROCKY-CODE", "site", "site", "conditional", "For a new or changed driveway, check pending violations and submit a plan meeting metropolitan zoning standards to the town council.", "Article 5 · driveway permitting, §§ 1–3"],
+      ["MAR-ROCKY-CODE", "permit", "", "conditional", "Confirm whether the town requires owner-funded engineering review of the driveway plans or installation.", "Driveway permitting · § 4"],
+      ["MAR-ROCKY-CODE", "closeout", "", "conditional", "When the driveway is complete, notify the town council and make it available for inspection.", "Driveway permitting · § 5"]
+    ]
+  },
+  {
+    "name": "Spring Hill, Indiana",
+    "lead": "MAR-SPRING-CODE",
+    "office": "Spring Hill town administration",
+    "note": "Spring Hill recognizes city-county and state ordinances. Confirm any subsequent local enactments.",
+    "items": [
+      ["MAR-SPRING-CODE", "site", "", "review", "Confirm the metropolitan and state rules for this site and ask Spring Hill about local amendments since the posted summary.", "p. 1 · Included town statement"],
+      ["MAR-SPRING-CODE", "permit", "", "review", "Request any separate street or public property work authorization requirements before scheduling construction.", "p. 1 · Scope of town summary"]
+    ]
+  },
+  {
+    "name": "Williams Creek, Indiana",
+    "lead": "MAR-CREEK-ROW",
+    "office": "Williams Creek Town Engineer",
+    "note": "Check publication and amendments before using the older residential improvement permit procedure.",
+    "items": [
+      ["MAR-CREEK-TREES", "site", "", "review", "Locate public rights-of-way and confirm ownership before removing street or property-line trees.", "p. 1 · Tree policy, items 1–3"],
+      ["MAR-CREEK-PERMIT", "permit", "", "review", "Confirm whether the older residential improvement permit process survives the later replacement of right-of-way provisions.", "Ordinance 2022-03 · chapter IV, article 1"],
+      ["MAR-CREEK-ROW", "permit", "", "conditional", "For covered public impacts or drainage changes, give the engineer written notice and requested plans at least 72 hours before work. Check emergency exceptions.", "Ordinance 2026-001 · §§ 1 and 7"],
+      ["MAR-CREEK-ROW", "permit", "", "conditional", "Resolve any town work hold, permit or surety requirements and verify underground utility locations before utility work.", "Ordinance 2026-001 · §§ 1–2"],
+      ["MAR-CREEK-ROW", "build", "", "conditional", "For covered projects, provide construction parking to minimize use of public streets and rights-of-way.", "Ordinance 2026-001 · § 4"],
+      ["MAR-CREEK-ROW", "closeout", "", "conditional", "For bonded work, verify public restoration and notify the Clerk-Treasurer on completion.", "Ordinance 2026-001 · § 2(C)"]
+    ]
+  },
+  {
+    "name": "Crows Nest, Indiana",
+    "lead": "MAR-CROWS-GAP",
+    "office": "Crows Nest Town Council",
+    "note": "Local code unverified. Request written confirmation in addition to Indianapolis review.",
+    "items": [
+      ["MAR-CROWS-HIST", "site", "", "review", "Check the parcel against the Town of Crows Nest Historic District. Verify any separate local designation and review.", "National Register record 00000305"],
+      ["MAR-CROWS-GAP", "site", "", "review", "Request current Crows Nest ordinances and amendments from the town clerk. Record the applicable sections or written scope confirmation.", "Local code missing · confirm with town"],
+      ["MAR-CROWS-GAP", "permit", "", "review", "Check Crows Nest street ownership, driveway approvals, excavation and drainage requirements before mobilizing.", "Town confirmation needed · public works"],
+      ["MAR-CROWS-GAP", "closeout", "", "review", "Confirm any Crows Nest public work inspections, restoration and closeout obligations with the town.", "Town confirmation needed · closeout"]
+    ]
+  },
+  {
+    "name": "North Crows Nest, Indiana",
+    "lead": "MAR-NORTH-CROWS-GAP",
+    "office": "North Crows Nest Town Council",
+    "note": "Local code unverified. Request written confirmation in addition to Indianapolis review.",
+    "items": [
+      ["MAR-NORTH-CROWS-GAP", "site", "", "review", "Request current North Crows Nest ordinances and amendments from the town clerk. Record the applicable sections or written scope confirmation.", "Local code missing · confirm with town"],
+      ["MAR-NORTH-CROWS-GAP", "permit", "", "review", "Check North Crows Nest street ownership, driveway approvals, excavation and drainage requirements before mobilizing.", "Town confirmation needed · public works"],
+      ["MAR-NORTH-CROWS-GAP", "closeout", "", "review", "Confirm any North Crows Nest public work inspections, restoration and closeout obligations with the town.", "Town confirmation needed · closeout"]
+    ]
+  },
+  {
+    "name": "Warren Park, Indiana",
+    "lead": "MAR-WARREN-GAP",
+    "office": "Warren Park Town Council",
+    "note": "Local code unverified. Request written confirmation in addition to Indianapolis review.",
+    "items": [
+      ["MAR-WARREN-GAP", "site", "", "review", "Request current Warren Park ordinances and amendments from the town clerk. Record the applicable sections or written scope confirmation.", "Local code missing · confirm with town"],
+      ["MAR-WARREN-GAP", "permit", "", "review", "Check Warren Park street ownership, driveway approvals, excavation and drainage requirements before mobilizing.", "Town confirmation needed · public works"],
+      ["MAR-WARREN-GAP", "closeout", "", "review", "Confirm any Warren Park public work inspections, restoration and closeout obligations with the town.", "Town confirmation needed · closeout"]
+    ]
+  },
+  {
+    "name": "Wynnedale, Indiana",
+    "lead": "MAR-WYNN-GAP",
+    "office": "Wynnedale Town Council",
+    "note": "Local code unverified. Request written confirmation in addition to Indianapolis review.",
+    "items": [
+      ["MAR-WYNN-GAP", "site", "", "review", "Request current Wynnedale ordinances and amendments from the town clerk. Record the applicable sections or written scope confirmation.", "Local code missing · confirm with town"],
+      ["MAR-WYNN-GAP", "permit", "", "review", "Check Wynnedale street ownership, driveway approvals, excavation and drainage requirements before mobilizing.", "Town confirmation needed · public works"],
+      ["MAR-WYNN-GAP", "closeout", "", "review", "Confirm any Wynnedale public work inspections, restoration and closeout obligations with the town.", "Town confirmation needed · closeout"]
+    ]
+  }
+]

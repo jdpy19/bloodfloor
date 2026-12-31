@@ -44,6 +44,10 @@ priv fn trace_edge(id: [u8], edge: [u8], suffix: bool) -> bool {
 }
 
 priv fn trace_code(key: [u8], packet: i32) -> [u8] {
+    if std.bytes.eq(key,b"LOCAL") || (std.bytes.starts_with(key,b"INDEX-") && coord_category(key[6..])) {
+        // The index checks traceability. Applicable law is cited per action.
+        return b"IEEE-29148"
+    }
     if std.bytes.starts_with(key,b"DOC-") {
         // A recognized URL can cite only the categories in that office's packet.
         if !packet_contains(rule_checklist(packet,false),key[4..]) { return b"" }
@@ -402,8 +406,15 @@ priv fn standard_documents(name: [u8], links: [f64], sets: [f64], pages: [f64], 
     let office = verified_office(name)
     let checklist = rule_checklist(office,false)
     let optional = rule_checklist(office,true)
+    if office==0 || office==3 {return -1}
+    packet_documents(office,checklist,optional,links,sets,pages,mut out)
+}
+
+// BF-PERMIT. The same edition, page and duplicate checks apply to mapped
+// multi-office packets and to the original two fixed submission packets.
+priv fn packet_documents(office:i32,checklist:[u8],optional:[u8],links:[f64],sets:[f64],pages:[f64],mut out:[f64]) -> i32 {
     let count = sets.len()/2
-    if office == 0 || links.len()%2 != 0 || sets.len()%2 != 0 ||
+    if links.len()%2 != 0 || sets.len()%2 != 0 ||
         pages.len()%2 != 0 || out.len() < 7*(links.len()/2) { return -1 }
     for i in 0..count {
         if !review_index(sets[i*2],1.0) || !review_index(sets[i*2+1],count.to_f64()) { return -1 }
@@ -444,7 +455,7 @@ priv fn standard_documents(name: [u8], links: [f64], sets: [f64], pages: [f64], 
             }
             let file = record_plan(if selected != 0.0 { 1 } else { 0 },if page != 0 { 1 } else { 0 },
                 if superseded { 1 } else { 0 },if current { 1 } else { 0 })
-            let code = rule_plan(known,current,superseded,conditional)
+            let code = rule_plan(known && page!=0,current,superseded,conditional)
             // Keep every sheet in the index, but copy a PDF only once,
             // in first-included order. A missing page never claims a file.
             let include = file == 4
@@ -504,7 +515,7 @@ test "only linked current pages enter the authority packet in first-included PDF
     let city = b"City of Noblesville"
     let out: [f64;77] = [0.0;77]
     assert standard_documents(city,links,sets,pages,mut out) == 0
-    assert out[0] == 1.0 && out[1] == 0.0 && out[2] == 0.0
+    assert out[0] == 1.0 && out[1] == 0.0 && out[2] == 0.0 && out[3] == 0.0
     assert out[7] == 4.0 && out[8] == 1.0 && out[9] == 3.0 && out[10] == 2.0 && out[11] == 2.0
     assert out[14] == 4.0 && out[15] == 0.0 && out[16] == 4.0
     assert out[21] == 2.0 && out[24] == 3.0

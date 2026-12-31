@@ -92,6 +92,29 @@ priv fn permit_list(mut out:std.bytes.Bytes,files:std.json.DocNode) {
     out.push_str("\n  <p>File checks compare the enclosed bytes to the recorded digests. Verify authenticity and completeness separately.</p></body></html>")
 }
 
+// BF-FILES. A portal domain can host many municipalities. Match the
+// exact published checklist URL for every location-derived office.
+priv fn permit_destination(office:str,url:str) -> bool {
+    match office {
+        "City of Noblesville" => url=="https://www.noblesville.in.gov/DocumentCenter/View/376/Building-Permit-Submittal-Requirements-PDF",
+        "Hamilton County" => url=="https://www.hamiltoncounty.in.gov/DocumentCenter/View/17693/Building-Permit-PDF",
+        "Arcadia, Indiana" => url=="https://www.arcadiaindiana.org/home/building-zoning/building-permit-applications",
+        "Atlanta, Indiana" => url=="https://codelibrary.amlegal.com/codes/atlantain/latest/atlanta_in/0-0-0-3080",
+        "Carmel, Indiana" => url=="https://www.carmel.in.gov/292/Residential-Permits",
+        "Cicero, Indiana" => url=="https://www.ciceroin.org/departments/cjt-plan-commission/building-permits/",
+        "Fishers, Indiana" => url=="https://codelibrary.amlegal.com/codes/fishers/latest/fishers_in/0-0-0-32101",
+        "Sheridan, Indiana" => url=="https://sheridan.in.gov/wp-content/uploads/2025/06/UDO-Updated-5.13.2025.pdf",
+        "Westfield, Indiana" => url=="https://www.westfieldin.gov/DocumentCenter/View/9454/Residential-Permit-Application-Attachments",
+        "Indianapolis, Indiana" => url=="https://us-east-1-indy.graphassets.com/ActDBC5rvRWeCZlNNnLrDz/cmo7inprq1hau07kc1hve34r2",
+        "Beech Grove, Indiana" => url=="https://www.beechgrove.com/building-commissioner",
+        "Lawrence, Indiana" => url=="https://www.cityoflawrence.org/building-department/",
+        "Southport, Indiana" => url=="https://www.in.gov/cities/southport/clerk-treasurer/",
+        "Speedway, Indiana" => url=="https://www.speedwayin.gov/clerk-treasurer/pages/construction-permits",
+        "Cumberland, Indiana" => url=="https://www.town.cumberland.in.us/residents/town_code_regulations.php",
+        _ => false
+    }
+}
+
 // The issuer domain must match the jurisdiction. Document URLs are drawn
 // from the pinned source catalog. Local PDF paths contain UUIDs only.
 @export("permit_transmittal")
@@ -105,10 +128,7 @@ pub fn permit_transmittal(input:[u8],mut dst:[u8]) -> i32 {
     let design=json_cell(root,3)
     let rows=root.at(4).unwrap_or(root)
     let files=root.at(5).unwrap_or(root)
-    let authority=verified_office(std.bytes.of_str(office).view_of())
-    if authority==0 {return -1}
-    let prefix:[u8]=if authority==1 {b"https://www.noblesville.in.gov/"} else {b"https://www.hamiltoncounty.in.gov/"}
-    if !std.bytes.starts_with(std.bytes.of_str(url).view_of(),prefix) {return -1}
+    if !permit_destination(office,url) {return -1}
     if !coord_day(std.bytes.of_str(date).view_of()) || !command_hex(std.bytes.of_str(design).view_of(),false) {return -1}
     if !rows.is_array() || !files.is_array() || files.len()==0 || files.len()>16 {return -1}
     let items=files.elems()
@@ -126,4 +146,71 @@ test "permit index accepts only paths to local UUID PDFs" {
     assert !permit_path(b"files/../45678-4567-4056-8812-123456780000.pdf")
     let out=[0u8;1]
     assert permit_transmittal(b"[]",mut out)<0
+}
+
+// BF-PERMIT. Script-free, dated worksheet. Only public actions and evidence
+// states travel in this copy. Leave signature decisions with their issuers.
+@export("permit_print")
+pub fn permit_print(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let route=root.get("route").unwrap_or(root)
+    let tasks=root.get("workflow").unwrap_or(root)
+    let groups=tasks.get("groups").unwrap_or(tasks)
+    let hash=eng_text(root,"hash")
+    let catalog=eng_text(route,"catalog")
+    if !groups.is_array() || groups.len()!=4 || !command_hex(std.bytes.of_str(hash).view_of(),false) ||
+        !command_hex(std.bytes.of_str(catalog).view_of(),false) {return -1}
+    let out=std.bytes.Bytes.new()
+    out.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>Permit checklist</title>")
+    out.push_str("<style>body{margin:2em auto;padding:0 1em;max-width:49em;color:#163933;font:16px/1.45 system-ui;overflow-wrap:anywhere}h1,h2{font-family:Georgia,serif;break-after:avoid}article{break-inside:avoid;border-top:1px solid #a4b7b4;padding:1em 0}p{margin:.3em 0}a{color:#005246}b{color:#71461b}code{font-size:12px}footer{margin-top:1em}small{display:block}@media print{body{margin:0;font-size:10pt}article{padding:.6em 0}}</style></head><body><main><h1>Permit checklist</h1><strong>Preliminary · Verify before work</strong><p>")
+    permit_label(mut out,eng_text(route,"county"))
+    out.push_str(" · ")
+    permit_label(mut out,eng_text(route,"municipality"))
+    out.push_str(" · Office selection · ")
+    permit_label(mut out,eng_text(route,"office"))
+    out.push_str("</p><p>Governing date · ")
+    let date=eng_text(root,"asOf")
+    permit_label(mut out,if date=="" {"Unconfirmed"} else {date})
+    out.push_str("</p><p>")
+    permit_label(mut out,eng_text(route,"reason"))
+    out.push_str("</p><p>")
+    permit_label(mut out,eng_text(tasks,"summary"))
+    out.push_str("</p><p>Confirm scope, current code, exclusions, signatures and inspection sequence. This copy omits private evidence. Obtain written permission and issued plans separately.</p><code>Design · $hash</code>")
+    if nav_flag(tasks,"gap") {out.push_str("<p><b>Local code missing. Obtain the town’s current requirements before filing.</b></p>")}
+    let phases=groups.elems()
+    while phases.next(groups) is .Some(group) {
+        out.push_str("<h2>")
+        permit_label(mut out,eng_text(group,"label"))
+        out.push_str("</h2>")
+        let items=group.get("items").unwrap_or(group)
+        let rows=items.elems()
+        while rows.next(items) is .Some(row) {
+            let url=eng_text(row,"url")
+            if !law_url(url) {return -1}
+            out.push_str("<article><small>")
+            permit_label(mut out,eng_text(row,"authority"))
+            out.push_str(" · ")
+            permit_label(mut out,eng_text(row,"mode"))
+            out.push_str("</small><p>")
+            permit_label(mut out,eng_text(row,"action"))
+            out.push_str("</p><b>")
+            permit_label(mut out,eng_text(row,"status"))
+            if eng_text(row,"trigger")!="" {
+                out.push_str(" · ")
+                permit_label(mut out,eng_text(row,"trigger"))
+            }
+            out.push_str("</b><small><a href=\"")
+            permit_label(mut out,url)
+            out.push_str("\">")
+            permit_label(mut out,eng_text(row,"source"))
+            out.push_str("</a> · ")
+            permit_label(mut out,eng_text(row,"locator"))
+            out.push_str("</small><p>Reviewer ____________ Date ____________ Reference ____________</p></article>")
+        }
+    }
+    out.push_str("<footer><code>Catalog · $catalog</code><br><code>Permit rules · ")
+    permit_label(mut out,eng_text(tasks,"rules"))
+    out.push_str("</code></footer></main></body></html>")
+    fmt_finish(out,mut dst)
 }

@@ -133,7 +133,10 @@ pub fn site_route(input:[u8],mut dst:[u8]) -> i32 {
     let pending=city=="Cumberland, Indiana" && day<0
     let indy=marion && !pending && !site_excluded(city,day)
     let candidate=if plan=="Hamilton County, Indiana" {"Hamilton County"}
-        else if plan=="Noblesville, Indiana" && city==plan {"City of Noblesville"} else {""}
+        else if city=="Noblesville, Indiana" {"City of Noblesville"}
+        else if pending {""}
+        else if indy {"Indianapolis, Indiana"}
+        else if mapped_office(std.bytes.of_str(city).view_of()) {city.clone()} else {""}
     let requested=eng_text(root,"requested")
     let active=if candidate!="" && requested==candidate {candidate.clone()} else {"Other"}
     let reason=if city=="Cumberland, Indiana" && day<0 {
@@ -168,7 +171,7 @@ pub fn site_route(input:[u8],mut dst:[u8]) -> i32 {
         out.push_str(std.json.encode(eng_text(row,"id")))
         comma=true
     }
-    out.push_str("],\"missingLocalCode\":${gap}}")
+    out.push_str("],\"consolidated\":${indy},\"missingLocalCode\":${gap}}")
     fmt_finish(out,mut dst)
 }
 
@@ -201,7 +204,7 @@ priv fn site_context(mut ui:Ui,route:std.json.DocNode) {
         ui_label(mut ui,"p","","Planning area · $plan")
     }
     if nav_flag(route,"missingLocalCode") {
-        ui_label(mut ui,"p","","Local code missing. Obtain current ordinances and amendments from the town clerk.")
+        ui_label(mut ui,"p","","Local code missing. Obtain current ordinances and amendments from the town clerk. Keep local review open.")
     }
     let mapDate=eng_text(route,"boundaries")
     ui_label(mut ui,"p","",eng_text(route,"reason"))
@@ -215,6 +218,7 @@ priv fn site_options(mut ui:Ui,root:std.json.DocNode) {
     for name in ["City of Noblesville","Hamilton County"] {
         if name==candidate || candidate=="all" {ui_option(mut ui,name,name)}
     }
+    if mapped_office(std.bytes.of_str(candidate).view_of()) {ui_option(mut ui,candidate,candidate)}
     ui_option(mut ui,"Other","Other")
 }
 

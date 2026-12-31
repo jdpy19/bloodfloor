@@ -7,7 +7,7 @@ import {constants,openSync,closeSync,fstatSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {describe} from './domain/blood.js';
-import {sitePreview} from './domain/site.js';
+import {permitProfile,sitePreview} from './domain/site.js';
 import {siteIndex} from './domain/standards.js';
 import {dateOK} from './domain/field.js';
 
@@ -88,7 +88,7 @@ export function runRegulations([command,path,key,arg,...extra],runner=execFileSy
     ensure(path&&arg===undefined&&(key===undefined||dateOK(key)));
     const {match}=sitePreview(path,{work:{code:{asOf:key}}});
     ensure(match);
-    return JSON.stringify({location:match,regulations:siteIndex(match)},null,2)+'\n';
+    return JSON.stringify({location:match,regulations:siteIndex(match),checklist:permitProfile(match)},null,2)+'\n';
   }
   ensure(!extra.length&&path&&key);
   const db=new DatabaseSync(path,{readOnly:command!=='ingest',allowExtension:false});

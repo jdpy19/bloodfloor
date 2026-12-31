@@ -139,7 +139,10 @@ priv fn code_documents(mut out:std.bytes.Bytes,scope:bool,docs:std.json.DocNode,
             _ => return false
         }
         let extra=",\"category\":${std.json.encode(key)},\"linked\":${status==2},\"conditional\":${conditional}"
-        code_add(mut out,scope,"DOC-${key}",category,rule_plan_review(status.to_i32()),detail,"${authority} · New residential submittal",url,extra)
+        let mapped=mapped_office(std.bytes.of_str(authority).view_of())
+        let label=if mapped {"INDEX-$key"} else {"DOC-$key"}
+        let ref=if mapped {"$authority · Evidence index"} else {"$authority · New residential submittal"}
+        code_add(mut out,scope,label,category,rule_plan_review(status.to_i32()),detail,ref,url,extra)
     }
     true
 }
@@ -211,6 +214,12 @@ pub fn code_report(packet:[u8],mut dst:[u8]) -> i32 {
     }
     code_add(mut checks,scope,"EXIT","Exterior egress route",rule_review_if_known(count>0),
         "${count} exterior door candidates. Verify the required door is side-hinged and operable and the exit route is continuous. Nominal dimensions cannot establish clear width.","R311.1–2",model,"")
+    if root.get("permits") is .Some(workflow) {
+        let unresolved=nav_flag(workflow,"gap") || !nav_flag(workflow,"confirmed") || workflow.get("open").unwrap_or(workflow).as_u64().unwrap_or(1)>0
+        let link=eng_text(root,"issuer")
+        code_add(mut checks,scope,"LOCAL","Permit evidence by stage",if unresolved {RULE_UNKNOWN} else {RULE_REVIEW},
+            eng_text(workflow,"summary"),"Local requirements · see permit checklist",if link=="" {register.clone()} else {link},"")
+    }
     if office==0 {
         let note=if root.get("location") is .Some(route) {eng_text(route,"reason")}
             else {"Select the reviewing office in the brief. Other jurisdictions require a new checklist."}
@@ -218,7 +227,7 @@ pub fn code_report(packet:[u8],mut dst:[u8]) -> i32 {
             note,"Review scope",register,"")
     } else {
         let docs=root.get("docs").unwrap_or(root)
-        let url=eng_text(refs,if office==1 {"city"} else {"county"})
+        let url=if office==3 {eng_text(root,"issuer")} else {eng_text(refs,if office==1 {"city"} else {"county"})}
         if !docs.is_array() || !code_documents(mut checks,scope,docs,jurisdiction,url) {return -1}
     }
     let out=std.bytes.Bytes.new()

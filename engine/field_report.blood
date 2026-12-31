@@ -211,6 +211,7 @@ priv fn register_tickets(mut out:std.bytes.Bytes,plans:std.json.DocNode,events:s
         let row=events.at(table[1+i*2].to_u64()).unwrap_or(events)
         let flags=table[2+i*2].to_i32()
         let ticket=register_num(row,"ticket").to_u64()
+        if linked {out.push_str("<div id=\"ticket-$ticket\">")}
         out.push_str("<h3>#")
         fmt_uint(mut out,ticket)
         out.push_str(" · ")
@@ -227,12 +228,14 @@ priv fn register_tickets(mut out:std.bytes.Bytes,plans:std.json.DocNode,events:s
             register_entry(mut out,plans,events.at(id-1).unwrap_or(events),linked)
             id=next[id]
         }
+        if linked {out.push_str("</div>")}
     }
 }
 
 priv fn register_intro(mut out:std.bytes.Bytes,today:str,hash:str,summary:[f64],linked:bool) {
     out.push_str("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src &apos;none&apos;;style-src &apos;unsafe-inline&apos;\"><title>Private field register</title>")
     out.push_str("<style>body{margin:2rem auto;max-width:54rem;padding:0 1rem;font:16px/1.48 system-ui;color:#143730;overflow-wrap:anywhere}h1,h2{font-family:Georgia}h2,h3{break-after:avoid}section{padding:.65rem 0;border-top:1px solid #ccdeda;break-inside:avoid}p{white-space:pre-wrap;margin:.35rem 0}small,code{color:#45615b}b{color:#9b4019}@media print{body{margin:0;padding:0;font-size:10pt}@page{margin:.65in}}</style>")
+    if linked {trade_style(mut out)}
     out.push_str("<body><b>Private snapshot · Verify original documents before use. No permit, signature or release is issued here.</b><h1>Field register</h1><p>")
     out.push_str(today)
     out.push_str(" · ")
@@ -246,23 +249,197 @@ priv fn register_intro(mut out:std.bytes.Bytes,today:str,hash:str,summary:[f64],
     out.push_str("</small><p>Sheet references and pins are manually entered. Pins use percentages measured from the top left corner. ")
     if linked {out.push_str("Keep this index with the files folder. The archive includes superseded editions and is unencrypted.")}
     else {out.push_str("Keep original files separately.")}
-    out.push_str(" This snapshot may become outdated.</p><h2>Drawing index</h2>")
+    out.push_str(" This snapshot may become outdated.</p>")
+}
+
+// BF-FIELD. Prefixes are local navigation hints only. Require at least
+// two digits, so the automatic P1 placeholder never implies plumbing.
+priv fn trade_group(code:str) -> u64 {
+    let bytes=std.bytes.of_str(code)
+    let b=bytes.view_of()
+    if b.len()<3 {return 11}
+    let start=if b[0]==70 && (b[1]==80 || b[1]==65) {2u64} else {1u64}
+    if b[start]==45 {start+=1}
+    let digits=0u64
+    for i in start..b.len() {
+        if b[i]>=48 && b[i]<=57 {digits+=1}
+        else if b[i]!=46 {return 11}
+    }
+    if digits<2 {return 11}
+    match b[0] {
+        71=>0u64,67=>1u64,76=>2u64,65=>3u64,83=>4u64,77=>5u64,
+        80=>6u64,69=>7u64,70=>8u64,84=>9u64,73=>10u64,_=>11u64
+    }
+}
+
+// The current ticket may refer to a different page than its first entry.
+// Keep unassigned and displaced holds visible in the project totals.
+// No free-form ticket text, names, original filenames or pins go to crews.
+priv fn trade_flags(events:std.json.DocNode,table:[f64],private_copy:bool) -> Map<str,str> {
+    let badges=Map.new<str,str>()
+    for i in 0..table[0].to_u64() {
+        let flags=table[2+i*2].to_i32()
+        if flags&2==0 {continue}
+        let event=events.at(table[1+i*2].to_u64()).unwrap_or(events)
+        let id=coord_string(event,"plan")
+        if id=="" {continue}
+        let page=register_num(event,"page").to_u64()
+        let key="$id/$page"
+        let status=if coord_string(event,"status")=="hold" {"Hold"} else if flags&1!=0 {"Recheck"} else {"Open"}
+        let late=if flags&4!=0 {" · Overdue"} else {""}
+        let ticket=register_num(event,"ticket").to_u64()
+        let text="$status #$ticket$late"
+        let tag=if private_copy {"<a href=\"#ticket-$ticket\">$text</a>"} else {text}
+        let prior=badges.lookup(key).unwrap_or("")
+        badges.insert(key,"$prior <b>$tag</b>")
+    }
+    badges
+}
+
+priv fn trade_directory(mut out:std.bytes.Bytes,plans:std.json.DocNode,editions:[f64],badges:Map<str,str>,private_copy:bool) {
+    let groups=["General","Civil and site","Landscape","Architecture","Structure","Mechanical","Plumbing","Electrical","Fire protection","Communications","Interiors","Other sheets","Resolve duplicate codes"]
+    let lanes=Vec.new<Vec<str>>()
+    for i in 0..groups.len() {lanes.push(Vec.new<str>())}
+    let counts=Map.new<str,u64>()
+    let total=0u64
+    for i in 0..plans.len() {
+        if editions[i]!=4.0 {continue}
+        let pages=plans.at(i).unwrap_or(plans).get("pages").unwrap_or(plans)
+        let it=pages.elems()
+        while it.next(pages) is .Some(sheet) {
+            let key=std.text.ascii_upper_str(std.text.trim(coord_string(sheet,"code")))
+            let count=counts.lookup(key).unwrap_or(0)
+            counts.insert(key,count+1)
+            total+=1
+        }
+    }
+    out.push_str("<h2 id=\"trades\">Sheets by trade · $total</h2>")
+    if total==0 {out.push_str("<p>No matching PDF sets. Index a current edition for this design.</p>");return}
+    out.push_str("<p>Groups use sheet code prefixes. Check every relevant discipline and the title block. Resolve conflicts with the builder before work.</p>")
+    for i in 0..plans.len() {
+        if editions[i]!=4.0 {continue}
+        let plan=plans.at(i).unwrap_or(plans)
+        let file=plan.get("file").unwrap_or(plan)
+        let id=coord_string(file,"id")
+        let pages=plan.get("pages").unwrap_or(plan)
+        let it=pages.elems()
+        while it.next(pages) is .Some(sheet) {
+            let page=register_num(sheet,"page").to_u64()
+            let code=coord_string(sheet,"code")
+            let key=std.text.ascii_upper_str(std.text.trim(code))
+            let duplicate=counts.lookup(key).unwrap_or(0)>1
+            let lane=if duplicate {12u64} else {trade_group(key)}
+            let row=std.bytes.Bytes.new()
+            row.push_str("<article><strong>")
+            register_link(mut row,file,code,page,true)
+            row.push_str("</strong> · ")
+            register_escape(mut row,coord_string(sheet,"title"))
+            row.push_str("<br><small>Set ${i+1} · ")
+            register_escape(mut row,coord_string(plan,"edition"))
+            row.push_str(" · ")
+            row.push_str(coord_string(plan,"date"))
+            row.push_str(" · PDF page $page</small>")
+            if duplicate {row.push_str(" <b>Duplicate code · Confirm edition</b>")}
+            if badges.lookup("$id/$page") is .Some(detail) {row.push_str(detail)}
+            row.push_str("</article>")
+            lanes[lane].push(row.to_str() ?? "")
+        }
+    }
+    out.push_str("<nav aria-label=\"Sheet groups\">")
+    for i in 0..groups.len() {
+        let size=lanes[i].len()
+        if size>0 {out.push_str("<a href=\"#group-$i\">${groups[i]} · $size</a>")}
+    }
+    if private_copy {out.push_str("<a href=\"#all-sets\">All editions</a><a href=\"#tickets\">Ticket history</a>")}
+    out.push_str("</nav>")
+    for i in 0..groups.len() {
+        if lanes[i].len()==0 {continue}
+        out.push_str("<h3 id=\"group-$i\">${groups[i]}</h3>")
+        for j in 0..lanes[i].len() {out.push_str(lanes[i][j])}
+        out.push_str("<a class=\"top\" href=\"#trades\">Back to trades</a>")
+    }
+}
+
+priv fn trade_style(mut out:std.bytes.Bytes) {
+    out.push_str("<style>nav{display:flex;flex-wrap:wrap;gap:.45rem}nav a,.top,article a{display:inline-block;padding:.6rem .75rem}a{color:#114f46;font-weight:650}nav a,article strong a{background:#104e46;color:white;border-radius:4px}a:focus-visible{outline:3px solid #bd5a15;outline-offset:2px}article{padding:.6rem 0;border-top:1px solid #cddbd9;break-inside:avoid}article b{display:inline-block;padding:.3rem .5rem;background:#fff1e2}article b a{color:inherit}h3:target,div:target{border-left:4px solid #bb5b1a;padding-left:.5rem}@media print{nav,.top{display:none}article strong a,article b,article a{padding:0;color:black;background:white}}</style>")
+}
+
+// BF-TRADE. A clean ticket queue cannot clear permit or milestone holds.
+// Include ticket numbers even if their page is absent from this edition.
+priv fn trade_holds(mut html:std.bytes.Bytes,context:std.json.DocNode,events:std.json.DocNode,table:[f64]) {
+    let milestones=context.get("milestones").unwrap_or(context)
+    if milestones.is_array() && milestones.len()==27 {
+        let held=0u64
+        let recheck=0u64
+        let remaining=0u64
+        for i in 0..milestones.len() {
+            let state=milestones.at(i).unwrap_or(milestones).as_str().unwrap_or("")
+            if state=="blocked" {held+=1}
+            else if state=="outdated" {recheck+=1}
+            else if state!="recorded" {remaining+=1}
+        }
+        html.push_str("<p>Project milestones · $held blocked · $remaining open · $recheck to recheck</p>")
+        if held>0 {html.push_str("<b>Stop affected work. Resolve blocked milestones with the builder.</b>")}
+    } else {html.push_str("<p>Project milestone status unavailable. Verify holds with the builder.</p>")}
+    let open=context.get("open").unwrap_or(context).as_u64().unwrap_or(999999)
+    if open<999999 {
+        html.push_str("<p>Permit checklist · $open actions need evidence</p>")
+        if nav_flag(context,"gap") {html.push_str("<b>Town code missing. Obtain local requirements.</b>")}
+    } else {html.push_str("<p>Permit checklist unavailable. Confirm all requirements with the builder.</p>")}
+    if !nav_flag(context,"scope") {html.push_str("<p>Residential comparison outside verified scope. Obtain a separate review.</p>")}
+    let first=true
+    for i in 0..table[0].to_u64() {
+        if table[2+i*2].to_i32()&2==0 {continue}
+        let event=events.at(table[1+i*2].to_u64()).unwrap_or(events)
+        if coord_string(event,"status")!="hold" {continue}
+        if first {html.push_str("<p><b>Active field holds</b>");first=false}
+        let ticket=register_num(event,"ticket").to_u64()
+        html.push_str(" #$ticket")
+    }
+    if !first {html.push_str("</p>")}
+}
+
+// BF-FILES. Select whole PDFs from the same edition vector as the index.
+// The JS archive writer only resolves positions and verifies original bytes.
+priv fn trade_packet(mut out:std.bytes.Bytes,context:std.json.DocNode,plans:std.json.DocNode,editions:[f64],events:std.json.DocNode,table:[f64],summary:[f64],today:str,hash:str) {
+    out.push_str("{\"sets\":[")
+    let count=0u64
+    for i in 0..plans.len() {
+        if editions[i]!=4.0 {continue}
+        if count>0 {out.push_byte(44)}
+        fmt_uint(mut out,i)
+        count+=1
+    }
+    let html=std.bytes.Bytes.new()
+    html.push_str("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';style-src 'unsafe-inline';base-uri 'none'\"><title>Trade drawing index</title>")
+    html.push_str("<style>body{font:16px/1.5 system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem;color:#143730;overflow-wrap:anywhere}h1,h2,h3{font-family:Georgia,serif;break-after:avoid}header{padding:1.35rem;background:#f0f5ef;border-top:5px solid #104e46}h1{margin:.25rem 0}b{color:#8d3512}small{color:#405952}@media print{body{font-size:10pt;margin:0;padding:0}}</style>")
+    trade_style(mut html)
+    html.push_str("<body><main><header><small>$today · $count PDF sets</small><h1>Trade drawing index</h1><b>For coordination only · No authorization to build</b><p>Field tickets · ${summary[4].to_u64()} on hold · ${summary[3].to_u64()} outstanding · ${summary[5].to_u64()} to recheck</p><small>Design · $hash</small>")
+    trade_holds(mut html,context,events,table)
+    html.push_str("</header>")
+    html.push_str("<p>Only indexed editions matching this design are listed. Confirm signed drawings, changes and all holds with the builder. Some tickets have no matching sheet. No flag can establish clearance.</p><p>Keep index.html beside the files folder. Each link opens a whole PDF. If the viewer ignores the link position, go to the listed PDF page. Print the original at the specified scale and verify the scale bar.</p>")
+    trade_directory(mut html,plans,editions,trade_flags(events,table,false),false)
+    html.push_str("</main></body></html>")
+    out.push_str("],\"html\":")
+    out.push_str(std.json.encode(html.to_str() ?? ""))
+    out.push_byte(125)
 }
 
 priv fn register_bit(value:bool) -> f64 {if value {1.0} else {0.0}}
 
 // 0 browser row positions, 1 aggregate JSON, 2 private HTML, 3 private
-// HTML with generated links. Validate the record before using any index
+// HTML with generated links, 4 filtered trade archive. Validate the record before using any index
 // or interpolating dates, UUIDs, hashes or numeric values into markup.
 @export("field_publish")
 pub fn field_publish(raw:[u8],mode:i32,mut dst:[u8]) -> i32 {
-    if mode<0 || mode>3 || raw.len()>510000 {return -1}
+    if mode<0 || mode>4 || raw.len()>510000 {return -1}
     let doc=try {std.json.Doc.parse_bytes(raw)?} catch {std.json.Bad{..} => return -1}
     let root=doc.root()
-    if !coord_exact(root,["data","hash","today"]) {return -1}
+    if !coord_exact(root,["data","hash","today"]) && !(mode==4 && coord_exact(root,["data","hash","today","context"])) {return -1}
     let data=root.get("data").unwrap_or(root)
     let hash=coord_string(root,"hash")
     let today=register_day(root,"today")
+    if mode==4 && (!register_stamp(root,"hash") || today<0) {return -1}
     let files:[f64;17]=[0.0;17]
     let status=field_register(data.raw_bytes(),today,false,mut files)
     if status!=0 {return -status}
@@ -325,12 +502,15 @@ pub fn field_publish(raw:[u8],mode:i32,mut dst:[u8]) -> i32 {
         let value=summary[8+i].to_i32()
         states[i]=if i<4 {value} else {record_document(value)}
     }
-    if mode==1 {register_findings(mut out,summary,states,false)}
+    if mode==4 {trade_packet(mut out,root.get("context").unwrap_or(root),plans,editions,events,table,summary,coord_string(root,"today"),hash)}
+    else if mode==1 {register_findings(mut out,summary,states,false)}
     else {
         let linked=mode==3
         register_intro(mut out,coord_string(root,"today"),hash,summary,linked)
+        if linked {trade_directory(mut out,plans,editions,trade_flags(events,table,true),true)}
+        out.push_str("<h2 id=\"all-sets\">Drawing index · All editions</h2>")
         register_drawings(mut out,plans,editions,linked)
-        out.push_str("<h2>Ticket history</h2>")
+        out.push_str("<h2 id=\"tickets\">Ticket history</h2>")
         register_tickets(mut out,plans,events,table,linked)
         out.push_str("<h2>Manual checks</h2>")
         register_findings(mut out,summary,states,true)

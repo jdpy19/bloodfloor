@@ -94,7 +94,27 @@ pub fn permit_documents(input:[u8],mut dst:[u8]) -> i32 {
     let jurisdiction=std.bytes.of_str(coord_string(root,"jurisdiction"))
     let office=verified_office(jurisdiction.view_of())
     if office==0 {return -1}
-    let checklist=rule_checklist(office,false)
+    let keys=std.bytes.Bytes.new()
+    let optional=std.bytes.Bytes.new()
+    if office==3 {
+        let conditionals=root.get("conditional").unwrap_or(root)
+        if !conditionals.is_array() || types.len()==0 || types.len()>14 {return -1}
+        for i in 0..types.len() {
+            let key=json_cell(types,i)
+            let value=std.bytes.of_str(key)
+            if !coord_category(value.view_of()) || packet_contains(keys.view_of(),value.view_of()) {return -1}
+            if i>0 {keys.push_byte(32)}
+            keys.push_str(key)
+            if register_has(conditionals,key) {
+                if optional.len()>0 {optional.push_byte(32)}
+                optional.push_str(key)
+            }
+        }
+    } else {
+        keys.push_bytes(rule_checklist(office,false))
+        optional.push_bytes(rule_checklist(office,true))
+    }
+    let checklist=keys.view_of()
     let index=0u64
     let start=0u64
     for end in 0..checklist.len()+1 {
@@ -111,7 +131,10 @@ pub fn permit_documents(input:[u8],mut dst:[u8]) -> i32 {
     if !permit_index_plans(plans,coord_string(root,"hash"),mut sets,mut pages) {return -1}
     let result=Vec.new<f64>()
     for i in 0..types.len()*7 {result.push(0.0)}
-    if standard_documents(jurisdiction.view_of(),links[..],sets[..],pages[..],mut result[..])<0 {return -1}
+    let outcome=if office==3 {
+        packet_documents(office,checklist,optional.view_of(),links[..],sets[..],pages[..],mut result[..])
+    } else {standard_documents(jurisdiction.view_of(),links[..],sets[..],pages[..],mut result[..])}
+    if outcome<0 {return -1}
     let out=std.bytes.Bytes.new()
     out.push_byte(91)
     for i in 0..types.len() {

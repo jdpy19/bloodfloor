@@ -1,11 +1,11 @@
 // Combine independent discipline reports. No status here can authorize work.
-import {blood,text,vector,render,outText,outVector} from './blood.js';
+import {blood,text,vector,render,outText,outVector,describe} from './blood.js';
 import {verdicts,reserved} from './verify.js';
 import {coord,currentModel,bounds,categories,codeVersion} from './contract.js';
 import {modelReport} from './model.js';
 import {engineeringReport} from './engineering.js';
 import {fieldReport} from './field.js';
-import {resolveSite,reviewOffice} from './site.js';
+import {resolveSite,reviewOffice,permitProfile,permitRevision} from './site.js';
 import {progress} from './stages.js';
 import {projectDay,validate} from './project.js';
 import {standardsReview,sourceURL,residentialSource,reviewedOn,citySource,countySource} from './standards.js';
@@ -23,9 +23,10 @@ const officeSources=[null,
   {link:references.city,note:'Confirm engineering requirements with the city and submit through its permit portal.'},
   {link:references.county,note:'Confirm the current packet. Include paper and PDF sets, a scaled paper site plan up to 11 × 17 inches and county drainage sign-off. For manufactured trusses, verify the Indiana architect’s or engineer’s signature and seal on each drawing and calculation page. Submit change addenda for review before work.'}
 ];
-export function officeFor(name,b=blood()){
+export function officeFor(name,b=blood(),profile){
   const code=text(name,(p,n)=>b.rule_office(p,n),b);
   if(!code)return undefined;
+  if(code===3)return profile?.link&&profile.types.length?profile:undefined;
   const list=conditional=>outText(128,(p,n)=>b.rule_packet(code,conditional,p,n),b)[1].split(' ');
   const {link,note}=officeSources[code];
   return {link,types:list(false),conditional:list(true),note};
@@ -45,7 +46,7 @@ function projectReview(b,fn,packet,message){
 }
 export function documentReview(d,office,hash,b=blood()){
   const plans=d.work?.field?.plans||[];
-  const rows=projectReview(b,b.standard_documents,{jurisdiction:reviewOffice(d),hash,types:office.types,categories,
+  const rows=projectReview(b,b.standard_documents,{jurisdiction:reviewOffice(d),hash,types:office.types,conditional:office.conditional,categories,
     documents:d.work?.code?.documents||{},plans:plans.map(p=>({id:p.file.id,basis:p.basis,replaces:p.replaces,pages:p.pages.map(row=>row.page)}))
   },'Invalid permit data.');
   return rows.map(({sheet,...row})=>{
@@ -56,18 +57,31 @@ export function documentReview(d,office,hash,b=blood()){
 export function measurements(m,b=blood()){
   return projectReview(b,b.standard_entries,{bounds,stairs:m.stairs},'Invalid measurement data.');
 }
-export function codeChecks(d,m,hash,b){
+// BF-PERMIT. The project supplies inputs only. The map and published
+// sources determine what the checklist and transmittal may include.
+export function permitReview(d,hash,b=blood()){
   const location=d.site?resolveSite(d):undefined;
   const jurisdiction=location?.office??d.jurisdiction;
-  const {code:c}=coord(d),office=officeFor(jurisdiction,b);
+  const c=d.work?.code,profile=permitProfile(location,c?.permit?.facts);
+  const office=officeFor(jurisdiction,b,profile);
+  const rows=office?documentReview(d,office,hash,b):[];
+  const permits=profile&&JSON.parse(describe('permit_progress',{
+    steps:profile.steps,rules:permitRevision,confirmed:!!office,gap:location.missingLocalCode,hash,catalog:location.catalog,
+    evidence:c?.permit?.evidence||{},links:c?.documents||{},documents:Object.fromEntries(rows.map(r=>[r.key,r.file]))
+  }));
+  return {location,jurisdiction,office,rows,permits};
+}
+export function codeChecks(d,m,hash,b){
+  const {location,jurisdiction,office,rows,permits}=permitReview(d,hash,b);
+  const {code:c}=coord(d);
   const {levels,spaces,stairs,openings,walls}=m;
   const result=projectReview(b,b.standard_rooms,{references,jurisdiction,location,levels,spaces,stairs,openings,walls,
     hash,rooms:c.rooms??{},scope:c.scope,asOf:c.asOf,reviewed,today:projectDay(),
     entries:measurements(m,b).map(({key,title,ref,detail})=>[key,title,ref,detail]),
     readings:Object.fromEntries(Object.entries(c.readings).map(([k,r])=>[k,[r.basis===hash,!!r.exception,r.value]])),
-    docs:office?documentReview(d,office,hash,b).map(r=>[r.key,r.category,r.status,r.conditional]):[]
+    permits,issuer:office?.link,docs:rows.map(r=>[r.key,r.category,r.status,r.conditional])
   },'Invalid room data.');
-  return {...result,edition:codeVersion,reviewed,asOf:c.asOf,jurisdiction,office:office?.link,...(location?{location}:{})};
+  return {...result,edition:codeVersion,reviewed,asOf:c.asOf,jurisdiction,office:office?.link,...(location?{location,permits,officeNote:office?.note}:{})};
 }
 export function counts(list){
   const b=blood();

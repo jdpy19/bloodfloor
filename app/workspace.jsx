@@ -2,8 +2,9 @@
 import {useState,useEffect,useRef} from 'react';
 import {ArrowUpRight,ArrowLeft,ChevronRight,Download,FileUp,BookOpen,ArrowRight,SquareTerminal,History,ShieldAlert} from 'lucide-react';
 import {coord,withCoord,currentModel} from '../domain/contract.js';
+import {describe} from '../domain/blood.js';
 import {measurements,authorityTable,references,publicReview} from '../domain/review.js';
-import {projectDay} from '../domain/project.js';
+import {projectDay,tasks,recordState} from '../domain/project.js';
 import {stages} from '../domain/stages.js';
 import {reviewRequest,receiveComment} from '../drawings/review.js';
 import PermitExport from './permit';
@@ -33,8 +34,17 @@ function Reading({r,hash,save,remove}){
   });
 }
 function Code({d,r,hash,edit,go,download,locked,lock}){
-  const {code,field}=coord(d),office=authorityTable[r.code.jurisdiction];
+  const {code,field}=coord(d),office=r.code.location?{link:r.code.office,note:r.code.officeNote}:authorityTable[r.code.jurisdiction];
+  const {location:route,permits:workflow}=r.code;
+  const {facts={},evidence={}}=code.permit||{};
+  const [editKey,choose]=useState(''),[proof,write]=useState('');
   const set=patch=>edit(withCoord(d,{code:{...code,...patch}}));
+  const record=(id,entry)=>{
+    const rows={...evidence};
+    if(entry)rows[id]=entry;else delete rows[id];
+    set({permit:{facts,evidence:rows}});
+    choose('');
+  };
   const entries=measurements(currentModel(d));
   const [selected,pick]=useState('');
   const {key}=entries.find(a=>a.key===selected)||entries[0],reading=code.readings[key];
@@ -43,8 +53,24 @@ function Code({d,r,hash,edit,go,download,locked,lock}){
   const plans=field.plans.map(({file,title,edition,basis,replaces,pages})=>({
     id:file.id,title,edition,current:basis===hash,replaces,pages:pages.map(({page,code})=>({page,code}))
   }));
-  return nativeView('code_view',{route:r.code.location,jurisdiction:d.jurisdiction==='Unconfirmed'?'Unconfirmed':r.code.jurisdiction,scope:code.scope,asOf:code.asOf,today:projectDay(),
+  return nativeView('code_view',{route,workflow,facts,evidence,editKey,proof,ready:!!hash,jurisdiction:d.jurisdiction==='Unconfirmed'?'Unconfirmed':r.code.jurisdiction,scope:code.scope,asOf:code.asOf,today:projectDay(),
     reviewed:r.code.reviewed,checks:r.code.checks,entries,selected:key,plans,office,documents:code.documents,references},{
+    fact:(value,field,input)=>{
+      if(!input.validity.valid)return;
+      const next={...facts};
+      if(value==='')delete next[field];
+      else next[field]=input.type==='number'?Number(value):value;
+      choose('');set({permit:{facts:next,evidence}});
+    },
+    chooseAction:id=>{choose(id);write(evidence[id]?.reference||'')},
+    proof:write,cancelProof:()=>choose(''),clearProof:id=>record(id),
+    recordProof:e=>{
+      e.preventDefault();
+      const item=workflow.groups.flatMap(g=>g.items).find(row=>row.key===editKey);
+      const sheet=code.documents[item.category];
+      record(editKey,{basis:hash,catalog:route.catalog,rules:workflow.rules,reference:proof.trim(),sheet:sheet?sheet.set+'#'+sheet.page:''});
+    },
+    printPermits:()=>download('permit-checklist.html',describe('permit_print',{workflow,route,hash,asOf:code.asOf}),'text/html'),
     pick,plans:()=>go('plans'),jurisdiction:v=>edit({...d,jurisdiction:v}),scope:v=>set({scope:v}),
     date:(asOf,_,input)=>{if(input.validity.valid)set({asOf})},
     document:(v,category)=>{const [set,n]=v.split('#');change('documents',category,set?{set,page:Number(n)}:null)}
@@ -85,6 +111,9 @@ export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upl
     engineering:<EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/>,
     asbuilt:<AsBuilt key={hash} model={m} field={w.field} hash={hash} onChange={on('field')} locked={locked}/>,
     exchange:<Exchange key={hash+rev} {...{r,w,hash,project,rev,dirty,download}} commit={on('field')}/>,
-    field:<FieldEditor key={tab} data={w.field} hash={hash} report={r.field} tab={tab} onChange={on('field')} {...{download,upload,locked,lock}}/>
+    field:<FieldEditor key={tab} context={r.code&&{
+      milestones:tasks.map(id=>recordState(d,id,hash)),scope:r.code.scope,
+      open:r.code.permits?.open??null,gap:!!r.code.permits?.gap
+    }} data={w.field} hash={hash} report={r.field} tab={tab} onChange={on('field')} {...{download,upload,locked,lock}}/>
   })}</main>
 }

@@ -36,7 +36,7 @@ export function standardsReview({checks,code,design,policy}){
     notice:'References explain the comparison or the required review. Confirm every applicable edition, exception and approval independently.',
     sources:standards,...register,
     ...(code.location?{
-      location:code.location,
+      location:code.location,permits:code.permits,
       regulations:siteIndex(code.location)
     }:{regulations})
   };

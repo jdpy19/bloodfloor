@@ -165,11 +165,20 @@ pub fn coord_validate(packet:[u8]) -> i32 {
     let root=doc.root()
     if !root.is_array() || root.len()!=2 {return 1}
     let code=root.at(0).unwrap_or(root)
+    let fields=4u64
     if code.get("rooms") is .Some(rows) {
-        if !coord_exact(code,["scope","asOf","readings","documents","rooms"]) {return 1}
         let status=coord_rooms(rows)
         if status!=0 {return status}
-    } else if !coord_exact(code,["scope","asOf","readings","documents"]) {return 1}
+        fields+=1
+    }
+    if code.get("permit") is .Some(permit) {
+        if !permit_valid(permit) {return 11}
+        fields+=1
+    }
+    if !code.is_object() || code.len()!=fields {return 1}
+    for key in ["scope","asOf","readings","documents"] {
+        if code.get(key).is_none() {return 1}
+    }
     let scope=coord_string(code,"scope")
     if scope!="unconfirmed" && scope!="new" && scope!="other" {return 5}
     let day=code.get("asOf").unwrap_or(code)

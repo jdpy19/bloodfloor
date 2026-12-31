@@ -105,8 +105,12 @@ function readJSON(arg, stdin) {
 
 async function source(input, options) {
   const agent = Object.hasOwn(input, 'model');
+  // BF-AGENT. A reduced input omits the house pin. Recheck mapped offices
+  // in the private project when applying a proposed edit.
+  const office = input.jurisdiction ?? 'Unconfirmed';
   let d = validate(agent ? {
-    ...starter('Fieldwork draft', false), p: input.model, jurisdiction: input.jurisdiction ?? 'Unconfirmed'
+    ...starter('Fieldwork draft', false), p: input.model,
+    jurisdiction: typeof office === 'string' && text(office, blood().rule_office) === 3 ? 'Unconfirmed' : office
   } : input);
   if (agent) d = restoreAgent(input, d);
   // Only the originating studio knows the private design metadata behind an Agent input hash.

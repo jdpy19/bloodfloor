@@ -87,8 +87,8 @@ export function appendField(data,hash,patch){
 }
 // The native queue and report share the same local day and validation.
 // Browser rows keep object identity for opening a referenced sheet.
-function publish(data,hash,mode){
-  return text(packet({data,hash:hash??'',today:fieldDay()}),(p,n)=>render((o,m)=>{
+function publish(data,hash,mode,context){
+  return text(packet({data,hash:hash??'',today:fieldDay(),...context&&{context}}),(p,n)=>render((o,m)=>{
     const result=blood().field_publish(p,n,mode,o,m);
     if(result<0)throw Error(mode===0?'Invalid field register.':errors[-result]);
     return result;
@@ -102,6 +102,7 @@ export function fieldRows(data,hash){
     return {...e,stale:!!(flags&1),active:!!(flags&2),overdue:!!(flags&4),set,sheet};
   });
 }
+export const tradeIndex=(data,hash,context)=>JSON.parse(publish(data,hash,4,context));
 export const fieldReport=(data,hash)=>JSON.parse(publish(data,hash,1));
 export const fieldHandover=(data,hash,withFiles=false)=>publish(data,hash,withFiles?3:2);
 // Use generated paths only. User-provided names are display text.

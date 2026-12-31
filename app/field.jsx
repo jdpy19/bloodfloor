@@ -7,7 +7,7 @@ import {
   appendField,fieldDay,fieldFiles,fieldHandover,fieldKinds,fieldRows,
   parseIndex,validateField
 } from '../domain/field.js';
-import {fieldArchive} from '../domain/fieldArchive.js';
+import {fieldArchive,tradeArchive} from '../domain/fieldArchive.js';
 
 const sample={title:'Modern Farmhouse',edition:'Sample only',file:{id:'demo',name:'modern-farmhouse.pdf'},pages:['A101|Ground floor','A102|Upper floor','C101|Site plan','A201|Front elevation','A301|Stair section','A901|Cutaway'].map((s,i)=>({page:i+1,code:s.split('|')[0],title:s.split('|')[1]}))};
 const source=f=>f.id==='demo'?'/modern-farmhouse.pdf':'/api/files?id='+encodeURIComponent(f.id);
@@ -198,18 +198,20 @@ function Tickets({rows,tab,open,locked}){
 export default function FieldEditor({tab,...props}){
   return <Register key={tab} tab={tab} {...props}/>;
 }
-function Archive({data,hash,lock,locked,download}){
+function Archive({data,hash,lock,locked,download,context}){
   const [status,progress]=useState({}),[error,warn]=useState(''),running=useRef(false);
-  const save=async()=>{
+  const save=async(archive,filename)=>{
     if(running.current||locked)return;
     running.current=true;lock(true);warn('');
     try{
-      const zip=await fieldArchive(data,hash,{onProgress:(current,total)=>progress({current,total})});
-      download('field-archive.zip',zip,'application/zip');
+      const zip=await archive(data,hash,{context,onProgress:(current,total)=>progress({current,total})});
+      download(filename,zip,'application/zip');
     }catch(e){warn(e.message||'Could not create the archive. Check your connection and try again.')}
     finally{running.current=false;lock(false);progress({})}
   };
-  return nativeView('field_archive_view',{...status,hash,error,locked},{save},{download:<Download/>});
+  return nativeView('field_archive_view',{...status,hash,error,locked},{
+    save:()=>save(fieldArchive,'field-archive.zip'),trade:()=>save(tradeArchive,'trade-sheets.zip')
+  },{download:<Download/>});
 }
 function Register(props){
   const {tab,data,hash,locked,download}=props;

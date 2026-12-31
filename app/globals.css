@@ -441,3 +441,22 @@ dialog[aria-label="Standards & evidence"]{width:min(680px,94vw)}
 .calResult>.calError,.calError{color:var(--orange)}
 .calApply{margin-top:14px}
 .fwEvent p{white-space:pre-wrap}
+
+/* BF-PERMIT. Keep each action, source and evidence control together. */
+.permitPanel{overflow-wrap:anywhere}
+.permitPanel .wsInputs{margin:18px 0;align-items:end}
+.permitPanel .wsHead,.permitPanel .wsRow{flex-wrap:wrap;gap:10px}
+.permitPanel .wsHead{align-items:center}
+.permitPanel .permitNote{border-left:3px solid #b17b36;padding-left:10px;color:#694116}
+.permitPhase{border-top:1px solid var(--line);margin-top:12px}
+.permitPhase summary{padding:14px 0 5px;color:#204c43}
+.permitAction{padding:14px 0;border-top:1px solid var(--line)}
+.permitAction:first-of-type{border-top:none}
+.permitAction small{color:#375650;font-weight:600}
+.permitAction .textlink{white-space:normal;text-align:left;font-size:13px}
+.permitTrigger{display:block;font-size:14px;color:#784916;margin:4px 0}
+.permitProof{padding:12px;background:#f3f6f4;border-radius:6px}
+.permitProof label{display:block;font-size:14px;font-weight:600}
+.permitProof .control{margin:5px 0;width:100%}
+@media(max-width:680px){.permitPanel .wsInputs{grid-template-columns:1fr}.permitPanel .control{font-size:16px}}
+.wsBox a.textlink,.permitAction button.textlink{display:inline-flex;align-items:center;min-height:32px;min-width:24px}

@@ -273,7 +273,7 @@ pub fn template_report(polygon:[f64], p:[f64], obs:[f64], risers:[f64], treads:[
     let count=template_review(polygon,p,obs,context,risers,treads,mut out)
     if count<1 {return -1}
     let unknown=std.bytes.eq(office,b"Unconfirmed")
-    if !(unknown || std.bytes.eq(office,b"Other") || std.bytes.eq(office,b"City of Noblesville") || std.bytes.eq(office,b"Hamilton County")) {return -1}
+    if !(unknown || std.bytes.eq(office,b"Other") || verified_office(office)>0) {return -1}
     if date.len()!=0 && !coord_day(date) {return -1}
     if risers.len()!=0 && date.len()==0 {return -1}
     let data=std.bytes.Bytes.new()

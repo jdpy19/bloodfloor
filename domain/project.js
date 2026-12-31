@@ -73,7 +73,7 @@ export function validate(d) {
   if(has)validateCoord(d.work);
   const lengths=[characters(d.name,1),characters(d.location),characters(d.notes)];
   const error=text(string(d.jurisdiction),(a,n)=>vector(lengths,(p,m)=>
-    blood().project_header(a,n,p,m,d.version===version&&typeof d.sample==='boolean')));
+    !located&&blood().rule_office(a,n)===3?2:blood().project_header(a,n,p,m,d.version===version&&typeof d.sample==='boolean')));
   assert(!error,['','Check project format, name and notes','Invalid jurisdiction'][error]);
   checkInputs(d.p);
   assert(obj(d.records),'Missing record collection');

@@ -3,8 +3,10 @@
 import map from './boundaries.json' with {type:'json'};
 import routing from './routing.json' with {type:'json'};
 import catalog from './regulations.json' with {type:'json'};
+import profiles from './permits.json' with {type:'json'};
 import {blood,vector,describe} from './blood.js';
 
+export const permitRevision='e9fa9b048881540bb726e5342f838fb3a5a43e9a2381c857471f5af15fa34dfa';
 const layers=map.features.map(({properties,geometry})=>({
   properties,values:Float64Array.from(geometry.coordinates.flatMap(polygon=>[
     polygon.length,...polygon.flatMap(ring=>[2*ring.length,...ring.flat()])
@@ -19,6 +21,13 @@ export function resolveSite({site:{latitude,longitude},jurisdiction:requested,wo
   }));
   const match=JSON.parse(describe('site_route',{features,routing,documents,requested,asOf:work?.code.asOf}));
   return {...match,boundaries:map.retrieved,catalog:catalog.revision};
+}
+
+const byId=Object.fromEntries(catalog.documents.map(({id,url})=>[id,{url}]));
+export function permitProfile(route,facts={}){
+  if(route?.status!=='matched')return;
+  const sources=Object.fromEntries(route.sources.map(id=>[id,byId[id]]));
+  return JSON.parse(describe('permit_profile',{route,profiles,sources,facts}));
 }
 
 export const reviewOffice=d=>d.site?resolveSite(d).office:d.jurisdiction;

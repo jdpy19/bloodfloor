@@ -318,6 +318,7 @@ pub fn rule_office(name: [u8]) -> i32 {
 priv fn verified_office(name:[u8]) -> i32 {
     if std.bytes.eq(name,b"City of Noblesville") { return 1 }
     if std.bytes.eq(name,b"Hamilton County") { return 2 }
+    if mapped_office(name) {return 3}
     0
 }
 

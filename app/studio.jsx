@@ -74,7 +74,7 @@ export default function Studio(){
   const [d,setD]=useState(starter),[saved,setSaved]=useState(starter),[project,setProject]=useState('sample'),[rev,setRev]=useState(0),[stampKey,setStamp]=useState({key:null,hash:''});
   const [engine,setEngine]=useState(null),[fatal,setFatal]=useState(''),[ready,setReady]=useState(false);
   // The engineering defaults used in the design key require a loaded engine.
-  const key=useMemo(()=>engine?designKey(d):null,[engine,d]),hash=stampKey.hash;
+  const key=useMemo(()=>engine?designKey(d):null,[engine,d]),hash=stampKey.key===key?stampKey.hash:'';
   const [{tab,stage,sheet,part,panel,sidebar,showTools,dialog,caption},dispatch]=useReducer(transition,{});
   const send=(event,value)=>dispatch({event,value});
   const go=value=>{if(!busy)send('go',value)};
@@ -203,7 +203,7 @@ export default function Studio(){
     });
   }
   if(fatal)return <div className="loading">{fatal}<button className="primary" onClick={()=>location.reload()}>Reload</button></div>
-  if(!ready||!report||!hash)return <div className="loading"><img src="/favicon.svg" width="40" alt=""/>Opening Bloodfloor…</div>;
+  if(!ready||!report||!stampKey.hash)return <div className="loading"><img src="/favicon.svg" width="40" alt=""/>Opening Bloodfloor…</div>;
   const log=progress(d,hash,report);
   const download=(name,txt,type)=>{saveAs(slug+'-'+name,txt,type);close();message('Download prepared')};
   const fileIn=(cb,accept='.json,.geojson')=><label className="outline file"><FileUp/>Choose file<input type="file" accept={accept} onChange={e=>{const f=e.target.files[0];if(f)cb(f);e.target.value=''}}/></label>;

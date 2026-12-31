@@ -1,0 +1,323 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Trace mapped permit evidence and distribution of selected design sheets to controls, adopting authorities, acceptance tests and residual review duties.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": [
+      "engine/coordination.blood",
+      "engine/field_report.blood"
+    ],
+    "reason": "Preserve previous record shapes. Validate optional site facts and invalidate permit references when their inputs change. Keep superseded plans in the private issue history.",
+    "tests": [
+      "revision.test.mjs",
+      "test-api.mjs",
+      "test/access.test.mjs",
+      "test/server.test.mjs",
+      "project-evidence.test.mjs",
+      "studio-engine.test.mjs",
+      "field-view.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FILES",
+    "files": [
+      "domain/fieldArchive.js",
+      "engine/field_report.blood",
+      "engine/field_view.blood",
+      "engine/permit.blood"
+    ],
+    "reason": "Pin every transmittal to its specific office URL. Check whole selected PDFs and omit stale or unreferenced files from the trade copy.",
+    "tests": [
+      "test/storage.test.mjs",
+      "test-api.mjs",
+      "test/qa/clamav.mjs",
+      "domain-quality.test.mjs",
+      "service.test.mjs",
+      "field-view.test.mjs",
+      "project-evidence.test.mjs",
+      "studio-engine.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-PERMIT",
+    "files": [
+      "app/globals.css",
+      "app/studio.jsx",
+      "app/workspace.jsx",
+      "domain/contract.js",
+      "domain/permit.js",
+      "domain/permits.json",
+      "domain/project.js",
+      "domain/regulations.json",
+      "domain/review.js",
+      "domain/site.js",
+      "domain/standards.js",
+      "engine/code_report.blood",
+      "engine/coordination.blood",
+      "engine/jurisdiction.blood",
+      "engine/local_permits.blood",
+      "engine/permit.blood",
+      "engine/review_input.blood",
+      "engine/standards.blood",
+      "engine/template_report.blood",
+      "engine/verification.blood",
+      "engine/worksheet_view.blood",
+      "regulations-cli.mjs"
+    ],
+    "reason": "Apply source-specific local and county actions with a dated route, scope, site facts and sheet index. Screen disturbed area and common plans without treating a conditional exclusion as permission to build.",
+    "tests": [
+      "mapped-packets.test.mjs",
+      "permit-workflow.test.mjs",
+      "test/permit-workflow.test.mjs",
+      "site-geography.test.mjs",
+      "site-routing.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-TRADE",
+    "files": [
+      "app/field.jsx",
+      "domain/field.js",
+      "domain/fieldArchive.js",
+      "engine/field_report.blood",
+      "engine/field_view.blood"
+    ],
+    "reason": "Provide current sheet navigation by trade, flag duplicate codes, separate permit and milestone warnings from active ticket numbers and keep private field records separate from the original files selected for distribution.",
+    "tests": [
+      "field.test.mjs",
+      "test/drawings-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-LOCATION",
+    "files": [
+      "app/studio.jsx",
+      "app/workspace.jsx",
+      "domain/permit.js",
+      "domain/project.js",
+      "domain/review.js",
+      "domain/site.js",
+      "domain/standards.js",
+      "engine/code_report.blood",
+      "engine/jurisdiction.blood",
+      "engine/worksheet_view.blood",
+      "regulations-cli.mjs",
+      "work-cli.mjs"
+    ],
+    "reason": "Match the primary filing route independently of the municipal overlay. Require confirmation and withhold an ambiguous or incompatible office. Recheck the Cumberland date boundary.",
+    "tests": [
+      "site-geography.test.mjs",
+      "site-routing.test.mjs",
+      "test/site-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-CATALOG",
+    "files": [
+      "domain/regulations.json",
+      "domain/standards.js",
+      "regulations-cli.mjs"
+    ],
+    "reason": "Add twelve official permit and local review links to the reference index and expose only the site subset and proposed steps to the locator.",
+    "tests": [
+      "regulations.test.mjs",
+      "regulations-store.test.mjs",
+      "test/standards-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-TRACE",
+    "files": [
+      "app/workspace.jsx",
+      "domain/permit.js",
+      "domain/review.js",
+      "domain/standards.js",
+      "engine/code_report.blood",
+      "engine/coordination.blood",
+      "engine/permit.blood",
+      "engine/review_input.blood",
+      "engine/standards.blood",
+      "engine/template_report.blood",
+      "engine/verification.blood",
+      "engine/worksheet_view.blood"
+    ],
+    "reason": "Tie each checklist entry to its authoritative locator. Use a missing, conditional or manual decision until a current reference and applicable sheet are recorded. Do not convert correspondence into authorization.",
+    "tests": [
+      "standards.test.mjs",
+      "test/standards-ui.test.mjs",
+      "coordination.test.mjs",
+      "studio-engine.test.mjs",
+      "native-workspace.test.mjs",
+      "native-editor.test.mjs",
+      "project-evidence.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-MODEL",
+    "files": [
+      "domain/contract.js",
+      "domain/project.js",
+      "engine/coordination.blood",
+      "engine/review_input.blood"
+    ],
+    "reason": "Bind changed disturbance, utility and special site conditions to the design and verify the closed schema for private evidence and selected plan pages.",
+    "tests": [
+      "plot.test.mjs",
+      "model.test.mjs",
+      "domain-quality.test.mjs",
+      "test/domain-ui.test.mjs",
+      "test/drawings-ui.test.mjs",
+      "native-editor.test.mjs",
+      "studio-engine.test.mjs",
+      "measurement-view.test.mjs",
+      "native-workspace.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": [
+      "engine/code_report.blood",
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "engine/review_input.blood",
+      "engine/standards.blood",
+      "engine/template_report.blood",
+      "engine/verification.blood",
+      "public/fieldwork.wasm"
+    ],
+    "reason": "Compute selected residential checks for confirmed mapped offices. Reuse the plan edition rules and keep missing pages out of the positive link status.",
+    "tests": [
+      "regression.mjs",
+      "engineering.test.mjs",
+      "coordination.test.mjs",
+      "test/domain-ui.test.mjs",
+      "native-editor.test.mjs",
+      "studio-engine.test.mjs",
+      "project-evidence.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-AGENT",
+    "files": [
+      "domain/contract.js",
+      "domain/project.js",
+      "work-cli.mjs"
+    ],
+    "reason": "Reject applicant supplied verdicts and invented office names. Retain existing unlocated design hashes and require a pin to activate new routes.",
+    "tests": [
+      "revision.test.mjs",
+      "test-api.mjs",
+      "cli.test.mjs",
+      "test/ui.test.mjs",
+      "test/access.test.mjs",
+      "studio-engine.test.mjs",
+      "service.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FIELD",
+    "files": [
+      "app/field.jsx",
+      "domain/field.js",
+      "engine/field_report.blood",
+      "engine/field_view.blood",
+      "engine/permit.blood",
+      "engine/standards.blood"
+    ],
+    "reason": "Separate crew distribution from the revision ledger and expose duplicate codes, field conflicts and current plan status before using an original sheet.",
+    "tests": [
+      "field.test.mjs",
+      "asbuilt.test.mjs",
+      "test/drawings-ui.test.mjs",
+      "field-view.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "test/workspace-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-UI",
+    "files": [
+      "app/globals.css",
+      "app/studio.jsx",
+      "engine/field_view.blood",
+      "engine/worksheet_view.blood"
+    ],
+    "reason": "Provide a printable checklist, condition screen and attributable private references at each phase. Keep controls stable while the design digest refreshes and identify whole-file disclosure.",
+    "tests": [
+      "test/qa/browser.mjs",
+      "test/ui.test.mjs",
+      "test/standards-ui.test.mjs",
+      "studio-engine.test.mjs",
+      "native-editor.test.mjs",
+      "test/drawings-ui.test.mjs",
+      "field-view.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "test/workspace-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BLOOD",
+    "files": [
+      "app/studio.jsx",
+      "engine/code_report.blood",
+      "engine/coordination.blood",
+      "engine/field_report.blood",
+      "engine/field_view.blood",
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "engine/permit.blood",
+      "engine/review_input.blood",
+      "engine/standards.blood",
+      "engine/template_report.blood",
+      "engine/verification.blood",
+      "engine/worksheet_view.blood",
+      "public/fieldwork.wasm",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Keep selection, validation, evidence states, permit screens and trade grouping in the shared module. Recheck each function in the kit and compare unlocated projects against three previous releases.",
+    "tests": [
+      "revision.test.mjs",
+      "blood.test.mjs",
+      "test/qa/blood_coverage.py",
+      "test/qa/equivalence.mjs",
+      "test/qa/browser.mjs",
+      "test-api.mjs",
+      "regression.mjs",
+      "studio-engine.test.mjs",
+      "native-editor.test.mjs",
+      "native-drawings.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "field-view.test.mjs",
+      "service.test.mjs",
+      "project-evidence.test.mjs",
+      "cad-parser.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Verify both delivered binaries against the build digest. Check standalone rendering and every mapped office in the extracted offline distribution.",
+    "tests": [
+      "test/assurance.test.mjs",
+      "regression.mjs",
+      "cli.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  }
+]

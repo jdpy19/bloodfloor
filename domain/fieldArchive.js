@@ -1,7 +1,7 @@
 import {blood,bytes as transfer,binary,text} from './blood.js';
 // Small, uncompressed ZIPs with just ASCII paths. At most sixteen 12 MiB
 // originals and three generated reports fit comfortably in ZIP32 fields.
-import {validateAttachment,fieldArchivePath,fieldFiles,fieldHandover} from './field.js';
+import {validateAttachment,fieldArchivePath,fieldFiles,fieldHandover,tradeIndex} from './field.js';
 const encoder=new TextEncoder();
 // Blood writes the bounded ZIP32 structures. The host keeps payloads as
 // Blob parts, so the output never needs a contiguous 192 MiB Wasm buffer.
@@ -29,6 +29,14 @@ export async function fieldArchive(data,hash,{request=fetch,onProgress=()=>{}}={
   // Freeze the export to a point in time before starting the network work.
   const snapshot=structuredClone(data),files=fieldFiles(snapshot);
   return verifiedArchive(files,hash,fieldHandover(snapshot,hash,true),{request,onProgress},snapshot);
+}
+// BF-FIELD. The same Blood call selects whole PDFs and renders their links.
+// Omit the private snapshot so neither records nor filenames enter the ZIP.
+export async function tradeArchive(data,hash,options){
+  const snapshot=structuredClone(data);
+  const {sets,html}=tradeIndex(snapshot,hash,options?.context);
+  if(!sets.length)throw Error('Add a current PDF set for this design before exporting trade sheets.');
+  return verifiedArchive(sets.map(i=>snapshot.plans[i].file),hash,html,options);
 }
 // Callers supply validated metadata. Private register data and original file
 // names are omitted from the manifest unless the full snapshot is requested.

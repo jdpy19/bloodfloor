@@ -76,6 +76,26 @@ try{
     await modal.waitFor({state:'hidden'});
     assert.deepEqual(failures,[]);
     console.log(browser.version(),width,height,'save, reload, history and keyboard checks passed');
+    // Reopen the saved site and check both the screen and script-free issue.
+    await page.goto(origin+'/?project='+project+'&view=code');
+    const ready=()=>page.locator('.app:not([inert])').waitFor();
+    await ready();
+    await page.getByLabel(/^Permitting office/).selectOption('City of Noblesville');
+    await ready();
+    await page.getByLabel(/^Total disturbance/).fill('43560');
+    await ready();
+    await page.locator('.permitPhase summary').first().click();
+    await page.getByText('Coverage review triggered',{exact:true}).first().waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await audit();
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Printable checklist'}).click()]);
+    assert.equal(download.suggestedFilename(),'permit-checklist.html');
+    const offline=await context.newPage();
+    await offline.goto('file://'+await download.path());
+    assert(await offline.getByText('Occupancy and closeout').isVisible());
+    assert.equal(await offline.locator('script').count(),0);
+    assert(await offline.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await offline.close();
     // A valid but incompatible module must not open the workspace or
     // silently report a previously cached verification.
     await page.route('**/fieldwork.wasm',route=>route.fulfill({

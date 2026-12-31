@@ -12,6 +12,9 @@ Bloodfloor 0.7 uses the same compiled Blood module for the studio, API, command 
 | Parcel layout, scale, page placement and print frames | [plot.blood](../engine/plot.blood) and [print.blood](../engine/print.blood) |
 | Worksheet limits, dependencies, transferred reactions and batch findings | [worksheet.blood](../engine/worksheet.blood) |
 | Source selection, evidence, office packets and review order | [standards.blood](../engine/standards.blood) |
+| Point selection, planning areas, dated permit routing and confirmation | [jurisdiction.blood](../engine/jurisdiction.blood) |
+| Local actions, disturbance and utility screens, evidence states and printed checklist | [local_permits.blood](../engine/local_permits.blood) and [worksheet_view.blood](../engine/worksheet_view.blood) |
+| Trade sheet selection, duplicate codes and open issue flags | [field_report.blood](../engine/field_report.blood) |
 | Proposal identity, edit authorization, model changes and review differences | [revision.blood](../engine/revision.blood) |
 | Log sequence, active ticket order and milestone progress | [history.blood](../engine/history.blood) |
 | Structural reactions, load paths, stress, deflection, thermal loss, power and water | [engineering.blood](../engine/engineering.blood) |

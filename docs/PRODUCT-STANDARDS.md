@@ -12,7 +12,9 @@ See [Codes and ordinances](REGULATIONS.md) for archived sources, jurisdiction fi
 4. Retain dated documents with the project records and plan register. Keep the original signed source separately. Discard superseded working copies from field use. Recompute and compare after every material change.
 5. Download **Full register** to retain the complete source index and finding states for this design. Filters affect only the view. The file contains the design identifier, selected jurisdiction, governing date and finding identifiers. Treat it as private project information.
 
-For a city or county project, search for `CODE-DOC-site` to find the site plan requirement. The result should link to `NOB-PERMIT` for Noblesville or `HAM-PERMIT` for Hamilton County. Check the PDF edition, sheet number and design identifier. The private packet omits missing, superseded and stale links. Each included PDF contains every page, even when several selected sheets share one file. Review the entire file before sharing.
+For a mapped project, inspect `CODE-LOCAL` and each checklist action in **Code review**. The new office indexes use `CODE-INDEX-*` for document checks. Their traceability reference describes evidence management. Follow each action's source and locator for the substantive requirement. Confirm every overlapping authority, especially when the town and the building office differ.
+
+For Noblesville or Hamilton County, search for `CODE-DOC-site` to find the site plan requirement. The result should link to `NOB-PERMIT` for Noblesville or `HAM-PERMIT` for Hamilton County. Check the PDF edition, sheet number and design identifier. The private packet omits missing, superseded and stale links. Each included PDF contains every page, even when several selected sheets share one file. Review the entire file before sharing.
 
 A linked reference never turns a pass into a certification. No open findings in a source row can mean no linked automated test. Read the evidence request even when the count is zero.
 
