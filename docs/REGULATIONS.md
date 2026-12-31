@@ -20,9 +20,9 @@ A project can include `"site":{"latitude":40.044708,"longitude":-86.001106}`. Th
 
 ## Coverage and review limits
 
-The December 30, 2026 collection has 195 entries. It covers Indiana, Hamilton County with eight municipalities and Marion County with sixteen. It contains **85 archived PDFs** (5,039 pages), **106 online references** and **four gaps**. Current municipal codes for Crows Nest, North Crows Nest, Warren Park and Wynnedale remain unverified. Ask each town for its enacted ordinances, amendments, road controls and permit requirements. Other entries may cover only one subject, point to a publisher, or document an earlier edition. A town appearing on the map does not establish complete coverage.
+The December 30, 2026 collection has 195 entries. It covers Indiana, Hamilton County with eight municipalities and Marion County with sixteen. It contains **88 archived PDFs** (5,556 pages), **103 online references** and **four gaps**. Current municipal codes for Crows Nest, North Crows Nest, Warren Park and Wynnedale remain unverified. Ask each town for its enacted ordinances, amendments, road controls and permit requirements. Other entries may cover only one subject, point to a publisher, or document an earlier edition. A town appearing on the map does not establish complete coverage.
 
-The browser opens the live publisher URL. Match the digest to identify an archived copy. Inspect drawings, tables and the 368 pages without extractable text visually. Access incorporated [ICC text](https://codes.iccsafe.org/content/INRC2020P1) through the publisher. Indiana’s [adoption and amendments](https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/) alone cannot answer every building question.
+The browser opens the live publisher URL. Match the digest to identify an archived copy. Inspect drawings, tables and the 416 pages without extractable text visually. Access incorporated [ICC text](https://codes.iccsafe.org/content/INRC2020P1) through the publisher. Indiana’s [adoption and amendments](https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/) alone cannot answer every building question.
 
 | Geographic match | Candidate sources and action |
 | --- | --- |

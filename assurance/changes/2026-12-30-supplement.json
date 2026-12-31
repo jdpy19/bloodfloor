@@ -1,0 +1,15 @@
+[
+  {
+    "decision": "BF-CATALOG",
+    "files": [
+      "domain/regulations.json"
+    ],
+    "reason": "Pin Westfield road impact fees and two utility manuals to independently retrieved PDF bytes. Report scan gaps, conflicting revision dates and draft metadata. Keep applicability with the city and actual utility.",
+    "tests": [
+      "regulations.test.mjs",
+      "regulations-store.test.mjs",
+      "test/standards-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  }
+]

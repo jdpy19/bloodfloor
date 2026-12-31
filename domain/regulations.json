@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "revision": "27f8ec9ef465803d57a52c284246da7dd013321a5f8ddb4af19f5d1aa7a3d553",
+  "revision": "22f5d525c36069020d5f078ce898aeb28849442987beb903e6ab5f9cfe2cd39f",
   "documents": [
     {
       "id": "IN-RULES",
@@ -2176,10 +2176,10 @@
       "checked": "2026-12-30",
       "effective": "",
       "until": "",
-      "format": "link",
-      "sha256": "",
-      "page": 0,
-      "pages": 0,
+      "format": "pdf",
+      "sha256": "2aee7b92e95fdbc2abae55e4dae3665abb7066f05ff150378f2d6d221d82b5f4",
+      "page": 1,
+      "pages": 15,
       "searchable": 0
     },
     {
@@ -2692,15 +2692,15 @@
       "edition": "Citizens Energy Group · May 2026 revision",
       "url": "https://info.citizensenergygroup.com/hubfs/site/water%20standards%20manual/2025-Water-Standards-Manual.pdf",
       "locator": "Water standards manual",
-      "scope": "Provider-specific requirements for affected projects. Confirm the service area, current criteria and approved plans directly with the utility.",
+      "scope": "The cover lists both May 2026 and September 2024. Confirm the operative edition, service area, criteria and approval process with the utility.",
       "checked": "2026-12-30",
       "effective": "",
       "until": "",
-      "format": "link",
-      "sha256": "",
-      "page": 0,
-      "pages": 0,
-      "searchable": 0
+      "format": "pdf",
+      "sha256": "9af5b0c66285c2bb39e19c7cb522b56c9f27fe73a3862773b7f3135065d8bef6",
+      "page": 1,
+      "pages": 182,
+      "searchable": 180
     },
     {
       "id": "MAR-SEWER",
@@ -2709,18 +2709,18 @@
       "kind": "Utility standard",
       "topic": "Sanitary sewers",
       "title": "Sanitary sewer design and construction standards",
-      "edition": "Citizens Energy Group · January 2026 revision",
+      "edition": "Citizens Energy Group · January 2026 cover · file metadata identifies a draft",
       "url": "https://info.citizensenergygroup.com/hubfs/site/permits%20and%20forms%20documents/2025%20Sanitary%20Standards%20Manual.pdf",
       "locator": "Sanitary standards manual",
-      "scope": "Check the actual utility, service boundary, connection, extension and acceptance criteria. Confirm whether another utility controls the parcel.",
+      "scope": "Confirm the operative revision, utility, service area, connection, extension and acceptance criteria with the provider before design.",
       "checked": "2026-12-30",
       "effective": "",
       "until": "",
-      "format": "link",
-      "sha256": "",
-      "page": 0,
-      "pages": 0,
-      "searchable": 0
+      "format": "pdf",
+      "sha256": "1e95f2b209698679a0cd2806a85169ae4278ba74da222a9dc48374ff92ad636e",
+      "page": 1,
+      "pages": 320,
+      "searchable": 289
     },
     {
       "id": "MAR-INDY-CODE",
