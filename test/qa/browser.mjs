@@ -38,6 +38,12 @@ try{
     };
     await audit();
     if(width<800)await page.getByRole('button',{name:'Project navigation'}).click();
+    await page.locator('.labelTitle').click();
+    await page.getByLabel(/^House coordinates/).fill('40.044708, -86.001106');
+    await page.locator('.bfSite').filter({hasText:'Noblesville'}).waitFor();
+    await audit();
+    await page.getByRole('button',{name:'Update brief'}).click();
+    if(width<800 && !await page.getByRole('button',{name:'Standards',exact:true}).isVisible())await page.getByRole('button',{name:'Project navigation'}).click();
     await page.getByRole('button',{name:'Standards',exact:true}).click();
     const sources=page.getByRole('region',{name:'Standards register'});
     await sources.getByRole('searchbox').fill('IN-STAIRS');
@@ -45,6 +51,7 @@ try{
     assert(await sources.getByText('Evidence to obtain').first().isVisible());
     await audit();
     await sources.getByRole('button',{name:'Codes & ordinances'}).click();
+    assert.equal(await sources.locator('option').filter({hasText:'Marion County'}).count(),0);
     await sources.getByLabel('Source jurisdiction').selectOption('Noblesville, Indiana');
     await sources.getByRole('searchbox').fill('sewer');
     await sources.locator('summary').filter({hasText:'City sewer use'}).click();

@@ -227,6 +227,9 @@ dialog[aria-label="Standards & evidence"]{width:min(680px,94vw)}
 .bfSources{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .bfContext{background:var(--fog);padding:12px 14px;border-radius:10px}
 .bfContext p{margin:4px 0}
+.bfSite{background:#eff6f1;color:#194b40;padding:12px 14px;border-left:3px solid #35745a;border-radius:6px;margin:12px 0;overflow-wrap:anywhere;font-size:14px}
+.bfSite p{color:#234d45;margin:4px 0;font-size:14px}
+.bfSite small{font-size:12px;color:#3f6156}
 .bfSources small{display:block;color:#48605d;font-size:12px}
 .bfFilters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
 .bfFilters label{font-size:13px;font-weight:600;min-width:0}

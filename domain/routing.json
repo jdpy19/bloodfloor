@@ -1,0 +1,31 @@
+{
+  "countyOnly": [
+    "HAM-UDO",
+    "HAM-PERMIT",
+    "HAM-WELL-ORD"
+  ],
+  "extraterritorial": [
+    "NOB-UDO",
+    "NOB-UDO-SEWER",
+    "NOB-BOUNDARY",
+    "NOB-WATER",
+    "NOB-DRAIN",
+    "HAM-ARC-PLAT",
+    "HAM-ARC-ZONE",
+    "HAM-ARC-AREA",
+    "HAM-ARC-MAP",
+    "HAM-ATL-ADOPT",
+    "HAM-ATL-ZONE",
+    "HAM-CIC-ZONE",
+    "HAM-CIC-PLAT",
+    "HAM-CIC-PERMIT",
+    "HAM-FIS-UDO",
+    "HAM-FIS-PLANNING",
+    "HAM-FIS-SITE",
+    "HAM-SHE-ADMIN",
+    "HAM-SHE-UDO",
+    "HAM-WES-UDO",
+    "HAM-NOB-PLAT",
+    "HAM-NOB-DEV"
+  ]
+}

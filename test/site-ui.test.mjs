@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {start,q,click,change,field,btn,aria,modal,close,settled,stage,downloads,save,all} from './dom.mjs';
+import {regulations} from '../domain/standards.js';
+
+const pin=()=>field(/^House coordinates/);
+const locate=async value=>{
+  await click(q('.labelTitle'));
+  await change(pin(),value);
+  await click('Update brief');
+  await settled();
+};
+
+test('a private site pin limits reference discovery, survives saving, and can be cleared',async()=>{
+  await start();
+  await click(q('.labelTitle'));
+  await change(pin(),'40');
+  assert.equal(btn('Update brief').disabled,true);
+  assert.match(modal().textContent,/Enter both coordinates/);
+  await change(pin(),'40.044708, -86.001106');
+  assert.match(q('.bfSite').textContent,/Noblesville.*Hamilton County/);
+  await change(field(/^Review jurisdiction/),'City of Noblesville');
+  await click('Update brief');
+  await save('Verify the house site');
+  await click('Standards');
+  await click('Codes & ordinances');
+  assert.match(modal().textContent,/Sources for this site/);
+  assert.match(modal().textContent,/NOB-SEWER/);
+  assert.doesNotMatch(modal().textContent,/MAR-ZONE|HAM-PERMIT/);
+  await click('Browse all sources');
+  assert.equal(all('.bfSources details').length,regulations.documents.length);
+  await change(aria('Source jurisdiction'),'Marion County, Indiana');
+  assert.match(modal().textContent,/MAR-ZONE/);
+  await click('Show site sources');
+  assert.equal(aria('Source jurisdiction').value,'');
+  await click('Back to standards');
+  await click('Full register');
+  const result=JSON.parse(await downloads.get('standards.json').text());
+  assert.equal(result.location.office,'City of Noblesville');
+  assert.equal(result.regulations.catalogRevision,regulations.revision);
+  assert.doesNotMatch(JSON.stringify(result),/40\.044708|86\.001106/);
+  await close();
+  await click(q('.labelTitle'));
+  assert.equal(pin().value,'40.044708, -86.001106');
+  await change(pin(),'39.703277,-86.200089');
+  assert.equal(field(/^Review jurisdiction/).value,'Unconfirmed');
+  assert.match(q('.bfSite').textContent,/Indianapolis.*Marion County/);
+  await click('Update brief');
+  await settled();
+  await click('Standards');
+  await click('Codes & ordinances');
+  assert.match(modal().textContent,/MAR-INDY-PERMITS/);
+  assert.doesNotMatch(modal().textContent,/NOB-PERMIT/);
+  await close();
+  await locate('');
+  await click('Standards');
+  await click('Codes & ordinances');
+  assert.equal(all('.bfSources details').length,regulations.documents.length);
+});
+
+test('uncertain pins do not substitute a supported office and gaps remain visible',async()=>{
+  await start();
+  await locate('39.79139145,-86.22568755');
+  await click('Standards');
+  await click('Codes & ordinances');
+  assert.match(modal().textContent,/Near a mapped boundary/);
+  assert.equal(all('.bfSources details').length,0);
+  await close();
+  await locate('39.857207,-86.167486');
+  await click('Standards');
+  await click('Codes & ordinances');
+  assert.match(modal().textContent,/Local code missing/);
+  assert.match(modal().textContent,/MAR-CROWS-GAP/);
+});
+
+test('a new project can use a pin and replacing its parcel clears the association',async()=>{
+  await start();
+  await click(q('.projectName'));
+  await click(/^New project/);
+  await change(field('Project name'),'Site trial');
+  await change(pin(),'39.791169, -86.242860');
+  await click('Create draft');
+  await settled();
+  await click(q('.labelTitle'));
+  assert.match(q('.bfSite').textContent,/Speedway/);
+  await close();
+  await stage(1);
+  await click('Edit site placement');
+  await click('Import parcel');
+  await change(aria('JSON input'),'[[0,0],[200,0],[200,300],[0,300]]');
+  await click('Import boundary');
+  await settled();
+  await click(q('.labelTitle'));
+  assert.equal(pin().value,'');
+  assert.equal(field(/^Review jurisdiction/).value,'Unconfirmed');
+});

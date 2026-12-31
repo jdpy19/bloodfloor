@@ -33,7 +33,7 @@ function Reading({r,hash,save,remove}){
   });
 }
 function Code({d,r,hash,edit,go,download,locked,lock}){
-  const {code,field}=coord(d),office=authorityTable[d.jurisdiction];
+  const {code,field}=coord(d),office=authorityTable[r.code.jurisdiction];
   const set=patch=>edit(withCoord(d,{code:{...code,...patch}}));
   const entries=measurements(currentModel(d));
   const [selected,pick]=useState('');
@@ -43,7 +43,7 @@ function Code({d,r,hash,edit,go,download,locked,lock}){
   const plans=field.plans.map(({file,title,edition,basis,replaces,pages})=>({
     id:file.id,title,edition,current:basis===hash,replaces,pages:pages.map(({page,code})=>({page,code}))
   }));
-  return nativeView('code_view',{jurisdiction:d.jurisdiction,scope:code.scope,asOf:code.asOf,today:projectDay(),
+  return nativeView('code_view',{route:r.code.location,jurisdiction:d.jurisdiction==='Unconfirmed'?'Unconfirmed':r.code.jurisdiction,scope:code.scope,asOf:code.asOf,today:projectDay(),
     reviewed:r.code.reviewed,checks:r.code.checks,entries,selected:key,plans,office,documents:code.documents,references},{
     pick,plans:()=>go('plans'),jurisdiction:v=>edit({...d,jurisdiction:v}),scope:v=>set({scope:v}),
     date:(asOf,_,input)=>{if(input.validity.valid)set({asOf})},

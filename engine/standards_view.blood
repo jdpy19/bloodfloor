@@ -156,6 +156,7 @@ pub fn standards_view(input:[u8],mut dst:[u8]) -> i32 {
     ui_open(mut ui,"section","bfSources")
     ui_prop(mut ui,"aria-label","Standards register")
     regv_context(mut ui,meta)
+    if meta.get("location") is .Some(route) {site_context(mut ui,route)}
     let codes=nav_flag(root,"codes")
     me_action(mut ui,"browse",if codes {"Back to standards"} else {"Codes & ordinances"},"outline")
     if codes {

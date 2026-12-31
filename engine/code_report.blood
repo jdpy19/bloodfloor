@@ -212,8 +212,10 @@ pub fn code_report(packet:[u8],mut dst:[u8]) -> i32 {
     code_add(mut checks,scope,"EXIT","Exterior egress route",rule_review_if_known(count>0),
         "${count} exterior door candidates. Verify the required door is side-hinged and operable and the exit route is continuous. Nominal dimensions cannot establish clear width.","R311.1–2",model,"")
     if office==0 {
+        let note=if root.get("location") is .Some(route) {eng_text(route,"reason")}
+            else {"Select the reviewing office in the brief. Other jurisdictions require a new checklist."}
         code_add(mut checks,scope,"PACKET","Local submittal checklist",checked_rule_reserved(b"CODE-PACKET"),
-            "Select the reviewing office in the brief. Other jurisdictions require a new checklist.","Review scope",register,"")
+            note,"Review scope",register,"")
     } else {
         let docs=root.get("docs").unwrap_or(root)
         let url=eng_text(refs,if office==1 {"city"} else {"county"})

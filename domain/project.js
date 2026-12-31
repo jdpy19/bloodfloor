@@ -64,7 +64,12 @@ export function checkInputs(p){
 }
 export function validate(d) {
   const has=Object.hasOwn(d??{},'work');
-  exact(d,[...Object.keys(starter()),...(has?['work']:[])]);
+  const located=Object.hasOwn(d??{},'site');
+  exact(d,[...Object.keys(starter()),...(has?['work']:[]),...(located?['site']:[])]);
+  if(located){
+    exact(d.site,['latitude','longitude']);
+    assert(blood().site_valid(numeric(d.site.latitude),numeric(d.site.longitude)),'Invalid house coordinates');
+  }
   if(has)validateCoord(d.work);
   const lengths=[characters(d.name,1),characters(d.location),characters(d.notes)];
   const error=text(string(d.jurisdiction),(a,n)=>vector(lengths,(p,m)=>
@@ -96,6 +101,15 @@ export function validate(d) {
     'Conflicting file references.'][issue]);
   return d;
 }
+// BF-LOCATION. A local offset cannot establish a new geographic position.
+export function replaceDimensions(d,patch){
+  const p={...d.p,...patch};
+  if(Object.hasOwn(patch,'points')||(d.site&&(p.x!==d.p.x||p.y!==d.p.y))){
+    const {site,...rest}=d;
+    return {...rest,p,jurisdiction:'Unconfirmed'};
+  }
+  return {...d,p};
+}
 export function propose(d,patch){
   validate(d);
   assert(obj(patch)&&Object.keys(patch).length>0,'Supply at least one parameter');
@@ -103,13 +117,13 @@ export function propose(d,patch){
   const status=text(JSON.stringify(changes),(p,n)=>blood().project_patch(p,n,!!d.work?.model));
   if(status>0)throw Error('Cannot change '+changes[status-1][0]+' in an agent proposal');
   assert(status===0,'This project uses an edited building. Propose object changes in the building model.');
-  return validate(structuredClone({...d,p:{...d.p,...patch}}));
+  return validate(structuredClone(replaceDimensions(d,patch)));
 }
 const dimensions=d=>Object.fromEntries(Object.keys(fields).map(k=>[k,d.p[k]]));
 export const delta=(a,b)=>revisionDiff(0,dimensions(a),dimensions(b));
 export function designKey(d){
   // Exact canonical design data, retained in history. Compare its digest to each record.
-  return JSON.stringify([policy,d.name,d.location,d.jurisdiction,d.notes,Object.keys(defaults).map(k=>d.p[k]),designExtension(d)]);
+  return JSON.stringify([policy,d.name,d.location,d.jurisdiction,d.notes,Object.keys(defaults).map(k=>d.p[k]),designExtension(d),...(d.site?[d.site.latitude,d.site.longitude]:[])]);
 }
 export async function digest(bytes){
   const value=await crypto.subtle.digest('SHA-256',bytes);

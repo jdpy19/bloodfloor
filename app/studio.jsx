@@ -3,7 +3,8 @@ import {nativeView} from './native';
 import {blood,describe,text as wire,render} from '../domain/blood.js';
 import {useReducer,useState,useRef,useMemo,useEffect} from 'react';
 import {ChevronRight,ChevronDown,Download,Plus,History,FolderOpen,Layers3,ShieldCheck,PenTool,Map,House,FileText,FileCheck2,SlidersHorizontal,ClipboardList,HardHat,Wrench,SquareTerminal,Undo2,Redo2,Menu,X,TriangleAlert,ArrowUpRight,ScanLine,BookOpen,Save,CodeXml,Maximize,Clock3,Info,CircleCheck,CircleDashed,FileJson,Building2,SquarePen,FileUp,SearchCheck,PanelsTopLeft} from 'lucide-react';
-import {starter,designKey,projectDay,observations,validate,propose,basis,recordState,delta,fields,policy,tasks} from '../domain/project.js';
+import {replaceDimensions,starter,designKey,projectDay,observations,validate,propose,basis,recordState,delta,fields,policy,tasks} from '../domain/project.js';
+import {sitePreview,placeProject} from '../domain/site.js';
 import {load,sources} from '../domain/verify.js';
 import {stages,progress} from '../domain/stages.js';
 import {readParcel} from '../drawings/plot.js';
@@ -104,7 +105,7 @@ export default function Studio(){
     U(t=>[...t.slice(-39),d]);R([]);setD(data);
   }
   const moveHistory=back=>{const a=back?undo:redo;if(!a.length)return;(back?U:R)(a.slice(0,-1));(back?R:U)(t=>[...t,d]);setD(a.at(-1))};
-  function change(patch){try{if(!wire(JSON.stringify(Object.keys(patch)),(p,n)=>blood().studio_editable(p,n,custom)))throw Error('Open Building to edit this design.');edit({...d,p:{...d.p,...patch}});return true}catch(e){message(e.message);return false}}
+  function change(patch){try{if(!wire(JSON.stringify(Object.keys(patch)),(p,n)=>blood().studio_editable(p,n,custom)))throw Error('Open Building to edit this design.');edit(replaceDimensions(d,patch));return true}catch(e){message(e.message);return false}}
   const chooseStage=i=>send('stage',i),select=i=>send('sheet',i);
   const choosePart=id=>send('part',id),showPanel=id=>send('panel',id);
   function inspect(check){F(check);error('');send('inspect',{sheet:check.sheet,part:check.part})}
@@ -115,13 +116,13 @@ export default function Studio(){
   const [sourceQuery,setSourceQuery]=useState('');
   function agentInput(example){
     const selection=example?{stair:d.work?.model?.stairs[0]}:{
-      building:currentModel(d),jurisdiction:d.jurisdiction,fields,checks:review.checks,standards:standardsReview(review),policy
+      building:currentModel(d),jurisdiction:review.code.jurisdiction,fields,checks:review.checks,standards:standardsReview(review),policy
     };
     return JSON.parse(describe('studio_agent',{project,base:rev,design:hash,model:d.p,custom,example,...selection}));
   }
   function dialogOpen(name,source=''){
     if(name==='standards')setSourceQuery(source);
-    if(name==='brief')update({name:d.name,notes:d.notes,location:d.location,jurisdiction:d.jurisdiction});
+    if(name==='brief')update({name:d.name,notes:d.notes,location:d.location,jurisdiction:d.jurisdiction,pin:d.site?[d.site.latitude,d.site.longitude].join(', '):''});
     if(name==='save')setText(rev?'':'Initial design');
     if(name==='agent')setText(pretty(agentInput(true)));
     if(name==='parcel'||name==='intake')setText('');
@@ -213,23 +214,27 @@ export default function Studio(){
   };
   const room=(level,id)=>{select(level);choosePart(id);close()};
   const view=(data,actions={},slots={})=>nativeView('studio_dialog',{dialog,busy,...data},{
-    close,dialog:dialogOpen,text:setText,edit:(value,key)=>update({...form,[key]:value}),...actions
+    close,dialog:dialogOpen,text:setText,edit:(value,key)=>update({...form,[key]:value,...(key==='pin'?{jurisdiction:'Unconfirmed'}:{})}),...actions
   },{...pictures,...slots});
   const submit=fn=>()=>work(fn);
   function contents(){
     switch(dialog){
       case 'standards':return <Standards review={review} download={saveAs} initial={sourceQuery}/>;
       case 'projects':return view({rows:projects.map(({title,rev,saved})=>({title,rev,stamp:stamp(saved)}))},{
-        new:()=>{update({name:'',location:''});open('new')},
+        new:()=>{update({name:'',location:'',pin:''});open('new')},
         sample:()=>guarded(()=>loadProject('sample')),load:i=>guarded(()=>work(()=>loadProject(projects[i].project)))
       },{picker:fileIn(importProject,'.json')});
       case 'discard':return view({},{apply:submit(()=>pending.current?.())});
-      case 'new':return view({form},{apply:submit(()=>{
+      case 'new':case 'brief':{
+        const {pin,...values}=form;
+        const preview=sitePreview(pin,dialog==='new'?{}:{...d,jurisdiction:form.jurisdiction});
+        return view({form,route:preview.match,invalidPin:preview.invalid},{apply:submit(()=>{
+        if(dialog==='brief'){edit(placeProject({...d,...values},preview));close();return}
         const data={...starter(form.name.trim(),false),location:form.location};data.p.risers=16;
-        guarded(()=>{swap(data,crypto.randomUUID(),0);chooseStage(0)});
-      })});
+        guarded(()=>{swap(placeProject(data,preview),crypto.randomUUID(),0);chooseStage(0)});
+        })});
+      }
       case 'save':return view({text,name:d.name,rev,summary:review.summary,total:review.checks.length,discrepancies:review.field.discrepancies},{apply:submit(save)});
-      case 'brief':return view({form},{apply:submit(()=>{edit({...d,...form});close()})});
       case 'trace':return <Trace d={d} apply={changes=>{if(change(changes)){close();select(0);message('Assumed dimension applied. Verify against measured plans.')}}}/>;
       case 'inspiration':return view({},{select:i=>{select(i);close()}});
       case 'check':return view({finding,hash,custom,risers:d.p.risers,rise:d.p.rise,tread:d.p.tread,run:report.run},{
@@ -258,7 +263,7 @@ export default function Studio(){
       }
       case 'parcel':return view({text},{apply:submit(()=>{
         const patch=JSON.parse(describe('studio_parcel',{lot:readParcel(text),width:d.p.width,depth:d.p.depth}));
-        const nd=validate({...d,p:{...d.p,...patch}});
+        const nd=validate(replaceDimensions(d,patch));
         if(!engine(nd).lot.valid)throw Error('Check for overlapping edges or a self-intersecting parcel.');
         edit(nd);select(1);close();
       })},{picker:fileIn(file=>work(async()=>{setText(await checkedFile('parcel',file).text())}))});

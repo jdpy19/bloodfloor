@@ -7,6 +7,9 @@ import {constants,openSync,closeSync,fstatSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {describe} from './domain/blood.js';
+import {sitePreview} from './domain/site.js';
+import {siteIndex} from './domain/standards.js';
+import {dateOK} from './domain/field.js';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const serialize=documents=>JSON.stringify({version:1,documents});
@@ -81,6 +84,12 @@ function stored(db,digest){
 // The revision is an explicit operator selection, never an implicit "latest".
 // Only closed-schema metadata may leave the private store through export.
 export function runRegulations([command,path,key,arg,...extra],runner=execFileSync){
+  if(command==='locate'){
+    ensure(path&&arg===undefined&&(key===undefined||dateOK(key)));
+    const {match}=sitePreview(path,{work:{code:{asOf:key}}});
+    ensure(match);
+    return JSON.stringify({location:match,regulations:siteIndex(match)},null,2)+'\n';
+  }
   ensure(!extra.length&&path&&key);
   const db=new DatabaseSync(path,{readOnly:command!=='ingest',allowExtension:false});
   try{
@@ -115,7 +124,7 @@ if(import.meta.main){
   try{
     process.stdout.write(runRegulations(process.argv.slice(2)));
   }catch{
-    console.error('Check the source files, hashes, Poppler installation and revision. Usage: regulations-cli.mjs ingest DB MANIFEST INBOX | export DB REVISION | get DB REVISION ID | search DB REVISION TERM');
+    console.error('Check the source files, hashes, Poppler installation and revision. Usage: regulations-cli.mjs locate LAT,LON [YYYY-MM-DD] | ingest DB MANIFEST INBOX | export DB REVISION | get DB REVISION ID | search DB REVISION TERM');
     process.exitCode=2;
   }
 }

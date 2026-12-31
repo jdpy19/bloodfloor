@@ -1,6 +1,10 @@
 // The selectors below are implementation choices informed by the references.
 // ISO catalogue descriptions establish scope, not clause-level certification.
 export const sources={
+  'HAM-GIS':['Hamilton County zoning jurisdictions','https://www.hamiltoncounty.in.gov/620/Zoning-Jurisdictions'],
+  'INDY-GIS':['Indianapolis and Marion County municipal GIS','https://gis.indy.gov/server/rest/services/OpenData/OpenData_Boundaries/MapServer/6'],
+  'IN-MUNI':['Indiana county and municipality directory','https://www.in.gov/counties/'],
+  'CUMB-1131':['Cumberland transition under HEA 1131','https://www.town.cumberland.in.us/government/hb1131.php'],
   'WASM':['W3C WebAssembly Core 2.0, candidate draft 2026-10-12','https://www.w3.org/TR/2026/CRD-wasm-core-2-20261012/'],
   'NIST-53':['NIST SP 800-53 Rev. 5','https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final'],
   'SSDF':['NIST SP 800-218 SSDF 1.1','https://csrc.nist.gov/pubs/sp/800/218/final'],
@@ -53,6 +57,12 @@ export const decisions=[
     {'NIST-53':'CP-9, CP-10, SC-28',GCM:'Authenticated encryption, 96-bit IV and 128-bit tag',KEYS:'Key protection and lifecycle',RECOVERY:'Recovery exercises and maintenance'},
     'engine/retention.blood server/backup.mjs server/recovery.mjs scripts/backup.mjs deploy/bloodfloor-backup.service deploy/bloodfloor-backup.timer',
     'test/backup.test.mjs test/recovery.test.mjs test/qa/load.mjs service.test.mjs'),
+  record('BF-LOCATION','A mailing address, stale polygon or overlapping authority could select the wrong provisions',
+    'Use a private WGS 84 house point. Match county, municipality and planning polygons independently in Blood. List candidate sources by date. Withhold disputed matches and require an explicit matching office before enabling its checklist.',
+    'The 25 metre review band is a product safeguard. It cannot measure legal uncertainty. Confirm actual boundaries, effective dates, agency powers, annexations, parcels, utility districts and gaps with the authorities.',
+    {'NIST-53':'SI-10, validate both coordinates and reject invalid or ambiguous matches','IEEE-29148':'Trace site and date conditions to positive and negative fixtures','RFC-7946':'Geographic positions in longitude and latitude order','IN-SURVEY':'Boundary determination remains separate','HAM-GIS':'Planning by area','INDY-GIS':'Municipal polygons','IN-MUNI':'Included towns and excluded cities','CUMB-1131':'Dated jurisdiction transition'},
+    'scripts/boundaries.py domain/boundaries.json domain/routing.json domain/site.js engine/jurisdiction.blood domain/project.js domain/standards.js domain/review.js domain/permit.js domain/verify.js app/mcp/route.ts app/workspace.jsx app/studio.jsx app/standards.jsx engine/task_view.blood engine/worksheet_view.blood engine/standards_view.blood engine/code_report.blood regulations-cli.mjs work-cli.mjs drawings/handover.js',
+    'site-geography.test.mjs site-routing.test.mjs test/site-ui.test.mjs test/qa/browser.mjs'),
   record('BF-CATALOG','Untrusted files, incomplete text or a newer web edition could obscure a governing provision',
     'Archive local PDF bytes and derived pages in a private transaction. Bind the metadata export to an explicit revision. Blood validates fields and keeps jurisdiction and date filters separate from legal applicability.',
     'A digest alone cannot establish authority, currency or rights. Verify the publisher and parcel. Review scans, exceptions and amendments against originals. Restrict the store to trusted curators.',

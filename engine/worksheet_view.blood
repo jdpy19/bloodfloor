@@ -351,7 +351,7 @@ priv fn ws_authority(mut ui:Ui,root:std.json.DocNode,checks:std.json.DocNode) {
     ui_open(mut ui,"label","")
     ui_text(mut ui,"Permitting office")
     ws_control(mut ui,"select","jurisdiction",city)
-    for name in ["Unconfirmed","City of Noblesville","Hamilton County","Other"] {ui_option(mut ui,name,name)}
+    site_options(mut ui,root)
     ui_end(mut ui)
     ui_end(mut ui)
     ui_open(mut ui,"label","")
@@ -370,6 +370,7 @@ priv fn ws_authority(mut ui:Ui,root:std.json.DocNode,checks:std.json.DocNode) {
     ui_end(mut ui)
     ui_end(mut ui)
     ui_end(mut ui)
+    if root.get("route") is .Some(route) {site_context(mut ui,route)}
     ws_item(mut ui,checks.at(0).unwrap_or(checks),root,false)
     ui_open(mut ui,"div","wsRow")
     ws_link(mut ui,eng_text(refs,"amendments"),"Indiana amendments")

@@ -168,6 +168,14 @@ priv fn law_card(mut ui:Ui,entry:std.json.DocNode) {
 priv fn law_browser(mut ui:Ui,root:std.json.DocNode,rows:std.json.DocNode) {
     let offices=root.get("offices").unwrap_or(root)
     let count=rows.len()
+    let meta=root.get("meta").unwrap_or(root)
+    if meta.get("location").is_some() {
+        let all=nav_flag(root,"all")
+        ui_open(mut ui,"div","bfOptions")
+        ui_label(mut ui,"strong","",if all {"All sources"} else {"Sources for this site"})
+        me_action(mut ui,"all",if all {"Show site sources"} else {"Browse all sources"},"textlink")
+        ui_end(mut ui)
+    }
     ui_label(mut ui,"p","","Verify the parcel and each reviewing authority. Planning, drainage and health boundaries can differ. These sources do not authorize work or change the automated checks.")
     ui_open(mut ui,"div","bfFilters")
     ui_open(mut ui,"label","")
@@ -203,7 +211,7 @@ priv fn law_browser(mut ui:Ui,root:std.json.DocNode,rows:std.json.DocNode) {
     me_action(mut ui,"reset","Reset filters","textlink")
     me_action(mut ui,"catalog","Download index","outline")
     ui_end(mut ui)
-    if count==0 {ui_label(mut ui,"p","","No matching sources. Reset filters to view every jurisdiction.")}
+    if count==0 {ui_label(mut ui,"p","","No matching sources. Check your location or broaden the filters.")}
     let all=rows.elems()
     while all.next(rows) is .Some(row) {law_card(mut ui,row)}
 }

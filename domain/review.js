@@ -5,6 +5,7 @@ import {coord,currentModel,bounds,categories,codeVersion} from './contract.js';
 import {modelReport} from './model.js';
 import {engineeringReport} from './engineering.js';
 import {fieldReport} from './field.js';
+import {resolveSite,reviewOffice} from './site.js';
 import {progress} from './stages.js';
 import {projectDay,validate} from './project.js';
 import {standardsReview,sourceURL,residentialSource,reviewedOn,citySource,countySource} from './standards.js';
@@ -44,7 +45,7 @@ function projectReview(b,fn,packet,message){
 }
 export function documentReview(d,office,hash,b=blood()){
   const plans=d.work?.field?.plans||[];
-  const rows=projectReview(b,b.standard_documents,{jurisdiction:d.jurisdiction,hash,types:office.types,categories,
+  const rows=projectReview(b,b.standard_documents,{jurisdiction:reviewOffice(d),hash,types:office.types,categories,
     documents:d.work?.code?.documents||{},plans:plans.map(p=>({id:p.file.id,basis:p.basis,replaces:p.replaces,pages:p.pages.map(row=>row.page)}))
   },'Invalid permit data.');
   return rows.map(({sheet,...row})=>{
@@ -56,15 +57,17 @@ export function measurements(m,b=blood()){
   return projectReview(b,b.standard_entries,{bounds,stairs:m.stairs},'Invalid measurement data.');
 }
 export function codeChecks(d,m,hash,b){
-  const {code:c}=coord(d),office=officeFor(d.jurisdiction,b);
+  const location=d.site?resolveSite(d):undefined;
+  const jurisdiction=location?.office??d.jurisdiction;
+  const {code:c}=coord(d),office=officeFor(jurisdiction,b);
   const {levels,spaces,stairs,openings,walls}=m;
-  const result=projectReview(b,b.standard_rooms,{references,jurisdiction:d.jurisdiction,levels,spaces,stairs,openings,walls,
+  const result=projectReview(b,b.standard_rooms,{references,jurisdiction,location,levels,spaces,stairs,openings,walls,
     hash,rooms:c.rooms??{},scope:c.scope,asOf:c.asOf,reviewed,today:projectDay(),
     entries:measurements(m,b).map(({key,title,ref,detail})=>[key,title,ref,detail]),
     readings:Object.fromEntries(Object.entries(c.readings).map(([k,r])=>[k,[r.basis===hash,!!r.exception,r.value]])),
     docs:office?documentReview(d,office,hash,b).map(r=>[r.key,r.category,r.status,r.conditional]):[]
   },'Invalid room data.');
-  return {...result,edition:codeVersion,reviewed,asOf:c.asOf,jurisdiction:d.jurisdiction,office:office?.link};
+  return {...result,edition:codeVersion,reviewed,asOf:c.asOf,jurisdiction,office:office?.link,...(location?{location}:{})};
 }
 export function counts(list){
   const b=blood();

@@ -25,9 +25,10 @@ priv fn task_brief(mut ui:Ui,root:std.json.DocNode,create:bool) {
     let name=coord_string(form,"name")
     task_control(mut ui,"name","Project name",name,90,"","",false)
     task_control(mut ui,"location","Site or location",coord_string(form,"location"),180,"","",false)
+    site_pin(mut ui,root,form)
     if create {
         ui_label(mut ui,"p","","The starting layout is conceptual. Confirm all dimensions and site assumptions.")
-        dialog_actions(mut ui,root,"Create draft",dialog_blank(name))
+        dialog_actions(mut ui,root,"Create draft",dialog_blank(name) || nav_flag(root,"invalidPin"))
         return
     }
     ui_open(mut ui,"label","formLabel")
@@ -36,14 +37,12 @@ priv fn task_brief(mut ui:Ui,root:std.json.DocNode,create:bool) {
     ui_prop(mut ui,"change","edit")
     ui_prop(mut ui,"arg","jurisdiction")
     ui_prop(mut ui,"value",coord_string(form,"jurisdiction"))
-    for authority in ["Unconfirmed","City of Noblesville","Hamilton County","Other"] {
-        ui_option(mut ui,authority,authority)
-    }
+    site_options(mut ui,root)
     ui_end(mut ui)
     ui_end(mut ui)
     ui_label(mut ui,"p","","Checks use selected Indiana rules for a new residence. Confirm the applicable code and jurisdiction with the relevant authority.")
     task_control(mut ui,"notes","Brief, constraints and goals",coord_string(form,"notes"),5000,"","",true)
-    dialog_actions(mut ui,root,"Update brief",false)
+    dialog_actions(mut ui,root,"Update brief",nav_flag(root,"invalidPin"))
 }
 
 priv fn task_save(mut ui:Ui,root:std.json.DocNode) {

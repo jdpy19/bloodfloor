@@ -1,0 +1,287 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Trace boundary sources and local routing safeguards to geographic fixtures, workflow tests and the outstanding need for legal review.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": [
+      "engine/studio_dialog.blood",
+      "engine/task_view.blood"
+    ],
+    "reason": "Show geographic changes as brief changes and bind evidence to both coordinates. Preserve prior project hashes when no site exists.",
+    "tests": [
+      "revision.test.mjs",
+      "test-api.mjs",
+      "test/access.test.mjs",
+      "test/server.test.mjs",
+      "project-evidence.test.mjs",
+      "studio-engine.test.mjs",
+      "field-view.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FILES",
+    "files": [
+      "engine/task_view.blood"
+    ],
+    "reason": "Keep the optional pin independent of uploads and leave the evidence attachment controls in the shared task view unchanged.",
+    "tests": [
+      "test/storage.test.mjs",
+      "test-api.mjs",
+      "test/qa/clamav.mjs",
+      "domain-quality.test.mjs",
+      "service.test.mjs",
+      "field-view.test.mjs",
+      "project-evidence.test.mjs",
+      "studio-engine.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-LOCATION",
+    "files": [
+      "app/mcp/route.ts",
+      "app/standards.jsx",
+      "app/studio.jsx",
+      "app/workspace.jsx",
+      "domain/boundaries.json",
+      "domain/permit.js",
+      "domain/project.js",
+      "domain/review.js",
+      "domain/routing.json",
+      "domain/site.js",
+      "domain/standards.js",
+      "domain/verify.js",
+      "drawings/handover.js",
+      "engine/code_report.blood",
+      "engine/jurisdiction.blood",
+      "engine/standards_view.blood",
+      "engine/task_view.blood",
+      "engine/worksheet_view.blood",
+      "regulations-cli.mjs",
+      "scripts/boundaries.py",
+      "work-cli.mjs"
+    ],
+    "reason": "Resolve the home point against five official layers without a geocoder. Distinguish planning and municipal authority, preserve shared county references and require an explicit office confirmation. Reject overlaps and near-edge guesses. Test every municipality, unincorporated sites, location changes and the Cumberland transition.",
+    "tests": [
+      "site-geography.test.mjs",
+      "site-routing.test.mjs",
+      "test/site-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-CATALOG",
+    "files": [
+      "app/standards.jsx",
+      "domain/regulations.json",
+      "domain/standards.js",
+      "engine/regulations.blood",
+      "engine/standards_view.blood",
+      "regulations-cli.mjs"
+    ],
+    "reason": "Index two county collections and town sources. Keep publisher references and gaps distinct from archived PDFs. Offer a location subset without changing the canonical catalog or its integrity checks.",
+    "tests": [
+      "regulations.test.mjs",
+      "regulations-store.test.mjs",
+      "test/standards-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-TRACE",
+    "files": [
+      "app/standards.jsx",
+      "app/workspace.jsx",
+      "domain/permit.js",
+      "domain/review.js",
+      "domain/standards.js",
+      "engine/code_report.blood",
+      "engine/regulations.blood",
+      "engine/standards_view.blood",
+      "engine/task_view.blood",
+      "engine/worksheet_view.blood"
+    ],
+    "reason": "Expose map date, candidate document IDs, source revision and local gaps. Prevent a conflicting office, ambiguous map or missing source from licensing work.",
+    "tests": [
+      "standards.test.mjs",
+      "test/standards-ui.test.mjs",
+      "coordination.test.mjs",
+      "studio-engine.test.mjs",
+      "native-workspace.test.mjs",
+      "native-editor.test.mjs",
+      "project-evidence.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-MODEL",
+    "files": [
+      "domain/project.js",
+      "engine/studio_dialog.blood"
+    ],
+    "reason": "Validate an optional coordinate pair and clear it with the office on a changed placement or parcel. Keep unlocated models compatible.",
+    "tests": [
+      "plot.test.mjs",
+      "model.test.mjs",
+      "domain-quality.test.mjs",
+      "test/domain-ui.test.mjs",
+      "test/drawings-ui.test.mjs",
+      "native-editor.test.mjs",
+      "studio-engine.test.mjs",
+      "measurement-view.test.mjs",
+      "native-workspace.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": [
+      "domain/verify.js",
+      "engine/code_report.blood",
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "public/fieldwork.wasm"
+    ],
+    "reason": "Use the same resolved office for checks and reports. Exercise point containment and conservative boundary handling in the shared binary.",
+    "tests": [
+      "regression.mjs",
+      "engineering.test.mjs",
+      "coordination.test.mjs",
+      "test/domain-ui.test.mjs",
+      "native-editor.test.mjs",
+      "studio-engine.test.mjs",
+      "project-evidence.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-AGENT",
+    "files": [
+      "app/mcp/route.ts",
+      "domain/project.js",
+      "engine/studio_dialog.blood",
+      "work-cli.mjs"
+    ],
+    "reason": "Give reviewers and proposed edits a consistent jurisdiction result. Keep exact coordinates out of the public standards register.",
+    "tests": [
+      "revision.test.mjs",
+      "test-api.mjs",
+      "cli.test.mjs",
+      "test/ui.test.mjs",
+      "test/access.test.mjs",
+      "studio-engine.test.mjs",
+      "service.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FIELD",
+    "files": [
+      "drawings/handover.js"
+    ],
+    "reason": "Resolve the same review office for field handover as for the design check so a conflicting office cannot reappear.",
+    "tests": [
+      "field.test.mjs",
+      "asbuilt.test.mjs",
+      "test/drawings-ui.test.mjs",
+      "field-view.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "test/workspace-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-DRAW",
+    "files": [
+      "engine/studio_dialog.blood"
+    ],
+    "reason": "Explain the effects of importing a parcel in the shared input dialog. Retain the existing plan import and drawing restrictions.",
+    "tests": [
+      "plot.test.mjs",
+      "drawing-engine.test.mjs",
+      "drawings-quality.test.mjs",
+      "gallery.test.mjs",
+      "test/qa/interchange.py",
+      "native-drawings.test.mjs",
+      "native-editor.test.mjs",
+      "studio-engine.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-UI",
+    "files": [
+      "app/globals.css",
+      "app/studio.jsx",
+      "engine/regulations.blood",
+      "engine/standards_view.blood",
+      "engine/studio_dialog.blood",
+      "engine/task_view.blood",
+      "engine/worksheet_view.blood"
+    ],
+    "reason": "Let authors check a house location, confirm the candidate office, browse other sources and see missing local code in desktop and mobile views.",
+    "tests": [
+      "test/qa/browser.mjs",
+      "test/ui.test.mjs",
+      "test/standards-ui.test.mjs",
+      "studio-engine.test.mjs",
+      "native-editor.test.mjs",
+      "test/drawings-ui.test.mjs",
+      "field-view.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "test/workspace-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BLOOD",
+    "files": [
+      "app/studio.jsx",
+      "domain/verify.js",
+      "engine/code_report.blood",
+      "engine/fieldwork.wasm",
+      "engine/package.blood",
+      "engine/regulations.blood",
+      "engine/standards_view.blood",
+      "engine/studio_dialog.blood",
+      "engine/task_view.blood",
+      "engine/worksheet_view.blood",
+      "public/fieldwork.wasm",
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Run both Blood test modes and check function entry in the extracted kit. Compare numerical results for unlocated projects across three releases.",
+    "tests": [
+      "revision.test.mjs",
+      "blood.test.mjs",
+      "test/qa/blood_coverage.py",
+      "test/qa/equivalence.mjs",
+      "test/qa/browser.mjs",
+      "test-api.mjs",
+      "regression.mjs",
+      "studio-engine.test.mjs",
+      "native-editor.test.mjs",
+      "native-drawings.test.mjs",
+      "native-workspace.test.mjs",
+      "measurement-view.test.mjs",
+      "field-view.test.mjs",
+      "service.test.mjs",
+      "project-evidence.test.mjs",
+      "cad-parser.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      "scripts/preflight.mjs"
+    ],
+    "reason": "Bind the app and offline kit to the same rebuilt module and test the location command with the published reference data.",
+    "tests": [
+      "test/assurance.test.mjs",
+      "regression.mjs",
+      "cli.test.mjs",
+      "test/qa/interchange.py"
+    ]
+  }
+]

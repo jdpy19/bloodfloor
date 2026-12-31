@@ -77,7 +77,7 @@ export async function coordinate(command, { d, id, agent }, verify, strict, edit
   const model=currentModel(d);
   const {blocked,data,name,scope,released}=decision(kind,agent,strict,checks,{
     unmapped:!!refs?.unmapped.length,policy,note,gates:report.gates,name:d.name,model:report.model,
-    modelVersion:model.version,custom:!!d.work?.model,jurisdiction:d.jurisdiction,code:report.code,eng:report.eng
+    modelVersion:model.version,custom:!!d.work?.model,jurisdiction:report.code.jurisdiction,code:report.code,eng:report.eng
   });
   if (refs) return {out:json({...id,...refs}),blocked};
   if (kind===11) return {out:json({...id,scope,...publicReview(report),released}),blocked};

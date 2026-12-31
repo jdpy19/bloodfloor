@@ -202,7 +202,7 @@ priv fn dialog_compare(mut ui:Ui,root:std.json.DocNode) {
         if dialog_changed(earlier,current,json_cell(tasks,i)) {edits+=1}
     }
     let brief=false
-    for field in ["name","location","jurisdiction","notes"] {
+    for field in ["name","location","jurisdiction","notes","site"] {
         if dialog_changed(old,draft,field) {brief=true}
     }
     let lot=dialog_changed(old.get("p").unwrap_or(old),draft.get("p").unwrap_or(draft),"points")
@@ -400,7 +400,7 @@ priv fn dialog_input(mut ui:Ui,root:std.json.DocNode,mode:str) {
         ui_end(mut ui)
         ui_label(mut ui,"h4","","Proposed changes")
     } else if parcel {
-        ui_label(mut ui,"p","","Paste a single GeoJSON polygon in longitude and latitude, or local [x,y] points in feet. Local X runs east and Y south. Use a simple boundary with up to 500 vertices and no holes.")
+        ui_label(mut ui,"p","","Paste a single GeoJSON polygon in longitude and latitude, or local [x,y] points in feet. Local X runs east and Y south. Use a simple boundary with up to 500 vertices and no holes. Importing clears the house pin and office. Confirm both in the project brief.")
         ui_slot(mut ui,"picker")
     } else {
         ui_label(mut ui,"p","","Load a building/1 model from another design or an AI draft. The lot, project brief, engineering cases and register stay in place. Use local inches, east-positive X, south-positive Y and elevations above your floor datum.")

@@ -1,5 +1,6 @@
 import {describe} from './blood.js';
 import {officeFor,documentReview} from './review.js';
+import {reviewOffice} from './site.js';
 import {basis} from './project.js';
 import {fieldArchivePath,fieldDay,validateField} from './field.js';
 import {verifiedArchive} from './fieldArchive.js';
@@ -7,7 +8,7 @@ import {verifiedArchive} from './fieldArchive.js';
 // Build the list from authority categories, not every document in the model.
 // Never include a superseded plan, a broken page link or a stale fingerprint.
 export function permitPreview(d,hash){
-  const office=officeFor(d.jurisdiction);
+  const office=officeFor(reviewOffice(d));
   if(!office)return {files:[],rows:[]};
   validateField({plans:d.work?.field?.plans||[],events:[]});
   const files=[];

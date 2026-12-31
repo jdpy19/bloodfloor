@@ -1,7 +1,8 @@
 // BF-TRACE. Only Blood may select a source. The offline register supplies
 // the human-readable title, edition, URL, scope and required evidence.
 import registry from './standards.json' with {type:'json'};
-import regulations from "./regulations.json" with {type:"json"};
+import regulations from './regulations.json' with {type:'json'};
+export {regulations};
 import {blood,text,outText,describe} from './blood.js';
 
 export const {sources:standards,reviewedOn,version:standardsVersion}=registry;
@@ -20,6 +21,11 @@ function route({id,key,url},office){
 export function standardsFor(check){return route(check,-1)}
 
 // Keep record contents, plan data and practitioner notes out of this projection.
+export function siteIndex(location){
+  return {version:regulations.version,catalogRevision:regulations.revision,
+    documents:regulations.documents.filter(row=>location.sources.includes(row.id))};
+}
+
 export function standardsReview({checks,code,design,policy}){
   const b=blood(),release=!!b.rule_release();
   const rows=checks.map(c=>[c.id,c.state,c.key,packet(c.url)]);
@@ -28,7 +34,11 @@ export function standardsReview({checks,code,design,policy}){
     version:standardsVersion,reviewedOn,design,policy,approval:release,allowedToBuild:release,
     jurisdiction:code.jurisdiction,asOf:code.asOf,profileInScope:code.scope,
     notice:'References explain the comparison or the required review. Confirm every applicable edition, exception and approval independently.',
-    sources:standards,regulations,...register
+    sources:standards,...register,
+    ...(code.location?{
+      location:code.location,
+      regulations:siteIndex(code.location)
+    }:{regulations})
   };
 }
 
@@ -41,7 +51,8 @@ export function selectSources({sources,findings},query,stage,onlyOpen){
 
 // BF-CATALOG. The office filter only narrows discovery. It has no effect on
 // jurisdiction selection, the active calculation profile or approval gates.
-export function selectRegulations({documents},query,jurisdiction,asOf){
+export function selectRegulations({documents,catalogRevision},query,jurisdiction,asOf){
+  if(catalogRevision===regulations.revision&&documents.length===0)return [];
   const rows=JSON.parse(describe('regulation_select',{documents,query:query.trim(),jurisdiction,asOf}));
   return rows.map(([i,period])=>({source:documents[i],period}));
 }

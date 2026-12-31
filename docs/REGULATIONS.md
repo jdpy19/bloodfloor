@@ -1,10 +1,58 @@
 # Codes and ordinances
 
-Open **Standards → Codes & ordinances**. Search by subject, section or ID, then choose a jurisdiction. Expand a source to see its scope, edition, dates and link. **Download index** saves the complete [catalog](../domain/regulations.json). The same metadata travels with the standards register and agent input. A browser search covers the index. Private full-text search runs in the offline CLI.
+## Find sources for a proposed house
 
-The December 30, 2026 collection covers selected subjects in Indiana, Hamilton County and Noblesville. It includes 18 archived PDFs and nine links. The browser opens the publisher’s live URL, which can change. Use the digest to identify the exact copy in the private archive. Access the incorporated [ICC text](https://codes.iccsafe.org/content/INRC2020P1) through the publisher. Indiana’s [adoption and amendments](https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/) alone cannot answer every building question.
+1. Click the project title in the navigation panel to edit the brief. Enter **House coordinates** in WGS 84 decimal degrees, latitude first. Use a point at the proposed house. The address field is a label. A parcel centroid or mailing city may place a house in the wrong jurisdiction.
+2. Read the county, municipality, planning area and warnings. Confirm the actual reviewing office and governing date before selecting a checklist. Save the brief.
+3. Open **Standards → Codes & ordinances**. Search the candidate sources by subject, section or ID. Expand a source to inspect dates, scope, edition, page and publisher. Use **Browse all sources** to check other authorities. Without a point the browser starts with the full collection.
+4. **Download index** saves the complete [catalog](../domain/regulations.json). The standards register and agent review use the location subset with the catalog revision and map date. They omit the numeric point. The private project and its backups contain the coordinates. No external geocoding service is used.
 
-### Before applying a provision
+Try the same selection from the repository or extracted kit. These examples exercise Noblesville, an unincorporated planning area near Noblesville, Speedway and a dated transition in Cumberland. Substitute example points only. Shell histories can retain arguments.
+
+```sh
+node regulations-cli.mjs locate '40.044708,-86.001106' 2026-12-30
+node regulations-cli.mjs locate '40.086314,-86.008159' 2026-12-30
+node regulations-cli.mjs locate '39.791169,-86.242860' 2026-12-30
+node regulations-cli.mjs locate '39.777956,-85.966654' 2027-01-01
+```
+
+A project can include `"site":{"latitude":40.044708,"longitude":-86.001106}`. The optional pair participates in the design hash. Check earlier evidence again after a change. Replacing a parcel or moving a pinned house in local X/Y clears the point and office. Re-enter both after confirming the location. A point cannot describe a footprint or lot that spans a boundary.
+
+## Coverage and review limits
+
+The December 30, 2026 collection has 195 entries. It covers Indiana, Hamilton County with eight municipalities and Marion County with sixteen. It contains **85 archived PDFs** (5,039 pages), **106 online references** and **four gaps**. Current municipal codes for Crows Nest, North Crows Nest, Warren Park and Wynnedale remain unverified. Ask each town for its enacted ordinances, amendments, road controls and permit requirements. Other entries may cover only one subject, point to a publisher, or document an earlier edition. A town appearing on the map does not establish complete coverage.
+
+The browser opens the live publisher URL. Match the digest to identify an archived copy. Inspect drawings, tables and the 368 pages without extractable text visually. Access incorporated [ICC text](https://codes.iccsafe.org/content/INRC2020P1) through the publisher. Indiana’s [adoption and amendments](https://www.in.gov/dhs/boards-and-commissions/fpbsc-rules/) alone cannot answer every building question.
+
+| Geographic match | Candidate sources and action |
+| --- | --- |
+| Hamilton County | Compare corporate limits with the county's [nine planning areas](https://www.hamiltoncounty.in.gov/620/Zoning-Jurisdictions). Outside a municipality, only [selected planning references](../domain/routing.json) follow its planning boundary. Check county health, drainage and other service areas independently. |
+| Marion County | Use the [state directory](https://www.in.gov/counties/) to distinguish included towns from excluded cities. Include Indianapolis references for included towns. Retain countywide leads and check separate local provisions for Beech Grove, Lawrence, Southport and Speedway. Verify the administering office for each subject. |
+| Cumberland in Marion County | The town describes a [change on January 1, 2027](https://www.town.cumberland.in.us/government/hb1131.php). Without a governing date, withhold the competing permit routes. Check how pending applications are handled. The Hancock County portion is outside this map. |
+| Within approximately 25 metres of a mapped edge, conflicting areas, a map gap, or outside coverage | Withhold the automatic list and checklist. Verify with the offices and a surveyor. Browse the complete index manually. The review band is a conservative product choice for these latitudes. It has no legal significance. |
+
+The selected date filters known start and end dates. Unknown dates need review. The map is a snapshot and cannot reconstruct historical or future annexations. Only Hamilton County and the City of Noblesville have automated office checklists. A mapped site requires a matching, explicitly selected office to activate either. Other locations require manual local review. The general comparisons retain their existing scope. The source list cannot supply parcel zoning, variances, recorded restrictions, flood elevations, utility availability, a permit or construction approval.
+
+## Reproduce the map
+
+[Boundary metadata](../domain/boundaries.json) records five layer URLs, retrieval date and source hashes. Credits go to Hamilton County GIS, the Hamilton County Surveyor’s Office and Indianapolis and Marion County GIS. The layers are for general reference. Confirm accuracy, coverage and reuse terms with their providers.
+
+Use Python 3.12, Shapely 2.2.0 with GEOS 3.14.1 and curl. Use a new private directory and the actual download date. Preserve the raw layers for repeatable builds.
+
+```sh
+set -eu
+umask 077
+MAP=$(mktemp -d)
+DAY=$(date -u +%F)
+python scripts/boundaries.py "$MAP" "$DAY" --fetch > "$MAP/candidate.json"
+python scripts/boundaries.py "$MAP" "$DAY" > "$MAP/replay.json"
+cmp "$MAP/candidate.json" "$MAP/replay.json"
+node --test site-geography.test.mjs site-routing.test.mjs
+```
+
+Review changed polygons, attribution, jurisdiction names, overlaps, source scope and annexations before replacing the bundled snapshot. The fixture tests exercise the bundled copy. Run them again after replacement. To add a county, add the layers and local authority policy, update the Blood selection logic and catalog, and supply independently checked positive, boundary and unresolved fixtures. Importing documents alone never enables geographic coverage.
+
+## Before applying a provision
 
 1. Confirm parcel boundaries and each responsible authority. Compare the [county map](https://www.hamiltoncounty.in.gov/DocumentCenter/View/1450/County-Jurisdictional-Map-PDF#page=2) with [Noblesville § 159.005](https://codelibrary.amlegal.com/codes/noblesville/latest/noblesville_in/0-0-0-8075). Planning, building, health and drainage can have different boundaries.
 2. Confirm the governing date, adopted edition, amendments, exceptions, overlays, planned development conditions and agency interpretations. Unknown dates remain visible. Filtering the list never selects an office or changes a calculation.

@@ -25,7 +25,7 @@ Open [the local studio](http://127.0.0.1:4173/) as **studio** with the password 
 
 ### Codes and ordinances
 
-In **Standards → Codes & ordinances**, select Indiana, Hamilton County or Noblesville. Search for `sewer` to compare connection requirements with development rules. The [import guide](docs/REGULATIONS.md) explains how to archive PDFs privately and add another jurisdiction to the public reference index.
+Click the project title and enter the proposed house latitude and longitude in the brief. Open **Standards → Codes & ordinances** to see candidate sources for Indiana, Hamilton or Marion County, and the mapped municipality or planning area. Verify the office and local amendments before relying on a checklist. Search for `sewer` to compare connection requirements with development rules. The [import guide](docs/REGULATIONS.md) explains how to archive PDFs privately and add another jurisdiction to the public reference index.
 
 ### Try a review
 

@@ -1,0 +1,233 @@
+namespace fieldwork
+
+// BF-LOCATION / RFC 7946. The project stores named WGS84 coordinates.
+// Geometry arrays are always longitude first. Never interpret local feet,
+// the address label or a parcel centroid as the position of the house.
+@export("site_valid")
+pub fn site_valid(latitude:f64,longitude:f64) -> bool {site_coords(latitude,longitude)}
+priv fn site_coords(latitude:f64,longitude:f64) -> bool {
+    latitude>=-90.0 && latitude<=90.0 && longitude>=-180.0 && longitude<=180.0
+}
+
+// Half-open ray crossings count vertices once, independent of winding.
+// The 25 m review band is a conservative product choice for these two
+// counties, not an assertion of GIS precision or a legal setback. Use lower
+// bounds on metres per degree over the local 39–41 degree latitude band.
+priv fn site_ring(ring:[f64],lon:f64,lat:f64) -> i32 {
+    if ring.len()<8 || ring.len()%2!=0 || ring[0]!=ring[ring.len()-2] || ring[1]!=ring[ring.len()-1] {return -1}
+    let inside=false
+    let close=false
+    let a=eng_pt((ring[0]-lon)*84000.0,(ring[1]-lat)*110000.0)
+    for i in 1..ring.len()/2 {
+        if !site_coords(ring[2*i+1],ring[2*i]) {return -1}
+        let b=eng_pt((ring[2*i]-lon)*84000.0,(ring[2*i+1]-lat)*110000.0)
+        if (a.y>0.0)!=(b.y>0.0) && a.x-a.y*(b.x-a.x)/(b.y-a.y)>0.0 {inside=!inside}
+        if !eng_disjoint(a.x,b.x,-25.0,25.0) && !eng_disjoint(a.y,b.y,-25.0,25.0) &&
+            eng_point_distance(eng_pt(0.0,0.0),a,b)<=25.0 {close=true}
+        a=b
+    }
+    if close {2} else if inside {1} else {0}
+}
+
+// Each polygon starts with a ring count, followed by the number of
+// ordinates and the coordinates for each ring. Union polygon components
+// only after subtracting their own interior rings.
+@export("site_polygon")
+pub fn site_polygon(lat:f64,lon:f64,values:[f64]) -> i32 {
+    if !site_coords(lat,lon) || values.len()==0 {return -1}
+    let offset=0u64
+    let result=0
+    while offset<values.len() {
+        let n=values[offset]
+        offset+=1
+        if !access_integer(n) || n<1.0 || n>values.len().to_f64() {return -1}
+        let hit=false
+        for i in 0..n.to_u64() {
+            if offset>=values.len() {return -1}
+            let size=values[offset]
+            offset+=1
+            if !access_integer(size) || size<8.0 || size>(values.len()-offset).to_f64() {return -1}
+            let end=offset+size.to_u64()
+            let part=site_ring(values[offset..end],lon,lat)
+            if part<0 {return -1}
+            if part==2 {result=2}
+            if i==0 {hit=part==1} else if part==1 {hit=false}
+            offset=end
+        }
+        if hit && result==0 {result=1}
+    }
+    result
+}
+
+priv fn site_unresolved(status:str,reason:str,mut dst:[u8]) -> i32 {
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"status\":${std.json.encode(status)},\"reason\":${std.json.encode(reason)},\"office\":\"Other\",\"candidate\":\"\",\"sources\":[],\"approval\":false}")
+    fmt_finish(out,mut dst)
+}
+
+// IC 36-3-1-7 and HEA 1131 (2025). Included towns also need the
+// consolidated city references. Keep countywide material in both cases.
+priv fn site_excluded(city:str,day:i32) -> bool {
+    city=="Lawrence, Indiana" || city=="Speedway, Indiana" ||
+    city=="Southport, Indiana" || city=="Beech Grove, Indiana" ||
+    (city=="Cumberland, Indiana" && day>=20270101)
+}
+
+priv fn site_applies(row:std.json.DocNode,policy:std.json.DocNode,county:str,city:str,plan:str,indy:bool) -> bool {
+    let name=eng_text(row,"jurisdiction")
+    let id=eng_text(row,"id")
+    if name=="Indiana" {return true}
+    if name==county {
+        return plan==county || !register_has(policy.get("countyOnly").unwrap_or(policy),id)
+    }
+    if name==city || (indy && name=="Indianapolis, Indiana") {return true}
+    // Annexation and planning jurisdiction are separate legal questions.
+    // Only specifically reviewed planning sources extend beyond a city.
+    name==plan && register_has(policy.get("extraterritorial").unwrap_or(policy),id)
+}
+
+@export("site_route")
+pub fn site_route(input:[u8],mut dst:[u8]) -> i32 {
+    let doc=try {std.json.Doc.parse_bytes(input)?} catch {std.json.Bad{..}=>return -1}
+    let root=doc.root()
+    let features=root.get("features").unwrap_or(root)
+    let records=root.get("documents").unwrap_or(root)
+    let policy=root.get("routing").unwrap_or(root)
+    if !root.is_object() || !features.is_array() || !records.is_array() || !policy.is_object() {return -1}
+    let county=""
+    let city=""
+    let plan=""
+    let area=""
+    let hits=features.elems()
+    while hits.next(features) is .Some(layer) {
+        let hit=layer.get("hit").unwrap_or(layer).as_u64().unwrap_or(3)
+        if hit>2 {return -1}
+        if hit==0 {continue}
+        if hit==2 {return site_unresolved("boundary","Near a mapped boundary. Verify the parcel with both offices before selecting a checklist.",mut dst)}
+        let name=eng_text(layer,"name")
+        let owner=eng_text(layer,"county")
+        let kind=eng_text(layer,"kind")
+        if name=="" || owner=="" {return -1}
+        if (area!="" && area!=owner) || (kind=="city" && city!="") ||
+            (kind=="planning" && plan!="") || (kind=="county" && county!="") {
+            return site_unresolved("conflict","Overlapping map areas. Ask the reviewing offices to resolve the parcel.",mut dst)
+        }
+        area=owner.clone()
+        if kind=="county" && name==owner {county=name.clone()}
+        else if kind=="city" {city=name.clone()}
+        else if kind=="planning" {plan=name.clone()}
+        else {return -1}
+    }
+    let marion=county=="Marion County, Indiana"
+    if !marion && county!="Hamilton County, Indiana" {
+        return site_unresolved("outside","Outside the two mapped counties. Confirm the jurisdiction and obtain its requirements.",mut dst)
+    }
+    if (marion && city=="") || (!marion && plan=="") {
+        return site_unresolved("gap","The map does not identify a reviewing area here. Verify the parcel with the county.",mut dst)
+    }
+    if !marion && city!="" && city!=plan {
+        return site_unresolved("conflict","Municipal and planning maps disagree. Confirm the correct offices with the county.",mut dst)
+    }
+    if marion {plan=county.clone()}
+    let day=register_day(root,"asOf")
+    let pending=city=="Cumberland, Indiana" && day<0
+    let indy=marion && !pending && !site_excluded(city,day)
+    let candidate=if plan=="Hamilton County, Indiana" {"Hamilton County"}
+        else if plan=="Noblesville, Indiana" && city==plan {"City of Noblesville"} else {""}
+    let requested=eng_text(root,"requested")
+    let active=if candidate!="" && requested==candidate {candidate.clone()} else {"Other"}
+    let reason=if city=="Cumberland, Indiana" && day<0 {
+        "Confirm the governing date. Cumberland’s consolidated city status changes on January 1, 2027."
+    } else if city=="Cumberland, Indiana" && day<20270101 {
+        "Check Marion-side permit filing with Indianapolis. Confirm the transition to Cumberland on January 1, 2027."
+    } else if city=="Cumberland, Indiana" {
+        "Check municipal permit requirements with Cumberland, including the disposition of any pending application."
+    } else if city=="" && plan!=county {
+        "Outside the mapped city. Check the extent of planning authority and confirm permit, utility and health offices separately."
+    } else if candidate=="" {
+        "Manual permit review required. No verified automated office checklist is available for this location."
+    } else if active=="Other" {
+        "Check the parcel with the reviewing office before activating its checklist."
+    } else {"Confirm the applicable editions, local amendments and parcel-specific approvals."}
+    let out=std.bytes.Bytes.new()
+    out.push_str("{\"status\":\"matched\",\"county\":${std.json.encode(county)},\"municipality\":${std.json.encode(city)},\"planning\":${std.json.encode(plan)},")
+    out.push_str("\"office\":${std.json.encode(active)},\"candidate\":${std.json.encode(candidate)},\"reason\":${std.json.encode(reason)},\"approval\":false,\"sources\":[")
+    let items=records.elems()
+    let comma=false
+    let gap=false
+    while items.next(records) is .Some(row) {
+        if !site_applies(row,policy,county,city,plan,indy) {continue}
+        let id=eng_text(row,"id")
+        if pending && (id=="MAR-CUMB-PRIOR" || id=="MAR-CUMB-PERMIT") {continue}
+        if !indy && id=="MAR-DRAIN-UPDATE" {continue}
+        let start=register_day(row,"effective")
+        let end=register_day(row,"until")
+        if day>=0 && (start>day || end>=0 && end<=day) {continue}
+        if eng_text(row,"kind")=="Coverage gap" {gap=true}
+        if comma {out.push_byte(44)}
+        out.push_str(std.json.encode(eng_text(row,"id")))
+        comma=true
+    }
+    out.push_str("],\"missingLocalCode\":${gap}}")
+    fmt_finish(out,mut dst)
+}
+
+test "geographic boundaries take priority over ray crossings" {
+    let polygon:[f64;12]=[1.0,10.0,-86.2,40.0,-86.1,40.0,-86.1,40.1,-86.2,40.1,-86.2,40.0]
+    assert site_polygon(40.05,-86.15,polygon)==1
+    assert site_polygon(40.05,-86.1,polygon)==2
+    assert site_polygon(40.05,-86.0998,polygon)==2
+    assert site_polygon(40.05,-86.099,polygon)==0
+    assert site_polygon(40.05,-86.1,polygon[..11])<0
+    assert !site_valid(std.f64.NAN,-86.1)
+    assert site_excluded("Cumberland, Indiana",20270101)
+    assert !site_excluded("Cumberland, Indiana",20261231)
+}
+
+// BF-UI. Identify the actual government layers separately. A user can
+// inspect every source, but only a compatible office can supply a packet.
+priv fn site_context(mut ui:Ui,route:std.json.DocNode) {
+    let count=route.get("sources").unwrap_or(route).len()
+    let title=if eng_text(route,"status")=="matched" {"$count candidate sources"} else {"No automatic selection"}
+    ui_open(mut ui,"div","bfSite")
+    ui_prop(mut ui,"role","status")
+    ui_label(mut ui,"strong","",title)
+    if eng_text(route,"status")=="matched" {
+        let county=eng_text(route,"county")
+        let city=eng_text(route,"municipality")
+        let town=if city=="" {"Unincorporated area"} else {city.clone()}
+        let plan=eng_text(route,"planning")
+        ui_label(mut ui,"p","","$town · $county")
+        ui_label(mut ui,"p","","Planning area · $plan")
+    }
+    if nav_flag(route,"missingLocalCode") {
+        ui_label(mut ui,"p","","Local code missing. Obtain current ordinances and amendments from the town clerk.")
+    }
+    let mapDate=eng_text(route,"boundaries")
+    ui_label(mut ui,"p","",eng_text(route,"reason"))
+    ui_label(mut ui,"small","","Boundary snapshot $mapDate · Verify the parcel and governing date.")
+    ui_end(mut ui)
+}
+
+priv fn site_options(mut ui:Ui,root:std.json.DocNode) {
+    let candidate=if root.get("route") is .Some(route) {eng_text(route,"candidate")} else {"all"}
+    ui_option(mut ui,"Unconfirmed","Unconfirmed")
+    for name in ["City of Noblesville","Hamilton County"] {
+        if name==candidate || candidate=="all" {ui_option(mut ui,name,name)}
+    }
+    ui_option(mut ui,"Other","Other")
+}
+
+priv fn site_pin(mut ui:Ui,root:std.json.DocNode,form:std.json.DocNode) {
+    task_control(mut ui,"pin","House coordinates (latitude, longitude)",eng_text(form,"pin"),60,"","40.044708, -86.001106",false)
+    if nav_flag(root,"invalidPin") {
+        ui_open(mut ui,"p","warn")
+        ui_prop(mut ui,"role","alert")
+        ui_text(mut ui,"Enter both coordinates in decimal degrees, separated by a comma, or clear the field.")
+        ui_end(mut ui)
+    } else if root.get("route") is .Some(route) {
+        site_context(mut ui,route)
+    } else {
+        ui_label(mut ui,"p","","Optional · Paste the house pin from your map to match local codes in Hamilton or Marion County. The address label is not used for jurisdiction.")
+    }
+}

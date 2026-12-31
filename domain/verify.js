@@ -1,6 +1,7 @@
 // BF-ENGINE. Marshal validated records into the Blood ABI and format its verdicts.
 import {blood,install,text,vectors,render} from './blood.js';
 import {validate,policy} from './project.js';
+import {reviewOffice} from './site.js';
 import labels from './checks.json' with {type:'json'};
 import {sourceURL,residentialSource,citySource,countySource} from './standards.js';
 export const sources={
@@ -40,7 +41,7 @@ export function verify(e,d,currentHash) {
     const {basis,blocked,date}=records[k];
     links[k]={basis,blocked,date};
   }
-  const packet=JSON.stringify({policy,labels,sources,jurisdiction:d.jurisdiction,records:links,hash:currentHash});
+  const packet=JSON.stringify({policy,labels,sources,jurisdiction:reviewOffice(d),records:links,hash:currentHash});
   const rows=[p.points.flat(),params,obs,field?.risers??[],field?.treads??[]];
   return vectors(rows,(...args)=>text(packet,(a,b)=>JSON.parse(render((dst,n)=>{
     const size=e.template_review(...args,a,b,dst,n);

@@ -1,6 +1,7 @@
 import {json,latest,list,owner,readJson,engine} from '../db';
 import {designFields as fields,delta,propose,starter,basis,recordState,tasks} from '../../domain/project.js';
 import {blood,describe,text,render} from '../../domain/blood.js';
+import {reviewOffice} from '../../domain/site.js';
 import {stages} from '../../domain/stages.js';
 import {currentModel} from '../../domain/contract.js';
 import {modelTypes} from '../../domain/model.js';
@@ -29,7 +30,7 @@ export async function POST(req:Request){
     const review=(data:typeof d,hash:string)=>publicReview(checkProject(data,hash,engine));
     const custom=!!d.work?.model;
     if(op==='building_model')return reply({...identity,building:currentModel(d),custom,fields:modelTypes});
-    if(op==='coordination_review')return reply({...identity,jurisdiction:d.jurisdiction,review:review(d,design)});
+    if(op==='coordination_review')return reply({...identity,jurisdiction:reviewOffice(d),review:review(d,design)});
     if(op==='building_propose'){
       const result=await previewProposal(d,project,row.rev,{...identity,objects},engine);
       return reply({proposal:result.proposal,diff:result.changes,effects:result.effects,summary:result.result.summary,checks:result.result.checks});
@@ -38,7 +39,7 @@ export async function POST(req:Request){
     const hash=await basis(next);
     const draft={...identity,revision:row.rev,model:d.p,custom,changes,diff:delta(d,next)};
     if(custom)return reply({...draft,verification:review(next,hash)});
-    return reply({...draft,jurisdiction:d.jurisdiction,parameters:fields,
+    return reply({...draft,jurisdiction:reviewOffice(next),parameters:fields,
       evidence:tasks.map(id=>({id,state:recordState(next,id,hash)})),stages:stages.map(s=>[s.name,s.tasks.map(t=>t.id)]),
       before:engine(d,design).checks,verification:engine(next,hash)});
   }catch{

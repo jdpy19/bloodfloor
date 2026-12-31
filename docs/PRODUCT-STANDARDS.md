@@ -20,7 +20,7 @@ A linked reference never turns a pass into a certification. No open findings in 
 
 | Label | How to use it |
 | --- | --- |
-| Authority | Verify jurisdiction, applicable documents and issue dates with the named authority. The catalog includes both city and county resources. Only the selected office contributes its local document findings. |
+| Authority | Verify jurisdiction, applicable documents and issue dates with the named authority. The [location review](REGULATIONS.md) identifies candidate references. Only a confirmed supported office consistent with the mapped site can supply its local checklist. Resolve missing or disputed jurisdictions manually. |
 | Comparison | The software compares a limited set of modeled dimensions or reported values. Check the specific clause, material assumptions and exceptions. |
 | Method | A calculation convention, reference method or unit basis. The user or responsible professional supplies the project inputs and acceptance criteria. |
 | External review | Ask for a qualified determination. An example method or edition is relevant only if the project uses it. |
