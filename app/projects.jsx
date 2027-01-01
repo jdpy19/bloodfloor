@@ -1,6 +1,8 @@
 'use client';
 import {ArrowRight,ChevronRight,FolderOpen,House,Map,Plus,Undo2,Redo2,Save,History,Download} from 'lucide-react';
 import {bakerJamesFarm,farmBoundary,farmDrives,farmHomes} from '../domain/bakerJamesFarm.js';
+import {farmHouses} from '../domain/farmHouses.js';
+import {TerrainLayer} from './terrain.jsx';
 import './projects.css';
 
 // BF-DEVELOPMENT. Use the same site coordinates for the project cover and
@@ -12,9 +14,10 @@ function FarmCover({plan}){
     </pattern></defs>
     <rect x="-3000" y="-2400" width="6000" height="4100" fill="url(#farmGrid)"/>
     <polygon points={farmBoundary.join(' ')} stroke="#4c705f" strokeWidth="6" fill="#f9f8ef"/>
+    <TerrainLayer/>
     {plan.features.map(({id,kind,points})=>kind==='lot'||kind==='retention'?
       <polygon key={id} points={points.join(' ')} stroke={kind==='lot'?'#61836b':'#6a999d'}
-        strokeWidth="4" fill={kind==='retention'?'#abd8db':id==='F'?'#b5cfac':'#d8e5c6'}/>:
+        strokeWidth="4" fillOpacity={kind==='lot' ? .14 : .9} fill={kind==='retention'?'#abd8db':id==='F'?'#b5cfac':'#d8e5c6'}/>:
       kind==='road'&&<g key={id} fill="none" strokeLinejoin="round" strokeLinecap="round">
         <polyline points={points.join(' ')} stroke="#748379" strokeWidth="28"/>
         <polyline points={points.join(' ')} stroke="#fff" strokeWidth="4" strokeDasharray="18 18"/>
@@ -32,10 +35,12 @@ export function rootProjects(rows){
   return rows.filter(r=>!children.has(r.project));
 }
 
-export function Projects({rows,busy,choose,newHouse,newPlan,demo}){
+export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
   const farm=bakerJamesFarm();
   const roots=rootProjects(rows);
-  const copy=roots.find(r=>r.kind==='development'&&r.title===farm.name);
+  // A visit to the earlier all-farmhouse demo must not replace or hide it.
+  const illustrated=new Set(rows.filter(row=>row.concept).map(row=>row.project));
+  const copy=roots.find(r=>r.kind==='development'&&r.title===farm.name&&r.children.some(id=>illustrated.has(id)));
   return <main className="app portfolio" inert={busy}>
     <header className="topbar"><div className="brand"><img src="/favicon.svg" alt=""/>Bloodfloor</div></header>
     <div className="portfolioBody">
@@ -46,7 +51,7 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo}){
           <span className="farmCaption">
             <span className="caps">Development demo · Option 1</span>
             <strong>Baker James Farm</strong>
-            <span>One farmstead and six sale lots on a municipal sewer loop in Noblesville, Indiana.</span>
+            <span>Explore seven home designs, the municipal sewer loop and the ground beneath each site.</span>
             <span className="primary">{copy?'Resume development':'Open demo'} <ArrowRight/></span>
             <small>{copy?'Opens your saved project.':'Creates a development and seven sample houses.'}</small>
           </span>
@@ -59,9 +64,20 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo}){
       {!!roots.length&&<section className="projectList"><h2>Saved projects</h2>
         {roots.map(row=><button key={row.project} onClick={()=>choose(row.project)}>
           {row.kind==='development'?<Map/>:<House/>}<span><strong>{row.title}</strong>
-          <small>{row.kind==='development'?'Development · '+row.children.length+' linked':'Standalone house'} · Revision {row.rev}</small></span><ChevronRight/>
+          <small>{row===copy&&'Home studies · '}{row.kind==='development'?'Development · '+row.children.length+' linked':'Standalone house'} · Revision {row.rev}</small></span><ChevronRight/>
         </button>)}
       </section>}
+      <section className="houseLibrary" aria-label="Baker James Farm home designs">
+        <div><h2>Home designs</h2><a href="https://bakerjamesfarm.com/developer/homes/" target="_blank" rel="noreferrer">Baker James Farm originals <ArrowRight/></a></div>
+        <p>Choose a watercolor to start a standalone draft. The floor plans and dimensions are illustrative.</p>
+        <div className="houseGrid">
+          {farmHouses.map(c=><button key={c.id} onClick={()=>startDesign(c)}>
+            <img src={c.image} alt={c.alt} width="768" height="512"/>
+            <span><strong>{c.name}</strong><small>{c.dimensions.width/12} × {c.dimensions.depth/12} ft</small></span>
+            <small>{c.material}</small>
+          </button>)}
+        </div>
+      </section>
       {busy&&<p role="status">Opening project…</p>}
     </div>
   </main>;

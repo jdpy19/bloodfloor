@@ -12,6 +12,10 @@ export function nativeView(name,input,actions,slots){
     // BF-UI. The ABI 8 sidebar includes a fixed neighborhood shortcut.
     // Render only destinations available in this project's workspace.
     if(name==='studio_layout'&&click==='go'&&!Object.hasOwn(input.destinations,arg))return null;
+    // ABI 8 includes a single default reference image. Only the host's
+    // catalog component can replace it, never an imported image URL.
+    if(name==='studio_layout'&&tag==='img'&&props.src==='/house.svg'&&slots.conceptImage)
+      return createElement(Fragment,{key},slots.conceptImage);
     if(tag==='slot')return createElement(Fragment,{key:props.name},slots[props.name]);
     if(submit)props.onSubmit=actions[submit];
     if(blur)props.onBlur=actions[blur];

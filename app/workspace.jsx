@@ -13,6 +13,8 @@ import Zones from './zones';
 import ModelEditor from './model';
 import EngineeringEditor from './engineering';
 import FieldEditor from './field';
+import {isFarmLot} from '../domain/bakerJamesFarm.js';
+import {TerrainStudy} from './terrain.jsx';
 
 // BF-DEVELOPMENT. A development owns the lots. A house only owns its design.
 export const destinations={concept:'Concept',overview:'Overview',model:'Building',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Field log'};
@@ -95,7 +97,7 @@ function Exchange({r,w,hash,project,rev,dirty,download,commit}){
     commit:()=>{commit(receive(reply));show(null)}
   },icons);
 }
-export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record,development}){
+export default function Workspace({tab,lot,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record,development}){
   const w=coord(d),m=currentModel(d),scroll=useRef(null);
   useEffect(()=>{scroll.current.scrollTop=0;scroll.current.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest'})},[tab]);
   const on=k=>value=>edit(withCoord(d,{[k]:value}));
@@ -109,7 +111,9 @@ export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upl
     overview:<Overview {...{r,go,open,download,record}}/>,
     code:<Code {...{d,r,hash,edit,go,download,locked,lock}}/>,
     model:<ModelEditor identity={{name:d.name,revision:dirty?'draft':rev,hash}} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>,
-    engineering:<EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/>,
+    engineering:<>
+      {tab==='civil'&&lot&&isFarmLot(lot)&&!w.model&&<TerrainStudy lot={lot} house={d.p}/>}
+      <EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/></>,
     asbuilt:<AsBuilt key={hash} model={m} field={w.field} hash={hash} onChange={on('field')} locked={locked}/>,
     exchange:<Exchange key={hash+rev} {...{r,w,hash,project,rev,dirty,download}} commit={on('field')}/>,
     field:<FieldEditor key={tab} context={r.code&&{

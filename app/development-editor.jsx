@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {ArrowUpRight,HousePlus,Plus,SquarePen,Trash2,X} from 'lucide-react';
 import {developmentLimits as limits,validateDevelopment} from '../domain/development.js';
 import {analyzeFeature} from '../domain/developmentAnalysis.js';
+import {farmHouses} from '../domain/farmConcepts.js';
 import './development-editor.css';
 
 const kinds={road:'Road',sewer:'Sewer',electric:'Electric',grade:'Grade',retention:'Retention',lot:'Lot'};
@@ -31,7 +32,9 @@ function Metric({label,value,unit}){
 // A project reference may come from another workspace. Resolve only against
 // the signed-in user's project list and never fetch an unlisted identifier.
 function HomeLink({feature,home,onOpen,onCreate}){
+  const design=farmHouses.find(c=>c.id===home?.concept);
   if(home)return <div className="devHome">
+    {design&&<img className="homeStudy" src={design.image} alt={design.alt}/>}
     <strong>{home.title}</strong><small>Last seen · Revision {home.rev}</small>
     <button className="primary" onClick={()=>onOpen(home.project)}>Open home <ArrowUpRight/></button>
   </div>;
@@ -42,7 +45,7 @@ function HomeLink({feature,home,onOpen,onCreate}){
   </div>;
 }
 
-function Details({feature,home,onOpen,onCreate,onCancel,onDelete,edit,readOnly}){
+function Details({feature,home,terrain,onOpen,onCreate,onCancel,onDelete,edit,readOnly}){
   const [removing,remove]=useState(false);
   const {kind,name,notes}=feature;
   const {area,length,slope}=analyzeFeature(feature);
@@ -53,6 +56,7 @@ function Details({feature,home,onOpen,onCreate,onCancel,onDelete,edit,readOnly})
     </div>
     <h3>{name}</h3>
     {kind==='lot'&&!readOnly&&<HomeLink {...{feature,home,onOpen,onCreate}}/>}
+    {terrain}
     <dl>
       {area!==null&&<Metric label="Area" value={area} unit="ft²"/>}
       {length!==null&&<Metric label="Length" value={length} unit="ft"/>}

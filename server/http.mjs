@@ -1,6 +1,7 @@
 import {createServer} from 'node:http';
 import {createServer as createSecureServer} from 'node:https';
 import {blood,text} from '../domain/blood.js';
+import {farmHouses} from '../domain/farmConcepts.js';
 import {budgets} from './access.mjs';
 import {Readable} from 'node:stream';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -12,10 +13,11 @@ import {storage} from './bindings.mjs';
 const sha=value=>createHash('sha256').update(value).digest();
 const routes=[null,files,projects,mcp];
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css',
-  '.svg':'image/svg+xml','.wasm':'application/wasm','.woff2':'font/woff2','.zip':'application/zip','.pdf':'application/pdf'};
+  '.webp':'image/webp','.svg':'image/svg+xml','.wasm':'application/wasm','.woff2':'font/woff2','.zip':'application/zip','.pdf':'application/pdf'};
 const appPolicy="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const assets=new Map();
 for(const f of ['index.html','studio.js','studio.css','favicon.svg','dm-sans.woff2','fieldwork.wasm','house.svg',
+  ...farmHouses.map(h=>h.image.slice(1)),
   'fieldwork-kit.zip','modern-farmhouse.pdf','modern-farmhouse-study.pdf','modern-farmhouse.html','modern-farmhouse-gallery.html']){
   const body=readFileSync(new URL('../'+(f.startsWith('studio.')?'dist/':'public/')+f,import.meta.url));
   const script=extname(f)==='.html' && body.toString().match(/<script>([\s\S]*?)<\/script>/);

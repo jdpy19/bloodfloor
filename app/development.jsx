@@ -5,6 +5,8 @@ import {sampleDevelopment,emptyDevelopment,developmentLimits,validateDevelopment
 import {analyzeFeature,summarizeDevelopment} from '../domain/developmentAnalysis.js';
 import DevelopmentEditor from './development-editor.jsx';
 import {farmBoundary,farmDrives,farmEnvelopes,isFarmLot} from '../domain/bakerJamesFarm.js';
+import {farmHouses} from '../domain/farmConcepts.js';
+import {MapMode,TerrainLayer,TerrainStudy} from './terrain.jsx';
 import './development.css';
 
 const layers={
@@ -50,7 +52,7 @@ const farmLabels={F:[130,-913],H1:[-66,-300],H2:[255,-300],H3:[356,94],H4:[-438,
 
 // The sketch is in a single local plane. Only display transforms and labels
 // are computed here. Blood measures the original unrounded coordinates.
-function Shape({feature,active,unit,unavailable,farm}){
+function Shape({feature,active,unit,unavailable,farm,topo}){
   const clip=useId();
   const {points,kind,name,project,padZ,width}=feature;
   const {color}=layers[kind];
@@ -69,10 +71,10 @@ function Shape({feature,active,unit,unavailable,farm}){
     <title>{name}</title>
     {polygon(kind)?<>
       <polygon points={points.join(' ')} fill={kind==='lot'?(active?'#b1dbc3':'#e2ecdc'):'url(#basin)'}
-        stroke={ink} vectorEffect="non-scaling-stroke" strokeWidth={active?3:1.2}/>
+        fillOpacity={topo ? (active ? .38 : .08) : 1} stroke={ink} vectorEffect="non-scaling-stroke" strokeWidth={active?3:1.2}/>
       {/* A concave lot can surround another lot at the center of its bounding box. */}
       <clipPath id={clip}><polygon points={points.join(' ')}/></clipPath>
-      {size>unit*9&&<text className={lotNumber?'devLotLabel':''} clipPath={'url(#'+clip+')'} x={labelX} y={labelY} fontSize={size} fill={kind==='lot'?'#254e3e':'#125d76'} textAnchor="middle" fontWeight="700">
+      {size>unit*9&&<text className={lotNumber?'devLotLabel':reference?'farmLotLabel':''} clipPath={'url(#'+clip+')'} x={labelX} y={labelY} fontSize={size} fill={kind==='lot'?'#254e3e':'#125d76'} textAnchor="middle" fontWeight="700">
         {reference?(feature.id==='F'?'Farmstead':feature.id):name}
         {!reference&&kind==='lot'&&<tspan x={x} dy="1.3em" fontSize={Math.min(size*.82,w/(label.length*.65))} fontWeight="550">{label}</tspan>}
       </text>}
@@ -93,7 +95,7 @@ function Shape({feature,active,unit,unavailable,farm}){
     </g>}
   </g>;
 }
-function PlanMap({plan,farm,features,selected,select,sketch,plot,preview,locked,missing}){
+function PlanMap({plan,farm,topo,features,selected,select,sketch,plot,preview,locked,missing}){
   const [view,setView]=useState(null);
   const drag=useRef(null);
   const full=useMemo(()=>frame(plan.features.length?plan.features.flatMap(f=>f.points):blank,farm?1.07:1.18),[plan,farm]);
@@ -147,7 +149,8 @@ function PlanMap({plan,farm,features,selected,select,sketch,plot,preview,locked,
       </defs>
       <rect x={x-size*3} y={y-size*3} width={size*6} height={size*6} fill="url(#devGrid)"/>
       {farm&&<polygon points={farmBoundary.join(' ')} fill="#f9f8ef" stroke="#456453" strokeWidth={unit*2} pointerEvents="none"/>}
-      {ordered.map(f=><Shape farm={farm} key={f.id} feature={f} active={selected?.id===f.id} unit={unit} unavailable={missing.has(f.id)}/>)}
+      {topo&&<TerrainLayer/>}
+      {ordered.map(f=><Shape farm={farm} topo={topo} key={f.id} feature={f} active={selected?.id===f.id} unit={unit} unavailable={missing.has(f.id)}/>)}
       {farm&&features.filter(isFarmLot).map(f=><polygon key={'home-'+f.id} data-feature={f.id}
         points={farmEnvelopes[f.id].join(' ')} fill="#225942" stroke="white" strokeWidth="3"><title>{f.name}</title></polygon>)}
       {draft&&<g stroke="#094537" strokeWidth={unit*3}>
@@ -170,8 +173,10 @@ function PlanMap({plan,farm,features,selected,select,sketch,plot,preview,locked,
   </div>;
 }
 
-function FeatureIndex({features,select,query,search,filter,setFilter,missing}){
-  const rows=features.filter(f=>(!filter||f.kind===filter)&&(f.name+' '+layers[f.kind].label).toLowerCase().includes(query.toLowerCase().trim()));
+function FeatureIndex({features,projects,select,query,search,filter,setFilter,missing}){
+  const catalog=new Map(farmHouses.map(c=>[c.id,c]));
+  const designs=new Map(projects.map(row=>[row.project,catalog.get(row.concept)]));
+  const rows=features.filter(f=>(!filter||f.kind===filter)&&(f.name+' '+layers[f.kind].label+' '+(designs.get(f.project)?.name??'')).toLowerCase().includes(query.toLowerCase().trim()));
   return <div className="devIndex">
     <div className="devFind">
       <label><Search/><input aria-label="Find a lot or utility" placeholder="Find a lot or utility" type="search"
@@ -187,11 +192,13 @@ function FeatureIndex({features,select,query,search,filter,setFilter,missing}){
       return group.length>0&&<section key={kind}>
         <h4>{layers[kind].label} · {group.length}</h4>
         {group.map(f=>{
+          const design=designs.get(f.project);
           const {area,length,slope}=analyzeFeature(f);
           const summary=area!==null?number.format(area)+' ft²':number.format(length)+' ft';
           return <button key={f.id} onClick={()=>select(f.id)}>
-            <span>{f.name}</span>{missing.has(f.id)?<Unlink aria-label="Home unavailable"/>:f.project&&<House aria-label="Linked home"/>}
-            <small>{slope===null?summary:number.format(slope)+'%'}</small><ChevronRight/>
+            {design&&<img className="lotPhoto" src={design.image} alt=""/>}
+            <span>{f.name}{design&&<small>{design.name}</small>}</span>{missing.has(f.id)?<Unlink aria-label="Home unavailable"/>:f.project&&<House aria-label="Linked home"/>}
+            {!design&&<small>{slope===null?summary:number.format(slope)+'%'}</small>}<ChevronRight/>
           </button>;
         })}
       </section>;
@@ -232,6 +239,8 @@ export default function Development({value,project,projects,change,lock,busy,onC
     return new Set(plan.features.filter(f=>f.project&&!available.has(f.project)).map(f=>f.id));
   },[plan,project,projects]);
   const farm=plan.features.some(isFarmLot);
+  const [terrain,setTopo]=useState(true);
+  const topo=farm&&terrain;
   const illustrative=plan.features.some(f=>f.id.startsWith('example-'));
   const selected=features.find(f=>f.id===id);
   const current=draft??selected;
@@ -291,19 +300,20 @@ export default function Development({value,project,projects,change,lock,busy,onC
       if(selected?.kind===k)select(null);
       hide(hidden.includes(k)?hidden.filter(x=>x!==k):[...hidden,k]);
     }}/>}
-    {farm&&!sketch&&<p className="farmHint">Select a lot on the map or in the list, then choose <strong>Open home</strong>.</p>}
+    {farm&&!sketch&&<MapMode {...{topo,setTopo}}/>}
     {missing.size>0&&<p className="devUnavailable" role="status">Unavailable home links · {missing.size}. Edit the affected lots to relink them.</p>}
     <div className="devBoard">
-      <PlanMap key={String(!!value)} {...{plan,farm,features,selected,select,sketch,plot,preview,locked,missing}}/>
+      <PlanMap key={String(!!value)} {...{plan,farm,topo,features,selected,select,sketch,plot,preview,locked,missing}}/>
       <aside ref={rail} className="devRail" aria-label="Plan features" inert={renaming}>
         {current?<DevelopmentEditor key={current.id||current.kind} feature={current} readOnly={!value}
           {...{plan,project,projects,onOpen,onCreate,onEditing}} onPreview={show} onSave={update}
+          terrain={isFarmLot(current)&&<TerrainStudy lot={current} apply={padZ=>update({...current,padZ})}/>}
           onDelete={()=>update(null)} onCancel={()=>{setDraft(null);select(null)}}/>:
           sketch?<div className="devSketch">
             <h3>{layers[kind].label}</h3>
             <p>East / south offsets in feet. {polygon(kind)?'Place at least three corners. The outline closes automatically.':'Place at least two points.'}</p>
             <ol>{sketch.points.map(([a,b],i)=><li key={i}>{a}, {b}</li>)}</ol>
-          </div>:<FeatureIndex {...{features,select,query,search,filter,setFilter,missing}}/>}
+          </div>:<FeatureIndex {...{features,projects,select,query,search,filter,setFilter,missing}}/>}
       </aside>
     </div>
     <p className="devNoteLine">{farm&&'Illustrative house locations. Gross mapped areas differ from the deed budget. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>

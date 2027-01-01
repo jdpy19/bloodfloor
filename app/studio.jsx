@@ -21,7 +21,8 @@ import Development from './development';
 import {Projects,PlanBar,rootProjects} from './projects';
 import {developmentProject,validateStoredProject,linkedHouses} from '../domain/developmentProject.js';
 import {emptyDevelopment,sampleDevelopment} from '../domain/development.js';
-import {bakerJamesFarm,farmPlacement} from '../domain/bakerJamesFarm.js';
+import {farmHouses,farmHouse,farmStarter} from '../domain/farmHouses.js';
+import {bakerJamesFarm,farmPlacement,isFarmLot} from '../domain/bakerJamesFarm.js';
 import {coord,currentModel,withCoord} from '../domain/contract.js';
 import {previewProposal} from '../domain/proposals.js';
 import {checkProject,publicReview} from '../domain/review.js';
@@ -92,9 +93,11 @@ export default function Studio(){
   const [projects,P]=useState([]);
   const [focus,setFocus]=useState(null),[origin,setOrigin]=useState(null);
   const lobby=project==='projects',parent=d.kind==='development',house=!parent&&!lobby;
+  const concept=farmHouses.find(c=>c.id===d.concept);
+  const [lotContext,setLotContext]=useState(null);
   const roots=rootProjects(projects);
   const owners=projects.filter(row=>row.children?.includes(project));
-  const owner=owners.find(row=>row.project===origin)??owners[0];
+  const owner=lotContext&&(owners.find(row=>row.project===origin)??owners[0]);
   const houses=projects.filter(row=>row.kind!=='development');
   // The engineering defaults used in the design key require a loaded engine.
   const key=useMemo(()=>engine&&house?designKey(d):null,[engine,d,house]),hash=stampKey.key===key?stampKey.hash:'';
@@ -121,7 +124,7 @@ export default function Studio(){
   async function work(fn){if(busy)return;setBusy(true);error('');try{await fn()}catch(e){fail(e)}finally{setBusy(false)}}
   function swap(data,id,version,from=null,selected=null){
     validateStoredProject(data);
-    setOrigin(from);setFocus(selected);note('');send('reset',!!data.work?.model);setD(data);setSaved(data);
+    setOrigin(from);setFocus(selected);setLotContext(null);note('');send('reset',!!data.work?.model);setD(data);setSaved(data);
     setProject(id);setRev(version);U([]);R([]);error('');
   }
   function edit(data){
@@ -155,11 +158,17 @@ export default function Studio(){
   }
   const guarded=fn=>{if(!dirty){fn();return}pending.current=fn;open('discard')};
   const readRevision=(id,revision)=>api('projects?id='+id+(revision?'&rev='+revision:''));
-  async function loadProject(id,from=null,child=null){
+  async function loadProject(id,from=null,child=null,rows=projects){
     if(id==='sample'){swap(starter(),'sample',0);return}
     const row=await readRevision(id);
     const selected=child&&row.data.development.features.find(f=>f.project===child);
+    // Match only links returned by this owner's project list. The parent
+    // supplies site context, never a change to a saved house or its evidence.
+    const candidates=rows.filter(r=>r.children?.includes(id));
+    const linked=candidates.find(r=>r.project===from)??candidates[0];
+    const site=linked&&(linked.project===project?d:(await readRevision(linked.project)).data);
     swap(row.data,id,row.rev,from,selected&&selected.id);
+    if(site)setLotContext(site.development.features.find(f=>f.project===id));
   }
   function allProjects(){
     guarded(()=>{swap(starter(),'projects',0);work(async()=>P(await api('projects')))});
@@ -188,7 +197,7 @@ export default function Studio(){
         if(requested==='sample'&&params.get('view')==='development'){
           // Existing links still open the original read-only teaching example.
           swap(developmentProject(sampleDevelopment()),'sample',0);
-        }else if(requested&&requested!=='projects'&&link.id)await loadProject(link.id,params.get('parent'));
+        }else if(requested&&requested!=='projects'&&link.id)await loadProject(link.id,params.get('parent'),null,list);
         if(link.view)send('tab',link.view);
         if(link.sheet>=0)select(link.sheet);
       }catch(e){message(e.message)}
@@ -229,7 +238,7 @@ export default function Studio(){
   async function append(id,base,data,reason){
     const result=await api('projects',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id,base,data,reason})});
     const kind=data.kind==='development'?{kind:'development',children:linkedHouses(data)}:{kind:'house'};
-    P(rows=>[{...result,title:data.name,...kind},...rows.filter(row=>row.project!==id)]);
+    P(rows=>[{...result,title:data.name,...kind,concept:data.concept},...rows.filter(row=>row.project!==id)]);
     return result;
   }
   async function save(){
@@ -242,14 +251,14 @@ export default function Studio(){
   function prepareHome(lot,plan,sample){
     const id=crypto.randomUUID();
     const title=lot.name+' · Home · '+plan.name;
-    const home=starter(title.length<=90?title:lot.name+' · '+id.slice(0,6),sample);
+    const design=sample&&farmHouse(lot.id);
+    const home=design?farmStarter(design,lot.name+' · '+design.name):
+      starter(title.length<=90?title:lot.name+' · '+id.slice(0,6),false);
     Object.assign(home.p,parcelPatch(developmentParcel(lot.points),home.p));
-    home.p.risers=16;
-    if(sample){
+    if(design){
       Object.assign(home.p,farmPlacement(lot,home.p));
       home.location='Baker James Farm · Noblesville, IN';
-      home.notes='Illustrative farmhouse at the center of the proposed envelope. Verify boundary, fit, orientation and placement.';
-    }
+    }else home.p.risers=16;
     return {id,home:validate(home)};
   }
   function createHome(lot){
@@ -347,7 +356,13 @@ export default function Studio(){
       </form>;
       return view({text,name:d.name,rev,summary:review.summary,total:review.checks.length,discrepancies:review.field.discrepancies},{apply:submit(save)});
       case 'trace':return <Trace d={d} apply={changes=>{if(change(changes)){close();select(0);message('Assumed dimension applied. Verify against measured plans.')}}}/>;
-      case 'inspiration':return view({},{select:i=>{select(i);close()}});
+      case 'inspiration':if(concept)return <>
+        <img className="reference" src={concept.image} alt={concept.alt}/>
+        <h3>{concept.name}</h3><p>{concept.material}</p>
+        <p>The watercolor guides the exterior style. The editable plan uses assumed dimensions.</p>
+        <button className="primary" onClick={()=>{select(2);close()}}>View front elevation</button>
+      </>;
+      return view({},{select:i=>{select(i);close()}});
       case 'check':return view({finding,hash,custom,risers:d.p.risers,rise:d.p.rise,tread:d.p.tread,run:report.run},{
         standards:()=>dialogOpen('standards',standardsFor(finding)[0]),task:openRecord,inspect:()=>{close();showPanel('model')},
         apply:submit(()=>{edit(propose(d,finding.patch));close();showPanel('model');message('Design updated. Review the stair section.')})
@@ -418,6 +433,7 @@ export default function Studio(){
   </>;
   if(lobby)return <>
     <Projects rows={projects} busy={busy} choose={id=>work(()=>loadProject(id))} newHouse={newHouse}
+      startDesign={choice=>swap(farmStarter(choice),crypto.randomUUID(),0)}
       newPlan={()=>newPlan(emptyDevelopment())} demo={()=>work(copyFarm)}/>
     {overlays}
   </>;
@@ -437,7 +453,8 @@ export default function Studio(){
   <nav className="housePath" aria-label="Project hierarchy" inert={busy}>
     <button onClick={allProjects}><FolderOpen/>All projects</button>
     {owner&&<><ChevronRight/><button onClick={()=>guarded(()=>work(()=>loadProject(owner.project,null,project)))}><span>{owner.title}</span></button></>}
-    <ChevronRight/><span>{owner?d.name.split(' · Home · ')[0]:'Standalone house'}</span>
+    <ChevronRight/><span>{owner?lotContext.name:'Standalone house'}</span>
+    {lotContext&&isFarmLot(lotContext)&&!custom&&<button className="terrainShortcut" onClick={()=>go('civil')}>Terrain</button>}
     {d.development&&<button title="Copy legacy plan to a separate development" onClick={()=>guarded(()=>newPlan(d.development))}>Neighborhood</button>}
   </nav>
   <div className="app" inert={stampKey.key!==key?true:undefined}>
@@ -445,11 +462,12 @@ export default function Studio(){
      go,open,dialog:dialogOpen,list:openList,history:openHistory,sidebar:()=>send('menu',true),hide:()=>send('menu',false),concept:()=>go('concept'),
      panel:showPanel,stage:chooseStage,collapse:()=>send('collapse'),undo:()=>moveHistory(true),redo:()=>moveHistory(false)
    },{...pictures,
+    conceptImage:concept&&<img src={concept.image} alt={concept.alt}/>,
     viewer:<Viewer {...{sheet,select,part,rev,dirty,rotate,setRotate}} p={d.p} setPart={choosePart}/>,
     'body-model':<Inspector key={sheet+'-'+part} {...{d,report,part,setPart:choosePart,sheet,change,showPanel}} openCheck={inspect} open={dialogOpen}/>,
     'body-checks':<Findings hash={hash} report={report} openCheck={inspect}/>,
     'body-stage':<Milestones go={go} key={stage} open={dialogOpen} {...{d,log,stage,chooseStage,taskOpen,select}}/>,
-    workspaceBody:<Workspace key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy||drawing} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
+    workspaceBody:<Workspace lot={lotContext} key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy||drawing} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
       record={id=>{const stage=stages.find(s=>s.tasks.some(t=>t.id===id));taskOpen(stage.tasks.find(t=>t.id===id))}} upload={uploadFile}/>
    })}
    {overlays}

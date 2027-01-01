@@ -64,3 +64,25 @@
   .farmCaption{padding:16px}
   .projectChoices{gap:12px}
 }
+.houseLibrary{margin:36px 0 24px;line-height:1.45}
+.houseLibrary>div:first-child,.houseGrid span{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.houseLibrary h2{margin:0}
+.houseLibrary a{color:var(--green);display:inline-flex;align-items:center;gap:5px;font-size:14px;font-weight:640}
+.houseLibrary a:hover{text-decoration:underline}
+.houseLibrary p{color:#4d6359;font-size:15px;margin:6px 0 16px}
+.houseGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.houseGrid button{display:block;text-align:left;background:#fff;overflow:hidden;border:1px solid #d3ded5;border-radius:12px;align-self:stretch;padding:0 0 16px}
+.houseGrid button:hover{border-color:#7da08d;box-shadow:0 4px 20px #0a452f12}
+.houseGrid img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
+.houseGrid span{margin:12px 14px 3px}
+.houseGrid strong{color:#193f32;font-size:17px;letter-spacing:-.4px}
+.houseGrid small{color:#475e54;display:block;font-variant-numeric:tabular-nums}
+.houseGrid button>small{margin-inline:14px;min-height:3em}
+@media(max-width:1020px){.houseGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:570px){
+  .houseGrid{gap:10px}
+  .houseGrid span{margin:9px 10px 4px;gap:2px}
+  .houseGrid button>small{margin-inline:10px}
+  .houseGrid strong{font-size:15px}
+  .houseLibrary a{font-size:13px}
+}

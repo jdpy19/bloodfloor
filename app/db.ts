@@ -84,7 +84,7 @@ export async function readJson(req:Request,limit:number){
 export async function list(user:string){
   // Select only the current links. Do not send geometry or notes to the project picker.
   const q=await env.DB!.prepare(`
-    SELECT project,title,rev,saved,
+    SELECT project,title,rev,saved,json_extract(data,'$.concept') AS concept,
       CASE WHEN json_extract(data,'$.kind')='development' THEN (
         SELECT json_group_array(json_extract(feature.value,'$.project'))
         FROM json_each(data,'$.development.features') AS feature
@@ -93,9 +93,9 @@ export async function list(user:string){
     FROM revisions JOIN (
       SELECT owner,project,MAX(rev) AS rev FROM revisions WHERE owner=? GROUP BY owner,project
     ) USING(owner,project,rev) ORDER BY saved DESC`).bind(user)
-    .all<{project:string;title:string;rev:number;saved:string;children:string|null}>();
-  return q.results.map(({children,...row})=>children===null?
-    {...row,kind:'house'}:{...row,kind:'development',children:JSON.parse(children)});
+    .all<{project:string;title:string;rev:number;saved:string;concept:string|null;children:string|null}>();
+  return q.results.map(({children,concept,...row})=>children===null?
+    {...row,kind:'house',...(concept?{concept}:{})}:{...row,kind:'development',children:JSON.parse(children)});
 }
 // BF-HISTORY. Types are immutable. Check the first revision of each
 // distinct link under this owner without reading the home into the plan.

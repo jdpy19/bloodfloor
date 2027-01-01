@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/farmGrade.js"],
+    "reason": "Trace the low-to-high section on the Option 1 proposed envelope or the linked template body and porch. Confirm the child parcel and Blood footprint fit before projecting the template into the contour grid. Use a separate Blood worksheet for mixed cut and fill under a trial pad. Suppress unsupported terrain and keep conceptual estimates out of saved house evidence.",
+    "tests": ["test/farm-grade.test.mjs"]
+  }
+]

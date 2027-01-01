@@ -1,6 +1,7 @@
 import {blood,text,vector,vectors,revisionDiff} from './blood.js';
 import {fieldDay as projectDay} from './field.js';
 import {canonical,designExtension,validateCoord,codeVersion} from './contract.js';
+import {farmHouses} from './farmConcepts.js';
 import {validateDevelopment} from './development.js';
 // Public interchange contract. Inputs contain decisions and observations, never verdicts.
 export const version='fieldwork/1';
@@ -67,7 +68,10 @@ export function validate(d) {
   const has=Object.hasOwn(d??{},'work');
   const located=Object.hasOwn(d??{},'site');
   const planned=Object.hasOwn(d??{},'development');
-  exact(d,[...Object.keys(starter()),...(has?['work']:[]),...(located?['site']:[]),...(planned?['development']:[])]);
+  // BF-DEVELOPMENT. Only a catalog ID can select a reference image.
+  const inspired=Object.hasOwn(d??{},'concept');
+  exact(d,[...Object.keys(starter()),...(has?['work']:[]),...(located?['site']:[]),...(planned?['development']:[]),...(inspired?['concept']:[])]);
+  if(inspired)assert(d.sample===true&&farmHouses.some(c=>c.id===d.concept),'Unknown sample concept.');
   if(planned)validateDevelopment(d.development);
   if(located){
     exact(d.site,['latitude','longitude']);
@@ -129,7 +133,7 @@ export function designKey(d){
   // BF-DEVELOPMENT. Omit absent plans to preserve earlier design references.
   // Changing a lot link changes this plan, not the separate home's records.
   return JSON.stringify([policy,d.name,d.location,d.jurisdiction,d.notes,Object.keys(defaults).map(k=>d.p[k]),
-    designExtension(d),...(d.site?[d.site.latitude,d.site.longitude]:[]),...(d.development?[canonical(d.development)]:[])]);
+    designExtension(d),...(d.site?[d.site.latitude,d.site.longitude]:[]),...(d.development?[canonical(d.development)]:[]),...(d.concept?[{concept:d.concept}]:[])]);
 }
 export async function digest(bytes){
   const value=await crypto.subtle.digest('SHA-256',bytes);
