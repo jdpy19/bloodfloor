@@ -1,4 +1,5 @@
 import {blood,text,vector,vectors,revisionDiff} from './blood.js';
+import {validateInputs} from './inputLog.js';
 import {fieldDay as projectDay} from './field.js';
 import {canonical,designExtension,validateCoord,codeVersion} from './contract.js';
 import {farmHouses} from './farmConcepts.js';
@@ -70,7 +71,8 @@ export function validate(d) {
   const planned=Object.hasOwn(d??{},'development');
   // BF-DEVELOPMENT. Only a catalog ID can select a reference image.
   const inspired=Object.hasOwn(d??{},'concept');
-  exact(d,[...Object.keys(starter()),...(has?['work']:[]),...(located?['site']:[]),...(planned?['development']:[]),...(inspired?['concept']:[])]);
+  validateInputs(d);
+  exact(d,[...Object.keys(starter()),...(d.inputs?['inputs']:[]),...(has?['work']:[]),...(located?['site']:[]),...(planned?['development']:[]),...(inspired?['concept']:[])]);
   if(inspired)assert(d.sample===true&&farmHouses.some(c=>c.id===d.concept),'Unknown sample concept.');
   if(planned)validateDevelopment(d.development);
   if(located){

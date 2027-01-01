@@ -29,6 +29,9 @@ import {checkProject,publicReview} from '../domain/review.js';
 import {gallery} from '../drawings/gallery.js';
 import {documentSet} from '../drawings/documents.js';
 import {fieldHandover} from '../domain/field.js';
+import InputDesk from './input-desk.jsx';
+import {linkedSurvey} from '../domain/inputReview.js';
+import {hasSurvey,restoreWithInputs} from '../domain/inputLog.js';
 import Trace from './trace';
 import Viewer,{sheetTags} from './viewer';
 import {External,Inspector,Findings,Milestones} from './panels';
@@ -57,7 +60,7 @@ async function api(url,opts){
 async function readHome(id){
   const {data,rev}=await api('projects?id='+id);
   validate(data);
-  return {p:data.p,model:data.work.model,rev};
+  return {p:data.p,model:data.work?.model,rev,observed:hasSurvey(data)};
 }
 function checkedFile(kind,file){
   const error=wire(kind,(p,n)=>render((q,m)=>blood().studio_file(p,n,file?.size,q,m),128));
@@ -101,6 +104,7 @@ export default function Studio(){
   const lobby=project==='projects',parent=d.kind==='development',house=!parent&&!lobby;
   const concept=farmHouses.find(c=>c.id===d.concept);
   const [lotContext,setLotContext]=useState(null);
+  const [sourcesOpen,showSources]=useState(false),[linked,setLinked]=useState(null);
   const [page,setPage]=useState('A101');
   const roots=rootProjects(projects);
   const owners=projects.filter(row=>row.children?.includes(project));
@@ -134,7 +138,7 @@ export default function Studio(){
   async function work(fn){if(busy)return;setBusy(true);error('');try{await fn()}catch(e){fail(e)}finally{setBusy(false)}}
   function swap(data,id,version,from=null,selected=null){
     validateStoredProject(data);
-    setOrigin(from);setFocus(selected);setPage('A101');setLotContext(null);note('');send('reset',!!data.work?.model);setD(data);setSaved(data);
+    setOrigin(from);setFocus(selected);setPage('A101');setLotContext(null);setLinked(null);note('');send('reset',!!data.work?.model);setD(data);setSaved(data);
     setProject(id);setRev(version);U([]);R([]);error('');
   }
   function edit(data){
@@ -178,7 +182,11 @@ export default function Studio(){
     const linked=candidates.find(r=>r.project===from)??candidates[0];
     const site=linked&&(linked.project===project?d:(await readRevision(linked.project)).data);
     swap(row.data,id,row.rev,from,selected&&selected.id);
-    if(site)setLotContext(site.development.features.find(f=>f.project===id));
+    if(site){
+      const lot=site.development.features.find(f=>f.project===id);
+      setLotContext(lot);
+      if(lot)setLinked(await linkedSurvey(site,lot));
+    }
   }
   function allProjects(){
     guarded(()=>{swap(starter(),'projects',0);work(async()=>P(await api('projects')))});
@@ -235,7 +243,7 @@ export default function Studio(){
   },[d,key,stampKey.key]);
   useEffect(()=>{
     function before(e){if(dirty||drawing){e.preventDefault();e.returnValue=''}}
-    function keys(e){if(lobby||(house&&stampKey.key!==key)||!ready||busy||drawing||dialog||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return;
+    function keys(e){if(lobby||(house&&stampKey.key!==key)||!ready||busy||drawing||sourcesOpen||dialog||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return;
       if(e.ctrlKey||e.metaKey){
         if(e.key==='s'){e.preventDefault();dialogOpen('save')}
         if(e.key.toLowerCase()==='z'){e.preventDefault();moveHistory(!e.shiftKey)}
@@ -278,7 +286,7 @@ export default function Studio(){
       const {id,home}=prepareHome(lot,d.development,false);
       await append(id,0,home,'Initial home concept');
       const features=d.development.features.map(f=>f.id===lot.id?{...f,project:id}:f);
-      edit(developmentProject({...d.development,features}));
+      edit(restoreWithInputs(d,developmentProject({...d.development,features})));
       message('Home created. Save this revision to keep the lot link.');
     });
   }
@@ -407,7 +415,7 @@ export default function Studio(){
       })},{picker:fileIn(file=>work(async()=>{setText(await checkedFile('parcel',file).text())}))});
       case 'export':return view({name:d.name,issued,custom,sheet:sheetTags[sheet]},{
         gallery:()=>download('gallery.html',gallery(currentModel(d)),'text/html'),
-        building:()=>download('building.html',documentSet(currentModel(d),{lot:lotContext,placement:d.p,concept:custom&&d.concept,name:d.name,revision:issued,hash}),'text/html'),
+        building:()=>download('building.html',documentSet(currentModel(d),{lot:hasSurvey(d)?null:lotContext,placement:d.p,concept:custom&&d.concept,name:d.name,revision:issued,hash}),'text/html'),
         drawings:()=>download('drawings.html',showcase(d,issued),'text/html'),
         sheet:()=>download(sheetTags[sheet]+'.svg',svgFile(d,issued,sheet,rotate),'image/svg+xml'),
         cad:()=>download('A101.dxf',dxf(d.p),'image/vnd.dxf'),bim:()=>download('massing.ifc',ifc(d.p),'application/x-step'),
@@ -426,12 +434,12 @@ export default function Studio(){
           <div className="diff"><strong>Development</strong>
             <span>{JSON.stringify(old)===JSON.stringify(d)?'Unchanged':'Changed'}</span></div>
           <p>{old.name} · {old.development.features.length} features · {linkedHouses(old).length} linked houses</p>
-          <button className="primary" onClick={()=>{edit(old);close()}}>Restore as draft</button>
+          <button className="primary" onClick={()=>{edit(restoreWithInputs(d,old));close()}}>Restore as draft</button>
         </>;
         return view({old:{...old,work:coord(old)},draft:{...d,work:coord(d)},tasks,fields,rev:comparison.rev,diffs:delta(old,d),
           before:checkProject(old,comparison.hash,engine).summary.fail,after:review.summary.fail},{
           earlier:()=>saveAs('revision-'+comparison.rev+'.html',documentSet(currentModel(old),{concept:coord(old).model&&old.concept,name:old.name,revision:comparison.rev,hash:comparison.hash}),'text/html'),
-          apply:submit(()=>{edit(withCoord(clone(old),{field:coord(d).field}));close();message('Draft restored. Saved history is unchanged.')})
+          apply:submit(()=>{edit(restoreWithInputs(d,withCoord(clone(old),{field:coord(d).field})));close();message('Draft restored. Saved history is unchanged.')})
         });
       }
       case 'ranges':return view({fields});
@@ -439,7 +447,14 @@ export default function Studio(){
       case 'help':return view({policy},{},{register:<External href={sources.IN}>Indiana code register</External>});
     }
   }
+  const inputs=<button className="srcOpen" aria-label="Project inputs" title="Project inputs" disabled={busy||drawing}
+    onClick={()=>showSources(true)}><ScanLine/><span>Project inputs</span></button>;
   const overlays=<>
+    {sourcesOpen&&<Modal title="Project inputs" close={()=>showSources(false)} busy={busy}>
+      <InputDesk locked={busy} saving={setBusy} {...{d,linked}} upload={uploadFile} download={saveAs} apply={next=>{
+        edit(next);showSources(false);message('Input applied to draft. Save a revision to retain the source record.');
+      }}/>
+    </Modal>}
     {dialog&&<Modal key={dialog} title={caption} close={close} busy={busy}>{err&&<div className="error" role="alert">{err}</div>}{contents()}</Modal>}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </>;
@@ -450,13 +465,13 @@ export default function Studio(){
     {overlays}
   </>;
   if(parent)return <div className="app parentPlan">
-    <PlanBar leave={allProjects} busy={busy||drawing} {...{dirty,rev}} history={openHistory}
+    <PlanBar inputs={inputs} leave={allProjects} busy={busy||drawing} {...{dirty,rev}} history={openHistory}
       undo={undo.length?()=>moveHistory(true):null} redo={redo.length?()=>moveHistory(false):null}
       backup={()=>download('development.json',pretty(d))} save={()=>dialogOpen('save')}/>
     <main className="fwWorkspace"><div className="wsContent">
       <Development key={project} project={project} projects={houses} busy={busy} initial={focus}
-        value={project==='sample'?null:d.development} lock={setDrawing} readHome={readHome}
-        change={plan=>project==='sample'?newPlan(plan):edit(developmentProject(plan))}
+        value={project==='sample'&&!d.inputs?null:d.development} lock={setDrawing} readHome={readHome}
+        change={plan=>project==='sample'&&!d.inputs?newPlan(plan):edit(restoreWithInputs(d,developmentProject(plan)))}
         onCreate={createHome} onOpen={drillDown}/>
     </div></main>
     {overlays}
@@ -466,6 +481,7 @@ export default function Studio(){
     <button onClick={allProjects}><FolderOpen/>All projects</button>
     {owner&&<><ChevronRight/><button onClick={()=>guarded(()=>work(()=>loadProject(owner.project,null,project)))}><span>{owner.title}</span></button></>}
     <ChevronRight/><span>{owner?lotContext.name:'Standalone house'}</span>
+    {inputs}
     {lotContext&&isFarmLot(lotContext)&&<button className="terrainShortcut" onClick={()=>go('civil')}>Terrain</button>}
     {d.development&&<button title="Copy legacy plan to a separate development" onClick={()=>guarded(()=>newPlan(d.development))}>Neighborhood</button>}
   </nav>

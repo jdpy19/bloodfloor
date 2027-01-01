@@ -55,6 +55,13 @@ export async function POST(req:Request) {
     // BF-HISTORY. A type change could discard evidence or turn a linked
     // house into a nested development. Start a new project instead.
     if(previous&&previous.data.kind!==data.kind)return problem('history');
+    // BF-INPUT. Revisions can supersede a reviewed value but cannot
+    // rewrite its original reference or borrow a different owner's file.
+    const prior=previous?.data.inputs??[],inputs=data.inputs??[];
+    if(JSON.stringify(canonical(inputs.slice(0,prior.length)))!==JSON.stringify(canonical(prior)))return problem('history');
+    for(const input of inputs.slice(prior.length)){
+      if(input.file&&!await stored(user,input.file))return problem('attachment','source document');
+    }
     if(data.kind==='development'){
       if(!await ownsHouses(user,linkedHouses(data)))return problem('draft');
     }else{

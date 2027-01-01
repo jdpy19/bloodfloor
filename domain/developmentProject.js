@@ -1,3 +1,4 @@
+import {validateInputs} from './inputLog.js';
 import {validate} from './project.js';
 import {validateDevelopment} from './development.js';
 
@@ -9,7 +10,8 @@ export function developmentProject(development){
 
 export function validateStoredProject(data){
   if(data?.kind!=='development')return validate(data);
-  const keys=['kind','name','development'];
+  validateInputs(data);
+  const keys=['kind','name','development',...(data.inputs?['inputs']:[])];
   if(![null,Object.prototype].includes(Object.getPrototypeOf(data))||
     Object.keys(data).length!==keys.length||!keys.every(key=>Object.hasOwn(data,key))||
     data.name!==validateDevelopment(data.development).name)

@@ -1,0 +1,32 @@
+.observedGrades{background:white;border:1px solid #ccd8d1;border-radius:12px;margin-bottom:16px;padding:18px 20px;color:#213c36;line-height:1.45;overflow-wrap:anywhere;font-size:14px;font-variant-numeric:tabular-nums}
+.observedGrades h3{font-size:20px;margin:0 0 12px;letter-spacing:-.4px}
+.observedGrades p{margin:9px 0 0}
+.observedGrades small{color:#455f58;display:block;font-size:13px;margin-top:6px}
+.ogTotals,.ogBody{display:grid;gap:12px}
+.ogTotals{grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid #d8e3dc;padding:10px 0;margin-bottom:16px}
+.ogTotals span{color:#465f57;font-size:13px}
+.ogTotals b{display:block;color:#133d32;font-size:18px}
+.ogBody{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px}
+.ogPlan{width:100%;height:auto;max-height:290px;display:block;background:#f5f7f4;border:1px solid #d6dfd9;border-radius:8px}
+.ogPlan [data-grade]{cursor:pointer}
+.ogPlan [data-grade]:hover{stroke:#133d32;stroke-width:2}
+.ogKey,.ogKey span{display:flex;align-items:center;gap:6px}
+.ogKey{font-size:13px;flex-wrap:wrap;gap:5px 14px;margin-top:8px}
+.ogKey i{border:1px solid #536861;display:inline-block;width:12px;height:12px;border-radius:2px}
+.ogBody label,.ogCell{font-weight:650}
+.ogBody label select{display:block;max-width:100%;width:100%;font-weight:500;margin-top:5px}
+.ogBody table{margin-top:13px;border-collapse:collapse;width:100%;table-layout:fixed;font-size:13px}
+.ogBody caption{font-weight:600;color:#3d534b;text-align:left;padding-bottom:5px}
+.ogBody :is(th,td){padding:5px 2px;text-align:right;border-bottom:1px solid #dce4de}
+.ogBody th:first-child{width:12%;text-align:left}
+.observedGrades :is(.ogNotice,.ogHold){font-size:13px;background:#edf5f1;padding:9px 12px;margin-top:14px;border-radius:6px}
+.observedGrades .ogHold{background:#fff1dd;color:#803d15}
+@media(max-width:850px){
+  .observedGrades{padding:12px}
+  .ogBody{grid-template-columns:minmax(0,1fr);gap:15px}
+  .ogTotals b{font-size:16px}
+}
+@media(max-width:425px){
+  .ogBody table{font-size:12px}
+  .ogTotals{gap:6px}
+}

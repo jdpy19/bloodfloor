@@ -261,12 +261,12 @@ function Rename({plan,finish}){
   </form>;
 }
 
-// BF-DEVELOPMENT. Read only linked, listed farm models. Stale requests
+// BF-DEVELOPMENT. Read only linked, listed farm projects. Stale requests
 // cannot put a previous revision or an unlinked building back on this map.
 function useBuildings(plan,projects,readHome){
   const [saved,store]=useState(new Map());
   const ids=new Set(plan.features.filter(isFarmLot).map(l=>l.project));
-  const key=JSON.stringify(projects.filter(r=>r.modeled&&ids.has(r.project)).map(r=>[r.project,r.rev]));
+  const key=JSON.stringify(projects.filter(r=>ids.has(r.project)).map(r=>[r.project,r.rev]));
   useEffect(()=>{
     const rows=JSON.parse(key);
     if(!rows.length)return;
@@ -285,6 +285,8 @@ function useBuildings(plan,projects,readHome){
       const home=saved.get(id);
       const lot=plan.features.find(f=>f.project===id);
       const row=home?.listed===rev?home:{};
+      // Use an envelope only after confirming the template has no site inputs.
+      if(row.rev&&!row.observed&&!row.model)continue;
       result.set(id,{...row,outlines:row.model&&farmModelOutlines(lot,row.p,row.model)});
     }
     return result;
@@ -380,7 +382,9 @@ export default function Development({value,readHome,project,projects,change,lock
       <aside ref={rail} className="devRail" aria-label="Plan features" inert={renaming}>
         {current?<DevelopmentEditor farm={farm} key={current.id||current.kind} feature={current} readOnly={!value}
           {...{plan,project,projects,onOpen,onCreate,onEditing}} onPreview={show} onSave={update}
-          terrain={isFarmLot(current)&&(build&&!build.model?
+          terrain={isFarmLot(current)&&(build?.observed?
+            <p role="status">House survey on file. Open the house and select Survey &amp; civil to review its inputs. The regional contours are illustrative.</p>:
+            build&&!build.model?
             <p role="status">{build.listed?'House model unavailable. Reopen the plan to retry.':'Loading house footprint…'}</p>:
             <TerrainStudy key={build?.rev} lot={current} house={build?.p} model={build?.model} apply={padZ=>update({...current,padZ})}/>)}
           onDelete={()=>update(null)} onCancel={()=>{setDraft(null);select(null)}}/>:

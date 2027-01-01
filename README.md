@@ -36,6 +36,12 @@ Start at **Projects**. Choose **Standalone house** for one residence or **New de
 
 For your own development, use **Draw** or enter local coordinates. Choose **Create home** on a lot to save a new house with a copy of its boundary, or use **Edit feature** to link an existing house. Save a development revision to keep the link. Later boundary edits remain independent. See [working with a development](OPERATIONS.md#working-with-a-development).
 
+### Project inputs
+
+Open **Project inputs** on a development to record a surveyed lot. Open a house to record its boundary, elevation triangles, framing or footing sections, beam loads and building services. Read one PDF page, PNG or JPEG on this device, load a text table or enter the values by hand. Check the original, target and units. Select **Review changes**, confirm the comparison, then select **Apply to draft** and save a revision.
+
+The private source register tracks the document, edition, sheet, page, reviewer and recorded values. It flags changes to the target. See [reviewed inputs](OPERATIONS.md#record-project-inputs) and [document scanning](docs/SCAN.md) for examples, privacy and limits.
+
 ### Codes and ordinances
 
 Click the project title and enter the proposed house latitude and longitude in the brief. Open **Standards → Codes & ordinances** to see candidate sources for Indiana, Hamilton or Marion County, and the mapped municipality or planning area. Verify the office and local amendments before relying on a checklist. Search for `sewer` to compare connection requirements with development rules. The [import guide](docs/REGULATIONS.md) explains how to archive PDFs privately and add another jurisdiction to the public reference index.

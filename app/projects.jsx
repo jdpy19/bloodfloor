@@ -84,10 +84,11 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
   </main>;
 }
 
-export function PlanBar({leave,busy,dirty,rev,undo,redo,save,history,backup}){
+export function PlanBar({leave,busy,dirty,rev,undo,redo,save,history,backup,inputs}){
   return <header className="topbar planBar" inert={busy}>
     <button onClick={leave}><FolderOpen/>All projects</button>
     <span className="planStatus">{dirty?'Unsaved changes':rev?'Revision '+rev:'Preview'}</span>
+    {inputs}
     <div className="topActions">
       <button className="icon" aria-label="Undo" disabled={!undo} onClick={undo}><Undo2/></button>
       <button className="icon" aria-label="Redo" disabled={!redo} onClick={redo}><Redo2/></button>

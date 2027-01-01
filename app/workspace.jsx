@@ -14,6 +14,8 @@ import ModelEditor from './model';
 import EngineeringEditor from './engineering';
 import FieldEditor from './field';
 import {isFarmLot} from '../domain/bakerJamesFarm.js';
+import {hasSurvey} from '../domain/inputLog.js';
+import ObservedGrades from './observed-grades.jsx';
 import HouseDesk from './house-desk.jsx';
 import {farmHouses} from '../domain/farmConcepts.js';
 import {TerrainStudy} from './terrain.jsx';
@@ -105,7 +107,8 @@ export default function Workspace({tab,page,setPage,lot,d,hash,r,edit,go,locked,
   const on=k=>value=>edit(withCoord(d,{[k]:value}));
   const reference=w.model&&farmHouses.find(c=>c.id===d.concept);
   const {concept,model,...other}=destinations;
-  const identity={lot,placement:d.p,concept:w.model&&d.concept,name:d.name,revision:dirty?'draft':rev,hash};
+  const observed=hasSurvey(d);
+  const identity={lot:observed?null:lot,placement:d.p,concept:w.model&&d.concept,name:d.name,revision:dirty?'draft':rev,hash};
   const editor=<ModelEditor identity={identity} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>;
   return <main ref={scroll} className="fwWorkspace">{nativeView('workspace_view',{
     tab,detailed:!!reference,destinations:reference?{model:'House plans',...other}:destinations,locked,dirty,rev,prefix:hash.slice(0,8),custom:!!w.model
@@ -118,7 +121,8 @@ export default function Workspace({tab,page,setPage,lot,d,hash,r,edit,go,locked,
     code:<Code {...{d,r,hash,edit,go,download,locked,lock}}/>,
     model:reference?<HouseDesk {...{d,reference,editor,identity,page,setPage,open,go,download,lot}} report={r}/>:editor,
     engineering:<>
-      {tab==='civil'&&lot&&isFarmLot(lot)&&<TerrainStudy lot={lot} house={d.p} model={w.model}/>}
+      {tab==='civil'&&<ObservedGrades d={d}/>}
+      {tab==='civil'&&!observed&&lot&&isFarmLot(lot)&&<TerrainStudy lot={lot} house={d.p} model={w.model}/>}
       <EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/></>,
     asbuilt:<AsBuilt key={hash} model={m} field={w.field} hash={hash} onChange={on('field')} locked={locked}/>,
     exchange:<Exchange key={hash+rev} {...{r,w,hash,project,rev,dirty,download}} commit={on('field')}/>,

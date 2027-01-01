@@ -56,12 +56,10 @@ export function inspectSnapshot(file){
     for(const {owner,data,project:id,title} of db.prepare('SELECT owner,data,project,title FROM revisions').iterate()){
       const project=validateStoredProject(JSON.parse(data));
       check(text(owner,blood().retention_owner)&&text(id,blood().service_id)&&title===project.name,'Invalid project identity or title.');
+      const refs=(project.inputs??[]).map(i=>i.file);
       if(project.kind==='development'){
         for(const link of linkedHouses(project))check(house.get(owner,link),'Missing historical home link.');
-        result.revisions++;
-        continue;
-      }
-      const refs=[...Object.values(project.records).map(r=>r.file),...fieldFiles(coord(project).field)];
+      }else refs.push(...Object.values(project.records).map(r=>r.file),...fieldFiles(coord(project).field));
       for(const ref of refs.filter(Boolean)){
         const row=lookup.get(owner+'/'+ref.id);
         check(row,'Missing or incomplete historical attachment.');

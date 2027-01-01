@@ -62,6 +62,21 @@ A development document has three fields. Its `kind` is `development`, its `name`
 
 **Upgrade.** Back up before upgrading. Deploy the current client, server and ABI 8 Wasm together. Older houses, including houses with embedded sketches, keep their original document format and history. In an older house, choose **Neighborhood** above the design to copy an embedded sketch into a separate development draft. A saved project keeps its type for all revisions. To roll back, use a pre-upgrade copy in a separate location. An older server that supports embedded sketches can still fail to read an independent development.
 
+## Record project inputs
+
+1. Open the correct project and select **Project inputs**. Select the input type and destination. A development can receive a boundary for an existing lot. A house holds its own survey control, grade triangles, section sizes and engineering cases.
+2. Select a document or type the source values. Check the [scan limits](docs/SCAN.md). For a searchable PDF, compare the recognized text with the visible sheet. Use **Use OCR** for an incorrect text layer. Use **Try PDF page** after an unreadable page. Changing a page or type starts a new comparison.
+3. Enter the source, sheet or detail, edition, page, reviewer and date. Check signs, units, load case and member IDs. Select **Review changes**. Correct any discrepancies, compare the results and confirm the comparison. Select **Apply to draft**. Save a revision.
+4. Reopen **Project inputs**. Expand the record. **Matches draft** compares recorded inputs and target state. **Recheck** indicates a change. **Source replaced** identifies a superseded plan room file. **Replaced** identifies a later entry for the same target. Resolve discrepancies with the author. A name and date record the reviewer's statement. They do not establish a seal or authorize construction.
+
+**Survey.** Use one projected grid in international feet. Supply the vertical datum and benchmark. Use a common development origin. Enter ordered easting and northing pairs with up to three decimal places. Omit the closing point. Use **Use linked lot survey** in a house to copy a current parent record for a separate comparison. The house uses minimum easting and maximum northing as its origin. East is right and south is down. The importer does no unit, grid or datum conversion. Review offsets, location, setbacks, drainage and utility routes after a boundary change. An edit to one project does not update another.
+
+**Elevations.** Enter three rows per triangle. Each row needs easting, northing, existing elevation and design elevation on the same datum. Supply the triangulation from the design source. Check the covered area, spot elevations and cut and fill in **Survey & civil**. Quantities cover only the entered triangles. Gaps remain unmeasured. The regional demonstration contours remain illustrative.
+
+**Structure and services.** Use actual section dimensions and the applicable calculations. Confirm the selected member or footing in **Building**. Inspect the beam case, zone heating, electrical supply, plumbing supply or gravity utility in **Engineering** or **Survey & civil**. A blank worksheet value remains unknown. Record each load case separately. This workflow does not select members or equipment, lay out distribution networks or verify the complete building design.
+
+**Privacy.** Reading a sheet runs locally. On an authenticated installation, choose the storage checkbox to upload the original PDF or image when applying the draft. A matching file already in the plan room can be reused. A scan packet contains a transcript and a claimed digest. Keep the original separately. Protect project backups and private register exports as source records. In the browser-only demo use sample data and leave original storage off.
+
 ## Check the basis for a finding
 
 Open **Standards** and search for a check ID, reference, clause or publisher. Choose the stage and select **Linked to open findings**. For example, expand `IN-STAIRS` to see the proposed comparison, exceptions and evidence to collect. Use **Full register** to archive all references with the project review, including unresolved items. Protect this export as project information.

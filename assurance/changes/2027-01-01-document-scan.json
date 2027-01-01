@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-FILES",
+    "files": ["scripts/scan-document.py"],
+    "reason": "Extract unverified page text from a bounded local snapshot. Retain the source digest and physical page number. Limit native reader resources and avoid logging document text.",
+    "tests": ["test/qa/scan_document.py"]
+  }
+]

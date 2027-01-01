@@ -1,5 +1,5 @@
 import {build} from 'esbuild';
-import {writeFileSync} from 'node:fs';
+import {copyFileSync,readFileSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {starter} from '../domain/project.js';
 import {currentModel} from '../domain/contract.js';
@@ -14,7 +14,7 @@ execFileSync('sh',['package-kit.sh']);
 await build({
   entryPoints:['app/client.jsx'],bundle:true,platform:'browser',jsx:'automatic',
   define:{'import.meta.url':'undefined','globalThis.process':'undefined','process.env.NODE_ENV':'"production"'},target:'es2022',minify:true,
-  external:['/dm-sans.woff2'],outfile:'dist/studio.js'
+  external:['/dm-sans.woff2','/scan-browser.js'],outfile:'dist/studio.js'
 });
 await build({
   stdin:{contents:`
@@ -29,3 +29,23 @@ await build({
   define:{'process.env.NODE_ENV':'"production"'},bundle:true,platform:'node',
   target:'node24',format:'esm',outfile:'dist/routes.mjs'
 });
+
+// BF-BUILD. Use the locked local readers, workers and English model. Ship
+// their license notices with the assets, separately from the initial app.
+await build({
+  entryPoints:['scripts/scan-browser.mjs'],bundle:true,platform:'browser',
+  target:'es2022',format:'esm',minify:true,outfile:'dist/scan-browser.js'
+});
+for(const [source,name] of [
+  ['pdfjs-dist/build/pdf.worker.min.mjs','scan-pdf.js'],
+  ['tesseract.js/dist/worker.min.js','scan-ocr.js'],
+  ['tesseract.js-core/tesseract-core-lstm.wasm.js','scan-core.js'],
+  ['@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz','eng.traineddata.gz'],
+  ...['jbig2.wasm','openjpeg.wasm','qcms_bg.wasm'].map(name=>['pdfjs-dist/wasm/'+name,name])
+])copyFileSync('node_modules/'+source,'dist/'+name);
+const notices=['pdfjs-dist/LICENSE','tesseract.js/LICENSE.md','tesseract.js-core/LICENSE',
+  'tesseract.js/dist/worker.min.js.LICENSE.txt','regenerator-runtime/LICENSE',
+  'bmp-js/LICENSE','idb-keyval/LICENCE','is-url/LICENSE-MIT','wasm-feature-detect/LICENSE','zlibjs/LICENSE',
+  '@tesseract.js-data/eng/package.json',...['JBIG2','OPENJPEG','QCMS','PDFJS_JBIG2','PDFJS_OPENJPEG','PDFJS_QCMS']
+    .map(name=>'pdfjs-dist/wasm/LICENSE_'+name)];
+writeFileSync('dist/scan-licenses.txt',notices.map(path=>path+'\n\n'+readFileSync('node_modules/'+path,'utf8')).join('\n\n'));
