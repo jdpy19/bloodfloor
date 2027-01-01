@@ -29,6 +29,14 @@ Open **Neighborhood** in the sidebar or under **Project tools**. Inspect the 28-
 
 Select a lot and choose **Create home** to save a new project with a copy of its local boundary. You can also use **Edit feature** to link an existing project. **Save revision** keeps the link in the neighborhood. **Open home** opens the latest saved house in another tab. Each project keeps its own history. See [working with a development](OPERATIONS.md#working-with-a-development) for measurement conventions, limits and recovery.
 
+#### Three-minute developer walkthrough
+
+Use a disposable local workspace. Start with the [Orchard Commons example](http://127.0.0.1:4173/?project=sample&view=development). This synthetic layout illustrates a planning conversation. It establishes no surveyed boundaries, service capacity or approvals.
+
+1. Hide **Electric** and **Sewer** to see the road layout and 28 lots. The totals still include hidden layers. Select **East basin** to compare the drawn area with the unknown storage requirement.
+2. Choose **Use example**. Select **Lot 01** and choose **Create home**. This saves the new house immediately. Choose **Save revision** in the neighborhood to keep its link.
+3. Choose **Lot 01 → Open home**. The separate tab shows the latest saved template or edited building. Return to the neighborhood and inspect **Lot 05**. Its unknown pad elevation is a question for the survey team.
+
 ### Codes and ordinances
 
 Click the project title and enter the proposed house latitude and longitude in the brief. Open **Standards → Codes & ordinances** to see candidate sources for Indiana, Hamilton or Marion County, and the mapped municipality or planning area. Verify the office and local amendments before relying on a checklist. Search for `sewer` to compare connection requirements with development rules. The [import guide](docs/REGULATIONS.md) explains how to archive PDFs privately and add another jurisdiction to the public reference index.

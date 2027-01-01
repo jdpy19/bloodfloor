@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {start,settled,save,view,click,change,btn,q,aria,field,until,turn,fireEvent,window,key,all} from './dom.mjs';
+import {start,settled,save,view,click,change,btn,q,aria,field,until,turn,fireEvent,window,key,all,file} from './dom.mjs';
+import {starter} from '../domain/project.js';
+import {sampleDevelopment} from '../domain/development.js';
 
 const svg=()=>q('.devDrawing');
 const header=()=>q('.topbar');
@@ -25,6 +27,7 @@ test('the neighborhood example is read-only, layer totals persist and private ho
   assert.match(btn(/^Lots/,q('.devLayers')).textContent,/28 · 0 linked/);
   await control(/^Lots/);
   await after('Use example');
+  assert.match(q('.devHead').textContent,/Example data/);
   await change(aria('Filter feature list'),'grade');
   assert.equal(all('.devIndex button').length,3);
   await change(aria('Find a lot or utility'),'nothing here');
@@ -39,6 +42,10 @@ test('the neighborhood example is read-only, layer totals persist and private ho
   await change(aria('Filter feature list'),'');
   await change(aria('Find a lot or utility'),'');
   await click(lot());
+  await control('Rename development');
+  assert.ok(q('.devRail').hasAttribute('inert'));
+  await control('Cancel');
+  assert.ok(!q('.devRail').hasAttribute('inert'));
   const original=globalThis.confirm;
   t.after(()=>{globalThis.confirm=original});
   globalThis.confirm=()=>false;
@@ -49,10 +56,11 @@ test('the neighborhood example is read-only, layer totals persist and private ho
   await until(()=>q('.devHome strong'));
   await settled();
   assert.match(q('.devHome').textContent,/Lot 01 · Home/);
+  assert.equal(q('.devDrawing [data-feature="example-0"] tspan').textContent,'Linked');
   const opened=t.mock.method(window,'open',()=>{});
   await control('Open home');
   const [path,target,flags]=opened.mock.calls[0].arguments;
-  assert.match(path,/^\/\?project=[a-f0-9-]{36}&view=concept$/);
+  assert.match(path,/^\/\?project=[a-f0-9-]{36}$/);
   assert.equal(target,'_blank');
   assert.equal(flags,'noopener');
   await save('First site plan');
@@ -77,6 +85,72 @@ test('the neighborhood example is read-only, layer totals persist and private ho
   await click(/First site plan/);
   await until(()=>q('dialog .diff'));
   assert.match(q('.diff').textContent,/NeighborhoodChanged/i);
+});
+
+test('an imported home outside this workspace stays unavailable in the map, index and totals',async()=>{
+  await start();
+  const data={...starter(),development:sampleDevelopment()};
+  data.development.features[0].project=crypto.randomUUID();
+  await click(q('.projectName'));
+  await file(q('dialog input[type=file]'),new File([JSON.stringify(data)],'site.json'));
+  await until(()=>!q('dialog'));
+  await settled();
+  await click('Neighborhood');
+  assert.match(q('.devUnavailable').textContent,/Unavailable home links · 1/);
+  assert.match(btn(/^Lots/,q('.devLayers')).textContent,/28 · 0 linked/);
+  assert.equal(q('[data-feature="example-0"] tspan').textContent,'Unavailable');
+  assert.ok(q('[aria-label="Home unavailable"]',lot()));
+  await click(lot());
+  assert.match(q('.devEditor').textContent,/Home unavailable/);
+  await control('Edit feature');
+  await change(field(/^Home project/),'');
+  await after('Apply changes');
+  assert.equal(q('.devUnavailable'),null);
+  assert.ok(btn('Create home'));
+});
+
+test('fit includes typed points beyond the initial grid and clearing a field removes the old preview',async()=>{
+  await start('&view=development');
+  await after('Start blank');
+  assert.doesNotMatch(q('.devHead').textContent,/Example data/);
+  await control('Draw');
+  await control('Enter coordinates');
+  const box=()=>svg().getAttribute('viewBox').split(' ').map(Number);
+  const original=box();
+  for(const [i,[east,south]] of [[80000,80000],[80100,80000],[80100,80100]].entries()){
+    await change(aria('East '+(i+1)+' (ft)'),east);
+    await change(aria('South '+(i+1)+' (ft)'),south);
+  }
+  assert.deepEqual(box(),original);
+  assert.equal(all('.devDrawing circle').length,3);
+  await control('Fit plan');
+  const [x,y,width,height]=box();
+  assert.ok(x<80000&&x+width>80100&&y<80000&&y+height>80100);
+  await change(aria('East 1 (ft)'),'');
+  assert.equal(all('.devDrawing circle').length,0);
+  await control('Fit plan');
+  assert.deepEqual(box(),original);
+});
+
+test('a concave lot cannot draw its label over a neighbor inside its bounding box',async()=>{
+  await start();
+  const data={...starter(),development:sampleDevelopment()};
+  const [inner,outer]=data.development.features;
+  inner.points=[[50,50],[300,50],[300,300],[50,300]];
+  outer.points=[[0,0],[300,0],[300,50],[50,50],[50,300],[0,300]];
+  data.development.features=[inner,outer];
+  await click(q('.projectName'));
+  await file(q('dialog input[type=file]'),new File([JSON.stringify(data)],'lots.json'));
+  await until(()=>!q('dialog'));
+  await settled();
+  await click('Neighborhood');
+  for(const lot of [inner,outer]){
+    const group=q('[data-feature="'+lot.id+'"]');
+    const clip=q('clipPath',group);
+    assert.equal(q('text',group).getAttribute('clip-path'),'url(#'+clip.id+')');
+    assert.equal(q('polygon',clip).getAttribute('points'),lot.points.join(' '));
+  }
+  assert.notEqual(...all('.devDrawing clipPath').map(node=>node.id));
 });
 
 test('freehand coordinates, keyboard entry, validation, cancellation and editing locks',async()=>{
@@ -124,6 +198,7 @@ test('freehand coordinates, keyboard entry, validation, cancellation and editing
   await control('Undo point');
   await place(35,25);
   await place(35,55);
+  await control('Fit plan');
   assert.ok(btn('Finish drawing').disabled);
   await place(65,55);
   await control('Finish drawing');

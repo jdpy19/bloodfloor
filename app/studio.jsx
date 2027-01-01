@@ -56,8 +56,16 @@ function checkedFile(kind,file){
 function uploadFile(file){
   return api('files?name='+encodeURIComponent(file.name),{method:'POST',headers:{...headers,'Content-Type':file.type},body:file});
 }
-function parcelPatch(input,{width,depth}){
-  return JSON.parse(describe('studio_parcel',{lot:readParcel(input),width,depth}));
+// BF-DEVELOPMENT. Restore the validated 0.001 ft grid after Blood subtracts
+// the origin. Binary64 subtraction can move an exact span below a limit.
+// Direct parcel and GeoJSON imports retain their original precision.
+function developmentParcel(points){
+  const lot=readParcel(JSON.stringify(points));
+  const grid=value=>Math.round(value*1000)/1000;
+  return {points:lot.points.map(point=>point.map(grid)),lotW:grid(lot.lotW),lotD:grid(lot.lotD)};
+}
+function parcelPatch(lot,{width,depth}){
+  return JSON.parse(describe('studio_parcel',{lot,width,depth}));
 }
 function saveAs(name,text,type='application/json'){
   const href=URL.createObjectURL(new Blob([text],{type}));const link=document.createElement('a');
@@ -198,7 +206,7 @@ export default function Studio(){
       const id=crypto.randomUUID();
       const title=lot.name+' · Home · '+d.development.name;
       const home=starter(title.length<=90?title:lot.name+' · '+id.slice(0,6),false);
-      Object.assign(home.p,parcelPatch(JSON.stringify(lot.points),home.p));
+      Object.assign(home.p,parcelPatch(developmentParcel(lot.points),home.p));
       home.p.risers=16;
       validate(home);
       await append(id,0,home,'Initial home concept');
@@ -288,7 +296,7 @@ export default function Studio(){
         });
       }
       case 'parcel':return view({text},{apply:submit(()=>{
-        const patch=parcelPatch(text,d.p);
+        const patch=parcelPatch(readParcel(text),d.p);
         const nd=validate(replaceDimensions(d,patch));
         if(!engine(nd).lot.valid)throw Error('Check for overlapping edges or a self-intersecting parcel.');
         edit(nd);select(1);close();
@@ -331,7 +339,7 @@ export default function Studio(){
     'body-stage':<Milestones go={go} key={stage} open={dialogOpen} {...{d,log,stage,chooseStage,taskOpen,select}}/>,
     workspaceBody:<Workspace key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy||drawing} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
       development={<Development {...{project,projects,busy}} value={d.development} lock={setDrawing} change={development=>edit({...d,development})}
-        onCreate={createHome} onOpen={id=>window.open('/?project='+id+'&view=concept','_blank','noopener')}/>}
+        onCreate={createHome} onOpen={id=>window.open('/?project='+id,'_blank','noopener')}/>}
       record={id=>{const stage=stages.find(s=>s.tasks.some(t=>t.id===id));taskOpen(stage.tasks.find(t=>t.id===id))}} upload={uploadFile}/>
    })}
    {dialog&&<Modal key={dialog} title={caption} close={close} busy={busy}>{err&&<div className="error" role="alert">{err}</div>}{contents()}</Modal>}

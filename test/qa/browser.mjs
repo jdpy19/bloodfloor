@@ -56,10 +56,28 @@ async function neighborhood(page,audit,width,origin){
     return {lotW,lotD,points};
   },url.searchParams.get('project'));
   assert.deepEqual(parcel,{lotW:110,lotD:135,points:[[0,0],[110,0],[110,135],[0,135]]});
+  // A later edit gives the home its own building model. Following the
+  // unchanged lot link must open that model instead of the frozen template.
+  url.searchParams.set('view','model');
+  await home.goto(url.href);
+  const support=tab=>tab.locator('form.mePanel').getByLabel(/^Support/);
+  await support(home).selectOption('Bearing');
+  await home.getByRole('button',{name:'Apply changes',exact:true}).click();
+  await home.locator('.save').click();
+  await home.getByLabel('Change summary').fill('Check linked building model');
+  await home.getByRole('dialog').getByRole('button',{name:'Save revision'}).click();
+  await home.getByRole('dialog').waitFor({state:'hidden'});
   await home.close();
+  const [edited]=await Promise.all([page.context().waitForEvent('page',{timeout:10000}),button('Open home').click()]);
+  await support(edited).waitFor({timeout:10000});
+  assert.equal(new URL(edited.url()).searchParams.get('project'),url.searchParams.get('project'));
+  assert.equal(new URL(edited.url()).searchParams.get('view'),'model');
+  assert.equal(await support(edited).inputValue(),'Bearing');
+  assert(await edited.evaluate(()=>window.opener===null));
+  await edited.close();
   assert.equal(new URL(page.url()).searchParams.get('project'),plan);
   assert.equal(new URL(page.url()).searchParams.get('view'),'development');
-  console.log(width,'neighborhood editing, revision reload and linked home passed');
+  console.log(width,'neighborhood editing, revision reload and linked template and edited home passed');
 }
 
 // Each viewport owns its project list, data and request budgets.

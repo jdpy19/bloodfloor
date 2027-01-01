@@ -37,7 +37,7 @@ test('new centerline previews complete coordinates, validates all inputs and sta
   await click('Add point');
   assert.equal(aria('East 3 (ft)').value,'');
   await change(aria('East 3 (ft)'),20.25);
-  assert.deepEqual(log.previews,[]);
+  assert.deepEqual(log.previews,[null,null]);
   await change(aria('South 3 (ft)'),5);
   assert.deepEqual(log.previews.at(-1),[[0,1],[10,1],[20.25,5]]);
   await click('Remove point 2');

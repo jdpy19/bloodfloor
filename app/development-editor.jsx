@@ -106,7 +106,8 @@ function Form({feature,plan,projects,home,onPreview,onEditing,onSave,finish}){
   function update(patch){set({...draft,...patch});fail('')}
   function plot(next){
     update({points:next});
-    if(next.flat().every(v=>v!==null&&Math.abs(v)<=limits.coordinate))onPreview(next);
+    const complete=next.flat().every(v=>v!==null&&Math.abs(v)<=limits.coordinate);
+    onPreview(complete?next:null);
   }
   function submit(event){
     event.preventDefault();

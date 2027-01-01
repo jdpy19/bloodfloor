@@ -1,6 +1,6 @@
 'use client';
-import {useState,useMemo,useEffect,useRef} from 'react';
-import {Search,SquarePen,Plus,Minus,Scan,Undo2,Check,House,ChevronRight,Eye,EyeOff,Focus} from 'lucide-react';
+import {useState,useMemo,useEffect,useRef,useId} from 'react';
+import {Search,SquarePen,Plus,Minus,Scan,Undo2,Check,House,Unlink,ChevronRight,Eye,EyeOff,Focus} from 'lucide-react';
 import {sampleDevelopment,emptyDevelopment,developmentLimits,validateDevelopment} from '../domain/development.js';
 import {analyzeFeature,summarizeDevelopment} from '../domain/developmentAnalysis.js';
 import DevelopmentEditor from './development-editor.jsx';
@@ -28,10 +28,10 @@ function frame(points,padding){
   const size=Math.max(width,height*1.45,1)*padding;
   return {x,y,size};
 }
-function Layers({plan,hidden,toggle,locked}){
+function Layers({plan,hidden,toggle,locked,missing}){
   const totals=useMemo(()=>summarizeDevelopment(plan),[plan]);
   const grade=plan.features.filter(f=>f.kind==='grade').length;
-  const counts={lot:totals.lots+' · '+totals.linked+' linked',grade:grade+' runs',retention:number.format(totals.retention)+' ft²'};
+  const counts={lot:totals.lots+' · '+(totals.linked-missing.size)+' linked',grade:grade+' runs',retention:number.format(totals.retention)+' ft²'};
   return <div className="devLayers" role="group" aria-label="Map layers">
     {kinds.map(kind=>{
       const {color,label}=layers[kind],off=hidden.includes(kind);
@@ -46,26 +46,33 @@ function Layers({plan,hidden,toggle,locked}){
 
 // The sketch is in a single local plane. Only display transforms and labels
 // are computed here. Blood measures the original unrounded coordinates.
-function Shape({feature,active,unit}){
+function Shape({feature,active,unit,unavailable}){
+  const clip=useId();
   const {points,kind,name,project,padZ,width}=feature;
   const {color}=layers[kind];
   const {x,y,width:w,height:h}=extent(points);
   const font=unit*16;
   const ink=active?'#083e34':color;
-  const size=Math.min(w/Math.max(4,name.length*.62),h/4,font);
+  const size=Math.min(w/Math.max(4,name.length*.62),h/4,unit*19);
+  const lotNumber=kind==='lot'&&/^Lot (\d{1,3})$/.exec(name);
   const road=kind==='road';
   const dash={sewer:'10 4',electric:'2 5',grade:'12 6 2 6'};
-  const label=project?'Linked':padZ===null?'Pad —':number.format(padZ)+' ft';
+  const label=unavailable?'Unavailable':project?'Linked':padZ===null?'Pad —':number.format(padZ)+' ft';
   const {slope}=useMemo(()=>analyzeFeature(feature),[feature]);
   return <g data-feature={feature.id} className={active?'isPicked':''}>
     <title>{name}</title>
     {polygon(kind)?<>
       <polygon points={points.join(' ')} fill={kind==='lot'?(active?'#b1dbc3':'#e2ecdc'):'url(#basin)'}
         stroke={ink} vectorEffect="non-scaling-stroke" strokeWidth={active?3:1.2}/>
-      {size>unit*9&&<text x={x} y={y} fontSize={size} fill={kind==='lot'?'#254e3e':'#125d76'} textAnchor="middle" fontWeight="700">
+      {/* A concave lot can surround another lot at the center of its bounding box. */}
+      <clipPath id={clip}><polygon points={points.join(' ')}/></clipPath>
+      {size>unit*9&&<text className={lotNumber?'devLotLabel':''} clipPath={'url(#'+clip+')'} x={x} y={y} fontSize={size} fill={kind==='lot'?'#254e3e':'#125d76'} textAnchor="middle" fontWeight="700">
         {name}
-        {kind==='lot'&&<tspan x={x} dy="1.3em" fontSize={size*.82} fontWeight="550">{label}</tspan>}
+        {kind==='lot'&&<tspan x={x} dy="1.3em" fontSize={Math.min(size*.82,w/(label.length*.65))} fontWeight="550">{label}</tspan>}
       </text>}
+      {lotNumber&&<text className="devLotNumber" clipPath={'url(#'+clip+')'} x={x} y={y}
+        fontSize={Math.min(unit*34,w/2.3,h/2)} textAnchor="middle" dominantBaseline="central"
+        fill={unavailable?'#803d17':'#254e3e'} fontWeight="700">{lotNumber[1]}</text>}
     </>:<g fill="none" strokeLinejoin="round" strokeLinecap="round">
       {road&&<><polyline points={points.join(' ')} stroke={ink} strokeWidth={(width??unit*5)+unit*3}/>
         <polyline points={points.join(' ')} stroke={active?'#678982':'#929996'} strokeWidth={width??unit*5}/></>}
@@ -79,7 +86,7 @@ function Shape({feature,active,unit}){
     </g>}
   </g>;
 }
-function PlanMap({plan,features,selected,select,sketch,plot,preview,locked}){
+function PlanMap({plan,features,selected,select,sketch,plot,preview,locked,missing}){
   const [view,setView]=useState(null);
   const drag=useRef(null);
   const full=useMemo(()=>frame(plan.features.length?plan.features.flatMap(f=>f.points):blank,1.18),[plan]);
@@ -88,6 +95,10 @@ function PlanMap({plan,features,selected,select,sketch,plot,preview,locked}){
   const step=10**Math.floor(Math.log10(size/6));
   const scale=step*(size/step>=20?2:1);
   const draft=preview??sketch?.points;
+  function fit(){
+    // Fit on request only. Moving the frame between taps would move the next corner.
+    setView(draft?.length>=2?frame([...plan.features.flatMap(f=>f.points),...draft],1.18):null);
+  }
   const ordered=features.slice().sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind));
   function zoom(factor){setView({x,y,size:Math.max(.01,Math.min(500000,size*factor))})}
   function down(event){
@@ -128,7 +139,7 @@ function PlanMap({plan,features,selected,select,sketch,plot,preview,locked}){
         </pattern>
       </defs>
       <rect x={x-size*3} y={y-size*3} width={size*6} height={size*6} fill="url(#devGrid)"/>
-      {ordered.map(f=><Shape key={f.id} feature={f} active={selected?.id===f.id} unit={unit}/>)}
+      {ordered.map(f=><Shape key={f.id} feature={f} active={selected?.id===f.id} unit={unit} unavailable={missing.has(f.id)}/>)}
       {draft&&<g stroke="#094537" strokeWidth={unit*3}>
         <polyline points={draft.join(' ')} fill="none" strokeDasharray={unit*7}/>
         {draft.map(([a,b],i)=><circle key={i} cx={a} cy={b} r={unit*5} fill="white"/>)}
@@ -143,13 +154,13 @@ function PlanMap({plan,features,selected,select,sketch,plot,preview,locked}){
     <div className="devZoom">
       <button aria-label="Zoom in" onClick={()=>zoom(.65)}><Plus/></button>
       <button aria-label="Zoom out" onClick={()=>zoom(1.5)}><Minus/></button>
-      <button aria-label="Fit plan" onClick={()=>setView(null)}><Scan/></button>
+      <button aria-label="Fit plan" title="Fit plan and pending points" onClick={fit}><Scan/></button>
       {selected&&<button aria-label="Zoom to selection" title="Zoom to selection" onClick={()=>setView(frame(selected.points,1.8))}><Focus/></button>}
     </div>
   </div>;
 }
 
-function FeatureIndex({features,select,query,search,filter,setFilter}){
+function FeatureIndex({features,select,query,search,filter,setFilter,missing}){
   const rows=features.filter(f=>(!filter||f.kind===filter)&&(f.name+' '+layers[f.kind].label).toLowerCase().includes(query.toLowerCase().trim()));
   return <div className="devIndex">
     <div className="devFind">
@@ -169,7 +180,7 @@ function FeatureIndex({features,select,query,search,filter,setFilter}){
           const {area,length,slope}=analyzeFeature(f);
           const summary=area!==null?number.format(area)+' ft²':number.format(length)+' ft';
           return <button key={f.id} onClick={()=>select(f.id)}>
-            <span>{f.name}</span>{f.project&&<House aria-label="Linked home"/>}
+            <span>{f.name}</span>{missing.has(f.id)?<Unlink aria-label="Home unavailable"/>:f.project&&<House aria-label="Linked home"/>}
             <small>{slope===null?summary:number.format(slope)+'%'}</small><ChevronRight/>
           </button>;
         })}
@@ -204,6 +215,13 @@ export default function Development({value,project,projects,change,lock,busy,onC
   const locked=!!(sketch||draft||editing||renaming);
   useEffect(()=>{lock(locked);return()=>lock(false)},[locked,lock]);
   const features=useMemo(()=>plan.features.filter(f=>!hidden.includes(f.kind)),[plan,hidden]);
+  // BF-DEVELOPMENT. A backup carries IDs only. Never look up an unlisted home.
+  const missing=useMemo(()=>{
+    const available=new Set(projects.map(row=>row.project));
+    available.delete(project);
+    return new Set(plan.features.filter(f=>f.project&&!available.has(f.project)).map(f=>f.id));
+  },[plan,project,projects]);
+  const illustrative=plan.features.some(f=>f.id.startsWith('example-'));
   const selected=features.find(f=>f.id===id);
   const current=draft??selected;
   function select(next){
@@ -237,7 +255,7 @@ export default function Development({value,project,projects,change,lock,busy,onC
   return <section className="development" aria-label="Neighborhood plan" inert={busy?true:undefined}>
     <div className="devHead">
       {renaming?<Rename plan={plan} finish={next=>{change(next);rename(false)}}/>:<div>
-        <span className="caps">{value?'Neighborhood / PUD':'Example neighborhood'}</span>
+        <span className="caps">{!value?'Example neighborhood':illustrative?'Neighborhood / PUD · Example data':'Neighborhood / PUD'}</span>
         <h2>{plan.name}{value&&<button disabled={locked} className="icon" aria-label="Rename development" onClick={()=>rename(true)}><SquarePen/></button>}</h2>
       </div>}
       {!value?<div className="wsRow">
@@ -258,13 +276,14 @@ export default function Development({value,project,projects,change,lock,busy,onC
     {sketch?<div className="devInstructions" role="status">
       <span>{problem||'Tap the map to place points in order. Drag to pan. Snaps to whole feet.'} · {sketch.points.length} points</span>
       <button className="textlink" disabled={!!sketch.points.length} onClick={()=>finish(true)}>Enter coordinates</button>
-    </div>:<Layers {...{plan,hidden,locked}} toggle={k=>{
+    </div>:<Layers {...{plan,hidden,locked,missing}} toggle={k=>{
       if(selected?.kind===k)select(null);
       hide(hidden.includes(k)?hidden.filter(x=>x!==k):[...hidden,k]);
     }}/>}
+    {missing.size>0&&<p className="devUnavailable" role="status">Unavailable home links · {missing.size}. Edit the affected lots to relink them.</p>}
     <div className="devBoard">
-      <PlanMap key={String(!!value)} {...{plan,features,selected,select,sketch,plot,preview,locked}}/>
-      <aside ref={rail} className="devRail" aria-label="Plan features">
+      <PlanMap key={String(!!value)} {...{plan,features,selected,select,sketch,plot,preview,locked,missing}}/>
+      <aside ref={rail} className="devRail" aria-label="Plan features" inert={renaming}>
         {current?<DevelopmentEditor key={current.id||current.kind} feature={current} readOnly={!value}
           {...{plan,project,projects,onOpen,onCreate,onEditing}} onPreview={show} onSave={update}
           onDelete={()=>update(null)} onCancel={()=>{setDraft(null);select(null)}}/>:
@@ -272,7 +291,7 @@ export default function Development({value,project,projects,change,lock,busy,onC
             <h3>{layers[kind].label}</h3>
             <p>East / south offsets in feet. {polygon(kind)?'Place at least three corners. The outline closes automatically.':'Place at least two points.'}</p>
             <ol>{sketch.points.map(([a,b],i)=><li key={i}>{a}, {b}</li>)}</ol>
-          </div>:<FeatureIndex {...{features,select,query,search,filter,setFilter}}/>}
+          </div>:<FeatureIndex {...{features,select,query,search,filter,setFilter,missing}}/>}
       </aside>
     </div>
     <p className="devNoteLine">Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
