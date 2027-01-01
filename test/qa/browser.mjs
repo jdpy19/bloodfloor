@@ -25,7 +25,11 @@ async function farm(page,audit,width,origin){
   assert(await fits());
   assert.equal(await page.locator('.devIndex button').filter({hasText:'Lot '}).count(),7);
   await audit();
-  await page.locator('.devIndex button').filter({hasText:'Lot 2'}).click();
+  await page.locator('.corridorReview summary').filter({hasText:'7 of 7 footprints checked'}).click();
+  await page.getByText(/12 of 12 routes lack/).waitFor();
+  assert(await fits());
+  await audit();
+  await page.getByRole('button',{name:'Inspect H1 siting'}).click();
   assert.equal(await page.locator('.devDrawing .terrainLayer polyline').count(),15);
   assert.match(await page.locator('.devHome').innerText(),/Brick Manor/);
   const trial=page.getByLabel('Trial pad elevation (ft)');
@@ -51,7 +55,7 @@ async function farm(page,audit,width,origin){
   assert.equal(await drawing.inputValue(),'G001');
   for(const code of ['G001','G002','C101']){
     await drawing.selectOption(code);
-    if(code==='C101')assert.match(await page.locator('.hdPaper').textContent(),/drive ends inside/);
+    if(code==='C101')assert.match(await page.locator('.hdPaper').textContent(),/new placement · 28\.2 ft minimum gap/);
     const outside=await page.locator('.hdPaper svg text').evaluateAll(nodes=>nodes.filter(node=>{
       const {x,y,width,height}=node.getBBox();
       return x<26||y<26||x+width>1702||y+height>1126;
@@ -72,7 +76,7 @@ async function farm(page,audit,width,origin){
   await page.getByRole('button',{name:'Terrain',exact:true}).click();
   await page.locator('.sectionMap').waitFor();
   assert.equal(await page.locator('.gradeMesh g').count(),102);
-  assert.match(await page.locator('.terrainStudy').innerText(),/89 yd³/);
+  assert.match(await page.locator('.terrainStudy').innerText(),/57 yd³/);
   assert(await fits());
   await audit();
   await page.getByRole('button',{name:'Baker James Farm · Option 1',exact:true}).click();

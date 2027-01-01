@@ -1,7 +1,7 @@
 // BF-DEVELOPMENT. Read one validated building/1 snapshot. All linear values
 // are local inches. Match the Blood model's geometry epsilon for comparisons,
 // then drop arithmetic noise only on derived values in the exchange.
-import {indexModel,lineBox,modelReport,stairBox} from './model.js';
+import {indexModel,lineBox,modelReport,roofHeight,stairBox} from './model.js';
 
 const eps=1e-7;
 const clean=n=>Number(n.toFixed(9))+0; // Normalize negative zero in derived values.
@@ -56,6 +56,36 @@ function foundationSchedule(model){
   return {count:footings.length,lengthIn:sum(footings,'length'),incomplete,status,footings};
 }
 
+// BF-DEVELOPMENT. Clip the framing footprint to each roof. As in
+// ge_roof_cut, a flat or gable profile reaches its minimum at an end
+// of the clipped range. Zero width checks only the axis of an unsized
+// section. No roof thickness, bearing or fabrication allowance is implied.
+function overhead(member,roof,width){
+  const box=lineBox(member,width);
+  const x=Math.max(box.x,roof.x),y=Math.max(box.y,roof.y);
+  const X=Math.min(box.x+box.w,roof.x+roof.w),Y=Math.min(box.y+box.d,roof.y+roof.d);
+  if(x>X||y>Y||(width>0&&(x===X||y===Y)))return null;
+  return Math.min(roofHeight(roof,x,y),roofHeight(roof,X,Y));
+}
+
+function headerFit(header,opening,index,flag){
+  const {id,level,width,depth,z}=header;
+  const thickness=index.thickness(index.byId[opening.host]);
+  if(width!==null&&width>thickness+eps)
+    flag('header-width',level,id,'Section width '+width+' in exceeds the '+thickness+' in wall zone on '+opening.host+'. Verify the offset and wall detail.');
+  if(depth===null)return;
+  const height=index.byId[level].height;
+  if(z+depth>height+eps)
+    flag('header-height',level,id,'Header top at '+clean(z+depth)+' in exceeds the '+height+' in clear height. Review the floor or ceiling section.');
+  // A dormer has no modeled roof cut. Do not substitute the main roof.
+  if(opening.type==='Dormer')return;
+  for(const roof of index.on('roofs',level)){
+    const low=overhead(header,roof,width??0);
+    if(low!==null&&z+depth>low+eps)
+      flag('header-roof',level,id,'Header top at '+clean(z+depth)+' in crosses '+roof.id+' at '+clean(low)+' in. Resolve the section over '+opening.id+'.');
+  }
+}
+
 // BF-DEVELOPMENT. The sample has one named header span per exterior
 // opening, one footing axis per ground exterior wall and one porch beam.
 // These are drafting relationships, not design rules. An engineered change
@@ -76,7 +106,7 @@ function reviewLinks(model,index,openings,flag){
     }else if(header.type!=='Header'||header.count!==1||!sameRun(header,line)||!near(header.z,o.head)){
       flag('header-alignment',o.level,id,'Reconcile the header axis, span and elevation with '+o.id+
         ' on '+o.host+' ('+o.w+' in opening, head at '+o.head+' in above floor). Verify end bearings separately.');
-    }
+    }else headerFit(header,o,index,flag);
   }
   for(const h of model.members){
     if(/^HOP[0-9]+$/.test(h.id)&&!headers.has(h.id)){
@@ -103,15 +133,30 @@ function reviewLinks(model,index,openings,flag){
   const hood=model.roofs.find(r=>r.id==='HOOD');
   if(!porch){
     if(beam||hood)flag('porch-missing',null,'PORCH','Reconcile the remaining porch framing or canopy with the missing entry plate.');
-    return;
+    return null;
   }
   const line={level:porch.level,axis:'X',x:porch.x,y:porch.y+porch.d-6,length:porch.w};
-  if(!beam||beam.type!=='Beam'||beam.count!==1||!sameRun(beam,line)){
+  const aligned=beam&&beam.type==='Beam'&&beam.count===1&&sameRun(beam,line);
+  if(!aligned){
     flag('porch-beam',porch.level,porch.id,'Review BEAM against the porch width and assumed 6 in inset from its south edge.');
   }
   if(!hood||hood.level!==porch.level||!['x','y','w','d'].every(k=>near(porch[k],hood[k]))){
     flag('porch-canopy',porch.level,porch.id,'HOOD and the entry plate have different extents. Confirm the canopy footprint and overhang.');
+    return null;
   }
+  if(!aligned)return null;
+  const axis=overhead(beam,hood,0);
+  if(axis===null){
+    flag('porch-axis',beam.level,beam.id,'The beam axis lies outside the canopy. Verify the beam inset.');
+    return null;
+  }
+  const axisClearIn=clean(axis-beam.z);
+  const low=overhead(beam,hood,beam.width??0);
+  if(beam.z+(beam.depth??0)>low+eps){
+    flag('porch-beam-height',beam.level,beam.id,'The beam crosses HOOD. The low roof profile over the beam is '+clean(low)+' in above floor. Review the section and bearing elevations.');
+  }
+  return {runIn:beam.length,axisClearIn,
+    message:'BEAM run '+clean(beam.length/12)+' ft. Clear spans and supports are unverified. Minimum canopy clearance above the beam base along its axis is '+axisClearIn+' in. Locate posts, connections and footings.'};
 }
 
 // Area(A ∪ B) − area(B) locates missing coverage even when an equal
@@ -217,7 +262,7 @@ export function farmCoordination(model){
     return {...level,unassignedSqFt,uncoveredSqFt,enclosedSqFt:floorArea('Enclosed'),garageSqFt:floorArea('Garage'),porchSqFt:floorArea('Porch'),
       roomSqFt:area(zones),wallIn:sum(runs,'length'),rooms:zones.length,walls:runs.length,openings:count};
   });
-  if(galleryLinks)reviewLinks(model,index,openings,flag);
+  const porchSupport=galleryLinks?reviewLinks(model,index,openings,flag):null;
   for(const stair of model.stairs){
     const box=stairBox(stair),x=['North','South'].includes(stair.dir);
     const up=['North','West'].includes(stair.dir)?-1:1;
@@ -237,7 +282,7 @@ export function farmCoordination(model){
   }
   const keys=['unassignedSqFt','uncoveredSqFt','enclosedSqFt','garageSqFt','porchSqFt','roomSqFt','wallIn','rooms','walls','openings'];
   const totals=Object.fromEntries(keys.map(k=>[k,sum(levels,k)]));
-  return {levels,totals,rooms,walls,openings,foundation,framing,galleryLinks,issues,approval:false,
+  return {levels,totals,rooms,walls,openings,foundation,framing,porchSupport,galleryLinks,issues,approval:false,
     limits:(galleryLinks?'Checks compare the original gallery support references and plate coverage in plan. ':
       'Gallery support references and exact partitions are unavailable. Coverage excludes the open porch. ')+
       'Modeled inches and square feet. Plate uses and room zones are separate. Routes follow touching zones, floor-level openings and stair connections. Stair ends may stop up to 2 in from a labeled zone. Verify clearances, assemblies and support separately.'};

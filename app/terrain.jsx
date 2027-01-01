@@ -1,6 +1,7 @@
 'use client';
 import {memo,useId,useMemo,useState} from 'react';
 import {farmBoundary,farmDrives,farmEnvelopes} from '../domain/bakerJamesFarm.js';
+import {gapLabel} from '../domain/farmAccess.js';
 import {analyzeFeature} from '../domain/developmentAnalysis.js';
 import {terrain,padComparison,farmGrade,farmFootprintGrade,farmModelGrade} from '../domain/farmGrade.js';
 import './terrain.css';
@@ -114,9 +115,10 @@ function GradeMesh({study,lot}){
 function SectionMap({study,lot}){
   const [mesh,show]=useState(true);
   const {outline,section}=study;
-  const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
+  const windowPoints=[...outline,...farmDrives[lot.id],...farmEnvelopes[lot.id]];
+  const xs=windowPoints.map(p=>p[0]),ys=windowPoints.map(p=>p[1]);
   const x=(Math.max(...xs)+Math.min(...xs))/2,y=(Math.max(...ys)+Math.min(...ys))/2;
-  const size=Math.max(Math.max(...xs)-Math.min(...xs),1.5*(Math.max(...ys)-Math.min(...ys)))*1.75;
+  const size=Math.max(Math.max(...xs)-Math.min(...xs),1.5*(Math.max(...ys)-Math.min(...ys)))*1.18;
   return <>
     <svg viewBox={[x-size/2,y-size/3,size,size*2/3].join(' ')} className="sectionMap" role="img" aria-label="Topographic detail with section A to B, north up">
       <TerrainLayer/>
@@ -153,8 +155,14 @@ function Sensitivity({lot,study}){
 
 function AccessReview({lot,study}){
   const reference=analyzeFeature({kind:'lot',points:farmEnvelopes[lot.id]});
+  const {driveGap,approach,pad}=study;
   return <div className="driveReview">
-    <strong>{study.driveConflict?'Drive ends inside footprint':'Verify drive connection'}</strong>
+    <strong>{study.driveConflict?'Drive ends inside footprint':driveGap===0?'Drive touches or crosses footprint':'Verify drive connection'}</strong>
+    {driveGap>0&&<p>Closest drive centerline · {gapLabel(driveGap)} ft from the footprint. The approach stops short.</p>}
+    {approach.slope===null?<p>Ground profile unavailable along the drive.</p>:<>
+      <p>Existing ground · {decimal(approach.from)} to {decimal(approach.to)} ft over {decimal(approach.run)} ft · {decimal(approach.slope)}% average from the road.</p>
+      <p>Trial pad minus drive end · {decimal(pad-approach.to)} ft. Verify the transition and intercept runoff before it reaches the entry.</p>
+    </>}
     <p>Purple marks the source drive and its original {Math.round(reference.area).toLocaleString('en-US')} ft² envelope. The house follows the north–south grid without rotating to face the drive. Check the entry location, approach grade and service routes.</p>
   </div>;
 }

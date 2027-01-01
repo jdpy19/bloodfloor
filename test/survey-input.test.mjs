@@ -157,3 +157,61 @@ test('explicit unit conflicts block both imported boundaries and grades on manua
   d.work.engineering.boundary.grid='Historic ftUS';
   assert.throws(()=>grade(d,triangle),/international feet/);
 });
+
+test('a grade triangle must fit the actual parcel, including reentrant corners and boundary revisions',()=>{
+  const base=house();
+  const points='1000 5000\n1002 5000\n1002 4997\n1004 4997\n1004 5000\n1200 5000\n1200 4800\n1000 4800';
+  const notch=house(base,{points});
+  // All three vertices and the centroid are on or inside the ring.
+  // The boundary still removes 6 ft² from the triangle interior.
+  assert.throws(()=>grade(notch,triangle),/G1 extends outside the parcel/);
+  assert.throws(()=>grade(notch,'1002 5000 0 1\n1004 5000 0 1\n1002 4997 0 1'),/outside the parcel/);
+  const tangent='1002 4997 0 1\n1004 4997 0 1\n1003 4996 0 1';
+  assert.equal(grade(notch,tangent).work.engineering.grades.length,1);
+  const reversed=house(base,{points:points.split('\n').reverse().join('\n')});
+  assert.equal(grade(reversed,tangent.split('\n').reverse().join('\n')).work.engineering.grades.length,1);
+  assert.throws(()=>grade(reversed,triangle),/outside the parcel/);
+  const previous=grade(base,triangle);
+  assert.throws(()=>house(previous,{points}),/G1 extends outside/);
+  assert.deepEqual(previous.p.points,base.p.points);
+  const edited=engineeringReport(previous.work.engineering,notch.p);
+  assert.equal(edited.summary.earthwork,undefined);
+  assert.equal(edited.checks.find(c=>c.id==='ENG-G1-MESH').state,'fail');
+  assert.match(edited.summary.earthworkHold,/outside/);
+  assert.deepEqual(engineeringReport(previous.work.engineering,previous.p).summary.earthwork,{area:108,cut:0,fill:4});
+});
+
+test('survey containment preserves millifoot boundaries and never rounds an unsnapped worksheet',()=>{
+  const d=house(starter(),{points:'1000 5000\n1200.001 5000\n1200.001 4800\n1000 4800'});
+  const edge='1190 5000 0 1\n1200.001 5000 0 1\n1200.001 4990 0 1';
+  const accepted=grade(d,edge);
+  assert.throws(()=>grade(d,edge.replace('1200.001','1200.002')),/outside/);
+  const e=accepted.work.engineering;
+  const invalid=structuredClone(d.p);
+  invalid.points[1][0]=200.0011;
+  assert.match(engineeringReport(e,invalid).summary.earthworkHold,/corners/);
+  invalid.points[1]=invalid.points[2];
+  assert.match(engineeringReport(e,invalid,undefined,undefined,true).summary.earthworkHold,/valid parcel/);
+  assert.throws(()=>grade({...d,p:{...d.p,points:[]}},triangle),/Record the parcel/);
+});
+
+test('project review withholds an inconsistent total even when all survey control fields are later cleared',async()=>{
+  const {prepareInput}=await import('../domain/inputReview.js');
+  const {checkProject}=await import('../domain/review.js');
+  const {load}=await import('../domain/verify.js');
+  const {readFileSync}=await import('node:fs');
+  const {projectDay}=await import('../domain/project.js');
+  const verify=await load(readFileSync(new URL('../public/fieldwork.wasm',import.meta.url)));
+  const {draft}=await prepareInput(house(),{kind:'grades',target:'',document:'Mesh',sheet:'C201',edition:'B',page:2,
+    file:null,digest:null,method:'manual',reviewer:'Review',checked:projectDay(),values:{points:triangle+'\n'+adjacent}});
+  const e=draft.work.engineering;
+  Object.assign(e.boundary,{east:null,north:null,grid:'',datum:'',source:''});
+  e.grades[1].zB=0.01;
+  const report=checkProject(draft,await basis(draft),verify);
+  assert.equal(report.eng.summary.earthwork,undefined);
+  assert.match(report.eng.summary.earthworkHold,/G1 and G2/);
+  const issue=report.checks.find(c=>c.id==='ENG-G2-MESH');
+  assert.equal(issue.state,'fail');
+  assert.match(issue.detail,/Shared vertices/);
+  assert.equal(report.allowedToBuild,false);
+});

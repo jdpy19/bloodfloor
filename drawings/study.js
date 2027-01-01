@@ -5,6 +5,7 @@ import {escapeMarkup as esc} from './markup.js';
 import {farmCoordination} from '../domain/farmCoordination.js';
 import {farmHouses} from '../domain/farmConcepts.js';
 import {farmDrives,farmEnvelopes,isFarmLot} from '../domain/bakerJamesFarm.js';
+import {gapLabel} from '../domain/farmAccess.js';
 import {farmModelGrade,padComparison,terrain} from '../domain/farmGrade.js';
 import {modelReport} from '../domain/model.js';
 
@@ -52,6 +53,7 @@ function reviewItems(coord,checks,ref){
     ['Building services','Coordination','Locate equipment, chases, venting, penetrations and service entries. Reconcile structure and wet walls before detailing.'],
     ['Project lead','Issue control','Confirm the authority, applicable requirements and discipline reviews. Obtain coordinated documents for construction. Do not order materials from gross schedule quantities.']
   ];
+  if(coord.porchSupport)rows.push(['Structural','Porch supports',coord.porchSupport.message]);
   for(const check of checks)if(check.state!=='pass'){
     rows.push([check.id+' / '+check.state,check.title,check.detail]);
   }
@@ -110,10 +112,12 @@ function siteSheet(model,{lot,placement}){
   const s=farmModelGrade(lot,placement,model);
   if(!s)return [];
   const heading=lot.padZ===null?'Interpolated center':'Lot pad';
-  const conflict=s.driveConflict?'The source drive ends inside the proposed footprint.':'Check the source drive against the new placement.';
+  const conflict=s.driveConflict?'The source drive ends inside the proposed footprint.':
+    s.driveGap===0?'The drive touches or crosses a ground plate.':
+    'Drive centerline to new placement · '+gapLabel(s.driveGap)+' ft minimum gap. Connect to entry.';
   const body=label(64,218,'01    /    '+lot.id+'    ·    CONTOURS AT 1 FT    /    GRID NORTH UP')+plot(s,lot)+
     text(64,903,'Green   /   Ground plates, including porch',18,700)+text(64,936,'Purple   /   Source drive and dashed concept envelope',18,700,'#82446e')+
-    text(64,977,conflict,20,700,alert)+text(64,1008,'Verify orientation, entry landing, turning space, grades and drainage.')+
+    text(64,977,conflict,20,700,alert)+text(64,1008,'Verify orientation, entry landing, turning space, grades and drainage.',17)+
     label(956,218,'02    /    A–B GROUND PROFILE    /    VERTICAL SCALE EXAGGERATED')+
     text(956,258,'Existing ground from contours   /   Dashed line at '+s.pad+' ft trial elevation')+ground(s)+
     text(956,507,num.format(s.relief)+' ft rise   ·   '+num.format(s.slope)+'% average along A–B only. Check drive grades separately.',17)+

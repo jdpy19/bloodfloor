@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareInput,inputStatus,linkedSurvey,attachOriginal} from '../domain/inputReview.js';
+import {prepareInput,inputStatus,inputStatuses,serviceSources,linkedSurvey,attachOriginal} from '../domain/inputReview.js';
 import {validateInputs,restoreWithInputs} from '../domain/inputLog.js';
-import {projectDay,starter,basis} from '../domain/project.js';
+import {canonical} from '../domain/contract.js';
+import {scheduleSnapshot} from '../domain/scheduleInput.js';
+import {projectDay,starter,basis,digest} from '../domain/project.js';
 import {developmentProject,validateStoredProject} from '../domain/developmentProject.js';
 import {farmStarter,farmHouses} from '../domain/farmHouses.js';
 
@@ -91,4 +93,68 @@ test('linked sections stay reviewable when a field changes and grade batches kee
   const updated=await prepareInput(g.draft,data('grades','G1',{points:'1010 4990 2 1\n1028 4990 2 1\n1010 4978 2 1'}));
   assert.equal(updated.metrics[1].value,4);
   assert.equal(await inputStatus(updated.draft,updated.draft.inputs[1]),'Replaced');
+});
+
+test('service records recheck after site or building changes even when the calculations are unchanged',async()=>{
+  const fixtures=[
+    data('thermal','',{name:'North wing',inside:'68'}),
+    data('power','',{name:'Feeder',volts:'240'}),
+    data('water','',{name:'Cold branch',rise:'20'}),
+    data('utilities','',{name:'Drain',start:'785'})
+  ];
+  let house=farmStarter(farmHouses[1]);
+  for(const entry of fixtures)house=(await prepareInput(house,entry)).draft;
+  const matched=fixtures.map(()=>'Matches draft');
+  assert.deepEqual(await inputStatuses(house),matched);
+  const copy=structuredClone(house);
+  copy.notes='Independent annotation';
+  assert.deepEqual(await inputStatuses(copy),matched);
+  copy.work.engineering.thermal[0].inside=71;
+  assert.deepEqual(await inputStatuses(copy),['Recheck',...matched.slice(1)]);
+  for(const change of [d=>d.p.y++,d=>d.work.engineering.boundary.datum='Revised datum',
+    d=>d.work.engineering.grades.push({id:'G2'}),d=>d.work.engineering.easements.push({id:'X1'})]){
+    const moved=structuredClone(house);
+    change(moved);
+    assert.deepEqual(await inputStatuses(moved),['Matches draft','Recheck','Recheck','Recheck']);
+  }
+  const old=structuredClone(house);
+  house.work.model.openings[0].w++;
+  assert.deepEqual(await inputStatuses(house),fixtures.map(()=>'Recheck'));
+  const repeated={...fixtures[1],target:'E1'};
+  const checked=(await prepareInput(house,repeated)).draft;
+  assert.equal(checked.work.engineering.power.length,1);
+  assert.equal(await inputStatus(checked,checked.inputs[1]),'Replaced');
+  assert.equal(await inputStatus(checked,checked.inputs.at(-1)),'Matches draft');
+  await assert.rejects(prepareInput(checked,repeated),/already recorded/);
+  // The same reviewer can correct an intervening manual edit on the same date.
+  const changed=structuredClone(checked);
+  changed.work.engineering.power[0].volts=120;
+  const restored=(await prepareInput(changed,repeated)).draft;
+  assert.equal(restored.work.engineering.power[0].volts,240);
+  assert.equal(await inputStatus(restored,restored.inputs.at(-1)),'Matches draft');
+  const corrected=(await prepareInput(checked,{...repeated,edition:'R3'})).draft;
+  const rows=await serviceSources(corrected,corrected.work.engineering);
+  assert.deepEqual(rows[1],{kind:'power',id:'E1',sheet:'C-01',edition:'R3',page:3,status:'Matches draft'});
+  assert.equal(rows[0].status,'Recheck');
+  assert.equal(rows[3].status,'Recheck');
+  assert.equal(corrected.work.engineering.power.length,1);
+  assert.equal(corrected.inputs[1].edition,'R2');
+  // Recreate a record written before service context was part of the fingerprint.
+  const {stamp,file,...entry}=old.inputs[1];
+  old.inputs[1].stamp=await digest(new TextEncoder().encode(JSON.stringify(canonical([entry,scheduleSnapshot(old,'power','E1')]))));
+  assert.equal(await inputStatus(old,old.inputs[1]),'Recheck');
+  assert.equal(validateStoredProject(old),old);
+  const renewed=(await prepareInput(old,repeated)).draft;
+  assert.equal(await inputStatus(renewed,renewed.inputs.at(-1)),'Matches draft');
+});
+
+test('template width invalidates service reviews and an existing model section can receive its first source',async()=>{
+  const house=(await prepareInput(starter(),data('thermal','',{name:'Zone',inside:'68'}))).draft;
+  house.p.width+=12;
+  assert.equal(await inputStatus(house,house.inputs[0]),'Recheck');
+  const measured=data('members','HOP1',{width:'4',depth:'12'});
+  const first=(await prepareInput(farmStarter(farmHouses[1]),measured)).draft;
+  const second=(await prepareInput(first,{...measured,edition:'R3'})).draft;
+  assert.deepEqual(second.work.model,first.work.model);
+  assert.deepEqual(await inputStatuses(second),['Replaced','Matches draft']);
 });

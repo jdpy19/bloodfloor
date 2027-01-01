@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {currentModel,coord} from '../domain/contract.js';
-import {engineeringReport} from '../domain/engineering.js';
+import {editEngineeringRow,engineeringReport} from '../domain/engineering.js';
 import {farmHouses,farmStarter} from '../domain/farmHouses.js';
 import {modelReport} from '../domain/model.js';
-import {basis,starter,validate} from '../domain/project.js';
+import {basis,starter,validate,projectDay} from '../domain/project.js';
+import {prepareInput,inputStatus} from '../domain/inputReview.js';
 import {applySchedule,scheduleSnapshot} from '../domain/scheduleInput.js';
 
 const house=()=>farmStarter(farmHouses[1]);
@@ -25,7 +26,7 @@ test('model dimensions use actual inches, preserve adjacent objects and invalida
   assert.deepEqual([header.width,header.depth],[3.5,11.875]);
   assert.equal(members[0].width,null);
   assert.notEqual(await basis(sized),await basis(d));
-  assert.throws(()=>apply(sized,'members','HOP1',dims),/already/);
+  assert.deepEqual(apply(sized,'members','HOP1',dims),sized);
   const footed=apply(sized,'footings','FTW1',{width:'24',depth:'8',base:'-36'});
   const {row,member}=scheduleSnapshot(footed,'footings','FTW1');
   assert.deepEqual([row.width,row.depth,row.base,member],[24,8,-36,null]);
@@ -84,7 +85,9 @@ test('conflicting member and case sections cannot overwrite each other from eith
   }
   assert.deepEqual(sized,old);
   const open=apply(house(),'beams','',{name:'One load case',member:'BEAM',span:'10'});
-  const next=apply(open,'beams','',{...beam,from:'B1'});
+  assert.throws(()=>apply(open,'beams','',{...beam,from:'B1'}),/repeats BEAM/);
+  const upstream=apply(house(),'beams','',{name:'Other beam',member:'HOP1',span:'2'});
+  const next=apply(upstream,'beams','',{...beam,from:'B1'});
   assert.equal(next.work.engineering.beams.at(-1).id,'B2');
   assert.equal(next.work.model.members[0].depth,12);
   assert.throws(()=>apply(next,'beams','B2',beam),/Confirm the saved value/);
@@ -121,7 +124,7 @@ test('unknowns, legacy links and explicit zeros survive one-row changes without 
   assert.equal(d.work.engineering.power[0].drop,0);
   assert.equal(report(d).results.E1.state,'unknown');
   assert.throws(()=>apply(d,'power','',{...piece,drop:'0.0'}),/identical/);
-  assert.throws(()=>apply(d,'power','E1',piece,'E102 p.9'),/identical/);
+  assert.equal(apply(d,'power','E1',piece,'E102 p.9').work.engineering.power[0].source,'E102 p.9');
   assert.throws(()=>apply(d,'power','E1',{...piece,drop:'  '}),/Confirm the saved value/);
   assert.throws(()=>apply(d,'power','E1',{name:'Panel',volts:'110'}),/Confirm the saved value/);
   assert.throws(()=>apply(d,'power','E9',piece),/existing schedule row/);
@@ -155,4 +158,65 @@ test('reject wrong scope, unsupported fields, spoofed sources and ambiguous scan
     assert.throws(()=>apply(d,'power','',{...row,volts}),/decimal/);
   }
   assert.deepEqual(d,starter());
+});
+
+test('separate cases may share a member, but one support path cannot count it twice',()=>{
+  const first=apply(house(),'beams','',{name:'P1',member:'BEAM',span:'3'});
+  const second=apply(first,'beams','',{name:'P2',from:'B1',span:'4'});
+  const last=apply(second,'beams','',{name:'P3',member:'HOP1',from:'B2',span:'1'});
+  assert.throws(()=>apply(last,'beams','B3',{name:'P4',member:'BEAM',from:'B2',span:'1'}),/repeats BEAM/);
+  assert.throws(()=>apply(last,'beams','B1',{name:'P4',member:'HOP1',span:'3'}),/repeats HOP1/);
+  const alternative=apply(last,'beams','',{name:'Alternate',member:'BEAM',span:'6'});
+  assert.equal(alternative.work.engineering.beams.length,4);
+  for(const id of ['B2','B999']){
+    const invalid=structuredClone(last);
+    invalid.work.engineering.beams[0].from=id;
+    assert.throws(()=>scheduleSnapshot(invalid,'beams','B3'),/upstream beam references/);
+  }
+});
+
+test('a reviewed receiver tracks source rows and framing across the complete upstream chain',async()=>{
+  const initial=apply(house(),'beams','',{name:'P1',member:'HOP1',span:'3'});
+  const linked=apply(initial,'beams','',{name:'P2',from:'B1',span:'4'});
+  const {draft}=await prepareInput(linked,{kind:'beams',target:'',document:'Loads',sheet:'S-01',edition:'A',
+    reviewer:'Reader',page:1,method:'manual',digest:null,file:null,checked:projectDay(),values:{...beam,from:'B2'}});
+  const status=d=>inputStatus(d,d.inputs[0]);
+  assert.equal(await status(draft),'Matches draft');
+  assert.deepEqual(scheduleSnapshot(draft,'beams','B3').upstream.map(r=>r.row.id),['B2','B1']);
+  const changed=apply(draft,'beams','B1',{name:'P1',member:'HOP1',span:'2'});
+  assert.equal(await status(changed),'Recheck');
+  const sized=apply(draft,'members','HOP1',{width:'4',depth:'6'});
+  assert.equal(await status(sized),'Recheck');
+  const other=apply(draft,'members',draft.work.model.members.find(m=>m.type==='Header'&&m.id!=='HOP1').id,{width:'4',depth:'6'});
+  assert.equal(await status(other),'Matches draft');
+  other.work.engineering.beams.reverse();
+  assert.equal(await status(other),'Matches draft');
+});
+
+test('manual inputs reject repeated members and legacy conflicts remain editable with invalid reactions withheld',()=>{
+  const first=apply(house(),'beams','',beam);
+  const second=apply(first,'beams','',{...beam,name:'Alternative'});
+  const cases=second.work.engineering;
+  assert.throws(()=>editEngineeringRow(cases,'beams','B2','edit','from','B1'),/repeats BEAM/);
+  const third=apply(second,'beams','',{...beam,name:'Dependent',member:'HOP1',from:'B2'});
+  const legacy=third.work.engineering;
+  legacy.beams[1].from='B1';
+  legacy.beams.reverse();
+  const snapshot=structuredClone(third);
+  const result=report(validate(third));
+  assert.deepEqual(third,snapshot);
+  assert.equal(result.results.B1.calculation.total.reaction,3000);
+  for(const id of ['B2','B3']){
+    assert.equal(result.results[id].state,'fail');
+    assert.equal(result.results[id].calculation,undefined);
+    assert.deepEqual(result.results[id].metrics,[]);
+    const checks=result.checks.filter(c=>c.row===id);
+    assert.equal(checks.filter(c=>c.id.endsWith('-TRANSFER')).length,1);
+    assert.ok(checks.some(c=>c.id.endsWith('-LENGTH')));
+    assert.ok(!checks.some(c=>c.id.endsWith('-BEND')));
+  }
+  legacy.beams.at(-1).dead=null;
+  assert.equal(report(third).checks.filter(c=>c.id==='ENG-B3-TRANSFER').length,1);
+  const repaired=editEngineeringRow(legacy,'beams','B2','edit','from','');
+  assert.ok(report({...third,work:{...third.work,engineering:repaired}}).results.B3.calculation);
 });

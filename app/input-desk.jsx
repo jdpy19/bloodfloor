@@ -4,7 +4,7 @@ import {FileScan,ArrowRight,Download} from 'lucide-react';
 import {projectDay} from '../domain/project.js';
 import {coord,currentModel} from '../domain/contract.js';
 import {disciplines,inputFields} from '../domain/inputLog.js';
-import {inputStatus,prepareInput,attachOriginal} from '../domain/inputReview.js';
+import {inputStatuses,prepareInput,attachOriginal} from '../domain/inputReview.js';
 import {suggestValues} from '../domain/inputSuggestions.js';
 import {readSource} from './read-source.jsx';
 import './input-desk.css';
@@ -25,7 +25,7 @@ const hints={
 
 function SourceList({d,download}){
   const [states,show]=useState([]);
-  useEffect(()=>{Promise.all(d.inputs.map(i=>inputStatus(d,i))).then(show)},[d]);
+  useEffect(()=>{inputStatuses(d).then(show)},[d]);
   return <section className="srcLog">
     <div><h3>Source register · {d.inputs.length}</h3>
       <button type="button" className="textlink" onClick={()=>download('private-source-register.json',JSON.stringify({

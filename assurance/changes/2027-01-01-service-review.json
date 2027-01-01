@@ -1,0 +1,14 @@
+[
+  {
+    "decision": "BF-INPUT",
+    "files": ["domain/inputReview.js", "app/input-desk.jsx", "app/workspace.jsx"],
+    "reason": "Bind service records to the building and applicable site information. Mark older entries for review and preserve earlier attestations when a new document confirms the same values.",
+    "tests": ["test/input-review.test.mjs", "test/input-desk.test.mjs"]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": ["domain/scheduleInput.js", "app/engineering.jsx"],
+    "reason": "Distinguish current service source records from numerical comparisons. Permit a new review on the same target and continue to reject duplicate cases on different rows.",
+    "tests": ["test/domain-ui.test.mjs", "test/schedule-input.test.mjs"]
+  }
+]

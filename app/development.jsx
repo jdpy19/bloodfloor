@@ -6,6 +6,7 @@ import {analyzeFeature,summarizeDevelopment} from '../domain/developmentAnalysis
 import DevelopmentEditor from './development-editor.jsx';
 import {bakerJamesFarm,farmTargets,farmBoundary,farmDrives,farmEnvelopes,isFarmLot} from '../domain/bakerJamesFarm.js';
 import {farmHouses} from '../domain/farmConcepts.js';
+import {corridorReview,gapLabel} from '../domain/farmAccess.js';
 import {farmModelOutlines} from '../domain/farmGrade.js';
 import {MapMode,TerrainLayer,TerrainStudy} from './terrain.jsx';
 import './development.css';
@@ -63,6 +64,38 @@ function FarmAreas({plan}){
       <div>
         <p>The <a href="https://bakerjamesfarm.com/maps/sewer-plan.kml" target="_blank" rel="noreferrer">source drawing</a> outlines {acres(boundary)} ac. Its seven gross lots exceed the allocation by {acres(total-target*43560)} ac. Reconcile the boundary and lot areas with deeds and a survey before estimating yield.</p>
         <p>Current totals include added and hidden lots. Road and utility corridors can cross lots. No right-of-way or easement deductions have been made. These figures do not establish saleable acreage.</p>
+      </div>
+    </div>
+  </details>;
+}
+
+// BF-DEVELOPMENT. Reconcile the complete draft even when a layer is hidden.
+// Unreadable and surveyed houses do not count as checked reference geometry.
+function CorridorReview({plan,buildings,locked,inspect}){
+  const report=useMemo(()=>corridorReview(plan,buildings),[plan,buildings]);
+  const {rows,count,conflicts,missingInverts,sewers,basins,missingStorage,deficits,roads,missingWidths}=report;
+  const panel=useRef(null);
+  return <details ref={panel} className="farmAreas corridorReview">
+    <summary>Site coordination · {count} of {rows.length} footprints checked · {conflicts} with route contact</summary>
+    <div>
+      <table>
+        <caption>Minimum horizontal gaps in feet</caption>
+        <thead><tr><th>Lot</th><th>Rev</th><th>Drive</th><th>Lateral</th><th>Contacts</th></tr></thead>
+        <tbody>{rows.map(r=><tr key={r.id}>
+          <th><button className="textlink" disabled={locked} aria-label={'Inspect '+r.id+' siting'}
+            onClick={()=>{panel.current.open=false;inspect(r.id)}}>{r.id}</button></th>
+          {r.contacts?<><td>{r.revision}</td><td>{gapLabel(r.drive)}</td><td>{gapLabel(r.lateral)}</td>
+            <td>{[...(r.drive===0?['Drive']:[]),...r.contacts].join(', ')||'None'}</td></>:
+            <td colSpan={4}>Check house separately</td>}
+        </tr>)}</tbody>
+      </table>
+      <div>
+        <h3>Open civil work</h3>
+        <p><b>Sanitary</b> · {missingInverts} of {sewers} routes lack one or both invert levels. Confirm flow direction, cover, tie-in and capacity.</p>
+        <p><b>Drainage</b> · Basins {basins} · Missing volume data {missingStorage} · Below target {deficits}. Verify storage, outlet and overflow path.</p>
+        <p><b>Access</b> · {missingWidths} of {roads} roads lack widths. Resolve approach grades, turning space, entry walks and easements.</p>
+        <p><b>Original alignment</b> · The H4 lateral joins the collector 3.22 ft inside H5. Check easement rights and the shared boundary.</p>
+        <small>Includes hidden routes. Gaps run from the source drive and named sewer lateral centerlines to the nearest ground plate. A dash means the lateral is missing. Contacts include all sewers and the modeled road width. A gap leaves the connection unresolved. Surveyed or unmatched houses require separate review.</small>
       </div>
     </div>
   </details>;
@@ -287,7 +320,7 @@ function useBuildings(plan,projects,readHome){
       const row=home?.listed===rev?home:{};
       // Use an envelope only after confirming the template has no site inputs.
       if(row.rev&&!row.observed&&!row.model)continue;
-      result.set(id,{...row,outlines:row.model&&farmModelOutlines(lot,row.p,row.model)});
+      result.set(id,{...row,outlines:row.observed?null:row.model&&farmModelOutlines(lot,row.p,row.model)});
     }
     return result;
   },[saved,plan,key]);
@@ -375,7 +408,8 @@ export default function Development({value,readHome,project,projects,change,lock
       if(selected?.kind===k)select(null);
       hide(hidden.includes(k)?hidden.filter(x=>x!==k):[...hidden,k]);
     }}/>}
-    {farm&&!sketch&&<><MapMode {...{topo,setTopo}}/><FarmAreas plan={plan}/></>}
+    {farm&&!sketch&&<><MapMode {...{topo,setTopo}}/><FarmAreas plan={plan}/>
+      <CorridorReview {...{plan,buildings,locked}} inspect={id=>{hide(hidden.filter(k=>k!=='lot'));select(id)}}/></>}
     {missing.size>0&&<p className="devUnavailable" role="status">Unavailable home links · {missing.size}. Edit the affected lots to relink them.</p>}
     <div className="devBoard">
       <PlanMap key={String(!!value)} {...{plan,farm,topo,buildings,features,selected,select,sketch,plot,preview,locked,missing}}/>
@@ -395,6 +429,6 @@ export default function Development({value,readHome,project,projects,change,lock
           </div>:<FeatureIndex {...{farm,features,projects,select,query,search,filter,setFilter,missing}}/>}
       </aside>
     </div>
-    <p className="devNoteLine">{farm&&'Dashed drives follow the source envelopes. Check access, utility alignments and road grades against each building. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
+    <p className="devNoteLine">{farm&&'Dashed drives end at original envelopes. New house studies use revised locations. Check access, utility alignments and road grades against each building. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
   </section>;
 }

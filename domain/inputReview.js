@@ -1,27 +1,60 @@
 // BF-INPUT. Bind source and reviewed cells to their actual target, not to
 // unrelated parts of the house. Preserve the old stamp on history restore.
 import {validateStoredProject} from './developmentProject.js';
-import {canonical,coord} from './contract.js';
+import {buildingKeys,canonical,coord} from './contract.js';
 import {digest} from './project.js';
 import {applySchedule,scheduleSnapshot} from './scheduleInput.js';
 import {applySurvey,surveySnapshot} from './surveyInput.js';
-import {validateInputs} from './inputLog.js';
+import {hasSurvey,validateInputs} from './inputLog.js';
 import {engineeringReport} from './engineering.js';
 import {modelReport} from './model.js';
 import {analyzeFeature} from './developmentAnalysis.js';
 
 const survey=k=>k==='boundary'||k==='grades';
 const snapshot=(d,kind,target)=>(survey(kind)?surveySnapshot:scheduleSnapshot)(d,kind,target);
-function fingerprint({stamp,file,...review},state){
-  return digest(new TextEncoder().encode(JSON.stringify(canonical([review,state]))));
+// BF-INPUT. The winter zone depends on the building and its location.
+// A route can also change with placement, service corridors and grading.
+// Keep notes, unrelated worksheet cases and reviewer data out of this basis.
+// Older service records lack these dependencies and need a new comparison.
+export const serviceKinds=['thermal','power','water','utilities'];
+const hash=value=>digest(new TextEncoder().encode(JSON.stringify(canonical(value))));
+function serviceBasis(d,zone){
+  const {model,engineering:{boundary,grades,easements}}=coord(d);
+  const {x,y,points,lotW,lotD}=d.p;
+  const building=model??[...buildingKeys,'height','wall'].map(k=>d.p[k]);
+  return hash({building,site:d.site,route:zone?null:{x,y,points,lotW,lotD,boundary,grades,easements}});
 }
-export async function inputStatus(d,item){
+async function fingerprint(d,{stamp,file,...review},state,cache){
+  const inputs=[review,state];
+  if(serviceKinds.includes(review.kind)){
+    const zone=review.kind==='thermal';
+    inputs.push(await (cache[zone]??=serviceBasis(d,zone)));
+  }
+  return hash(inputs);
+}
+async function status(d,item,cache){
   const {kind,target}=item;
   if(d.inputs.slice(d.inputs.indexOf(item)+1).some(x=>x.kind===kind&&x.target===target))return 'Replaced';
   const plans=d.work?.field.plans??[];
   if(plans.some(p=>p.file.digest===item.digest&&plans.some(q=>q.replaces===p.file.id)))return 'Source replaced';
   const state=snapshot(d,kind,target);
-  return item.stamp===await fingerprint(item,state)?'Matches draft':'Recheck';
+  return item.stamp===await fingerprint(d,item,state,cache)?'Matches draft':'Recheck';
+}
+
+// Share the two geometry digests only inside one immutable draft read.
+export const inputStatus=(d,item)=>status(d,item,{});
+export function inputStatuses(d){
+  const cache={};
+  return Promise.all(d.inputs.map(item=>status(d,item,cache)));
+}
+export function serviceSources(d,data){
+  const cache={};
+  return Promise.all(serviceKinds.flatMap(kind=>data[kind].map(async({id})=>{
+    const item=d?.inputs?.findLast(i=>i.kind===kind&&i.target===id);
+    if(!item)return {kind,id,status:'No source record'};
+    const {sheet,edition,page}=item;
+    return {kind,id,sheet,edition,page,status:await status(d,item,cache)};
+  })));
 }
 
 // Keep control fixed across lots. A drawing translation must be a separate,
@@ -50,14 +83,17 @@ export async function prepareInput(d,fields){
   }
   const after=snapshot(updated,kind,target);
   const record={...fields,target};
-  record.stamp=await fingerprint(record,after);
+  record.stamp=await fingerprint(updated,record,after,{});
+  const previous=d.inputs?.findLast(i=>i.kind===kind&&i.target===target);
+  if(previous?.stamp===record.stamp&&await inputStatus(d,previous)!=='Recheck')
+    throw Error('The same review is already recorded for this target.');
   const draft=validateStoredProject({...updated,inputs:[...(d.inputs??[]),record]});
   if(parent){
     const lot=draft.development.features.find(f=>f.id===target);
     return {draft,before,after,metrics:[{label:'Mapped lot',value:analyzeFeature(lot).area,unit:'ft²'}],checks:[]};
   }
   const {engineering,model}=draft.work;
-  const report=engineeringReport(engineering,draft.p,model?modelReport(model).footprint:undefined,model);
+  const report=engineeringReport(engineering,draft.p,model?modelReport(model).footprint:undefined,model,hasSurvey(draft));
   const ids=kind==='boundary'?[engineering.boundary.id]:target.split(',');
   const checks=report.checks.filter(c=>c.key===kind&&ids.includes(c.row));
   const result=report.results[ids[0]];

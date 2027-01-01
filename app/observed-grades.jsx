@@ -1,20 +1,19 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {coord} from '../domain/contract.js';
-import {engineeringReport,formatEngineeringValue as number} from '../domain/engineering.js';
+import {formatEngineeringValue as number} from '../domain/engineering.js';
 import {inputStatus} from '../domain/inputReview.js';
 import './observed-grades.css';
 
 // BF-INPUT. This panel uses the current civil worksheet only. A source
 // match compares saved values and never establishes surveyed accuracy.
-export default function ObservedGrades({d}){
+export default function ObservedGrades({d,report}){
   if(!d.inputs?.some(i=>i.kind==='grades'))return null;
   const data=coord(d).engineering;
-  const report=engineeringReport(data,d.p);
   return <section className="observedGrades" aria-label="Recorded elevations">
     <h3>Recorded elevations</h3>
     {report.summary.earthwork?<Study d={d} data={data} report={report}/>:
-      <p className="ogHold">Quantities unavailable. Check the grade rows for missing values, deleted triangles, overlap or zero area.</p>}
+      <p className="ogHold">Quantities unavailable. {report.summary.earthworkHold||'Check the grade rows for missing values, deleted triangles, overlap or zero area.'}</p>}
   </section>;
 }
 
@@ -61,18 +60,40 @@ function MapView({grades,results,active,pick}){
   </div>;
 }
 
+// The detail view fits only the triangle set. Show its true location against
+// the parcel and the same ground plates used by the project review.
+function Coverage({site,area,grades}){
+  const points=site.poly.concat(...site.rects);
+  const xs=points.map(([x])=>x),ys=points.map(([,y])=>y);
+  const x=Math.min(...xs),y=Math.min(...ys);
+  const width=Math.max(...xs)-x,height=Math.max(...ys)-y,pad=Math.max(width,height)*.04;
+  const remainder=Math.max(0,site.area-area);
+  return <div className="ogCoverage">
+    <svg viewBox={[x-pad,y-pad,width+2*pad,height+2*pad].join(' ')} role="img" aria-label="Parcel, triangle coverage and building footprint, grid north up">
+      <polygon points={site.poly.join(' ')} fill="#f5f7f4" stroke="#566862"/>
+      {grades.map(r=><polygon key={r.id} points={codes.map(k=>[r['x'+k],r['y'+k]]).join(' ')} fill="#6bb7b0"/>)}
+      {site.rects.map((part,i)=><polygon key={i} points={part.join(' ')} fill="none" stroke="#17372e"/>)}
+    </svg>
+    <div>
+      <strong>{number(area)} of {number(site.area)} ft² mapped</strong>
+      <small>Unmapped area ≈ {number(remainder)} ft². Quantities cover the green triangles only. The dark outline shows the building footprint.</small>
+      {!site.fits&&<p className="ogHold">Check building placement against the parcel.</p>}
+    </div>
+  </div>;
+}
+
 function Study({d,data,report}){
   const {grades,boundary:b}=data;
   const [selection,pick]=useState(''),[review,setReview]=useState(null);
   const active=grades.find(r=>r.id===selection)??grades[0];
   const {area,cut,fill}=report.summary.earthwork;
   useEffect(()=>{
-    const records=d.inputs.filter(i=>i.kind==='grades');
+    const records=d.inputs.filter(i=>i.kind==='grades'||i.kind==='boundary');
     let current=true;
     Promise.allSettled(records.map(i=>inputStatus(d,i))).then(checks=>{
       const matches=new Map();
       records.forEach((r,n)=>r.target.split(',').forEach(id=>matches.set(id,checks[n].value==='Matches draft')));
-      if(current)setReview({d,ok:matches.size===grades.length&&grades.every(r=>matches.get(r.id))});
+      if(current)setReview({d,ok:matches.get('parcel')&&matches.size===grades.length+1&&grades.every(r=>matches.get(r.id))});
     });
     return ()=>{current=false};
   },[d,grades]);
@@ -85,6 +106,7 @@ function Study({d,data,report}){
       <span>Cut <b>{number(cut)} yd³</b></span>
       <span>Fill <b>{number(fill)} yd³</b></span>
     </div>
+    <Coverage site={report.site} {...{area,grades}}/>
     <div className="ogBody">
       <MapView grades={grades} results={report.results} active={active} pick={pick}/>
       <div>
@@ -108,7 +130,7 @@ function Study({d,data,report}){
     </div>
     <p role="status" className={linked?'ogNotice':'ogHold'}>
       {review?.d!==d?'Comparing the worksheet with the source records…':linked?
-        'The grade rows match the recorded inputs.':'Recheck edited, missing or unlinked grade rows and survey control.'}
+        'The parcel and grade rows match the recorded inputs.':'Recheck edited, missing or unlinked grade rows, parcel and survey control.'}
       {' '}Current worksheet quantities only. Confirm datum, field accuracy and design limits before use.
     </p>
   </>;

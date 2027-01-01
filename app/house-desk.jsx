@@ -11,6 +11,7 @@ const schedules={
   rooms:['Rooms',['Level','Room','Inside dimensions','Zone area','Doors / passages','Windows','Route']],
   walls:['Walls',['Level','Side','Assembly','Run','Thickness','Start X, Y','End X, Y','Chain from wall start · gaps and openings']],
   openings:['Openings',['Level','Type','Wall','Offset','Width × height','Sill / head','Room IDs','Proposed detail']],
+  members:['Framing',['Level','Type','Axis','Run','Base','Width × depth','Count','Spacing','Case · support span','Specification']],
   footings:['Footings',['Level','Axis','Length','Base','Width','Depth','Specification']],
   assemblies:['Assemblies',['Component','Thickness','Proposed specification']]
 };
@@ -18,29 +19,33 @@ const size=v=>v===null?'TBD':inches(v);
 const pair=(x,y)=>inches(x)+' × '+inches(y);
 const station=(x,y)=>inches(x)+', '+inches(y);
 const names=ids=>ids.join(', ')||'—';
-function values(kind,r){
+function values(kind,r,beams){
   switch(kind){
     case 'rooms':return [r.level,r.name,pair(r.w,r.d),area(r.areaSqFt),names(r.doors),names(r.windows),r.access?'Traced':'Check'];
     case 'walls':return [r.level,r.side,r.assembly,inches(r.length),inches(r.thickness),station(r.x,r.y),station(r.endX,r.endY),
       r.chain.map(c=>(c.id?c.id+' ':'')+inches(c.length)).join(' · ')];
     case 'openings':return [r.level,r.type,r.host,inches(r.offset),pair(r.w,r.h),inches(r.sill)+' / '+inches(r.head),names(r.rooms),r.detail];
+    case 'members':return [r.level,r.type,r.axis,inches(r.length),inches(r.z),size(r.width)+' × '+size(r.depth),r.count,
+      r.count>1?inches(r.spacing):'—',names(beams.filter(b=>b.member===r.id).map(b=>b.id+' · '+(b.span===null?'TBD':b.span+' ft'))),r.spec];
     case 'footings':return [r.level,r.axis,inches(r.length),size(r.base),size(r.width),size(r.depth),r.spec];
     case 'assemblies':return [r.name,inches(r.thickness),r.spec];
   }
 }
 
-function Schedules({coord,model,edit}){
+function Schedules({coord,model,edit,beams}){
   const [kind,choose]=useState('rooms');
-  const rows={...coord,assemblies:model.assemblies,footings:coord.foundation.footings}[kind];
+  const rows={...coord,members:model.members,assemblies:model.assemblies,footings:coord.foundation.footings}[kind];
   return <section className="hdSchedules">
     <div className="hdButtons">{Object.entries(schedules).map(([k,[name]])=>
       <button key={k} aria-pressed={kind===k} onClick={()=>choose(k)}>{name}</button>)}</div>
-    <p>Select an ID to edit its model object. Verify dimensions, rough openings and door handing before ordering.</p>
+    <p>Select an ID to edit its model object. {kind==='members'?
+      'Run is the modeled length. Confirm clear spans, end bearings, material and load cases separately.':
+      'Verify dimensions, rough openings and door handing before ordering.'}</p>
     <div className="hdTable" tabIndex={0} role="region" aria-label={schedules[kind][0]+' schedule'}>
       <table><thead><tr><th>ID</th>{schedules[kind][1].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{rows.map(r=><tr key={r.id}>
           <th><button onClick={()=>edit(kind==='rooms'?'spaces':kind,r)}>{r.id} <SquarePen/></button></th>
-          {values(kind,r).map((v,i)=><td key={i}>{v}</td>)}
+          {values(kind,r,beams).map((v,i)=><td key={i}>{v}</td>)}
         </tr>)}</tbody></table>
     </div>
     <small>{coord.limits} A signed gap can indicate stacked openings. Check sill and head heights.</small>
@@ -58,6 +63,7 @@ function Review({coord,report,go,reference,register}){
         {coord.issues.map(({code,id,message},i)=><p key={i}><b>{id||code}</b> {message}</p>)}
         <p>{coord.foundation.count} footing runs · {coord.foundation.incomplete} incomplete · {feet(coord.foundation.lengthIn)} total length</p>
         <p>{coord.framing.incomplete} of {coord.framing.count} framing rows need member sizes.</p>
+        {coord.porchSupport&&<p><b>Porch supports</b> · {coord.porchSupport.message}</p>}
         <small>Confirm bearing, reinforcement, foundation elevations and stair clearances. A modeled route does not establish egress.</small>
         <button className="textlink" onClick={()=>go('engineering')}>Engineering</button>
       </div>
@@ -146,7 +152,7 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
       <button aria-pressed={mode==='review'} onClick={()=>switchView('review')}>Construction review</button>
       <button aria-pressed={mode==='editor'} onClick={()=>switchView('editor')}><SquarePen/>Edit model</button>
     </div>
-    {mode==='editor'?cloneElement(editor,{focus,initialSheet:sheet.code}):mode==='schedules'?<Schedules {...{coord,model,edit}}/>:
+    {mode==='editor'?cloneElement(editor,{focus,initialSheet:sheet.code}):mode==='schedules'?<Schedules {...{coord,model,edit}} beams={d.work.engineering.beams}/>:
       mode==='review'?<Review {...{coord,report,go,reference}} register={()=>switchView('sheets','G002')}/>:
       mode==='wall'&&coord.openings.some(o=>o.id===opening)?<WallStudy key={hash} {...{coord,edit}} initial={opening} back={()=>setMode('plan')}/>:<div className="hdLayout">
       <div className="hdDrawing">

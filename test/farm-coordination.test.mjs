@@ -314,3 +314,62 @@ test('overlapping model runs and roof plates remain visible even when the footpr
   legacy.floors.find(f=>f.use==='Porch').id='PORCH';
   assert.equal(farmCoordination(legacy).galleryLinks,false);
 });
+
+test('an aligned header still needs space inside the wall, below the ceiling and under each roof profile',()=>{
+  const m=manor(),wall=find(m.members,'HOP49'),eave=find(m.members,'HOP51'),dormer=find(m.members,'HOP57');
+  Object.assign(wall,{width:8,depth:12});
+  Object.assign(eave,{width:8,depth:12});
+  Object.assign(dormer,{depth:6});
+  assert.deepEqual(farmCoordination(m).issues.map(i=>i.code),['footings']);
+  // Each adverse change is independent. The window itself still fits.
+  wall.width+=.125;
+  wall.depth+=.125;
+  eave.depth+=.125;
+  const review=farmCoordination(m);
+  assert.match(issue(review,'header-width',wall.id).message,/8\.125 in/);
+  assert.match(issue(review,'header-height',wall.id).message,/96\.125 in/);
+  assert.match(issue(review,'header-roof',wall.id).message,/R4/);
+  assert.match(issue(review,'header-roof',eave.id).message,/R3 at 84 in/);
+  assert.ok(!issue(review,'header-height',eave.id));
+  assert.ok(!issue(review,'header-roof',dormer.id));
+  assert.ok(!has(review,'header-alignment'));
+  // No stated width means only the axis can be checked.
+  eave.width=null;
+  assert.ok(!issue(farmCoordination(m),'header-roof',eave.id));
+  eave.depth=16;
+  assert.ok(issue(farmCoordination(m),'header-roof',eave.id));
+  // A roof that merely abuts the end of a header has no shared footprint.
+  const roof=find(m.roofs,'R4');
+  roof.y=wall.y+wall.length;
+  assert.ok(!issue(farmCoordination(m),'header-roof',wall.id));
+});
+
+test('porch runs are distinct from spans and full section edges can foul a sloping canopy',()=>{
+  for(const home of farmHouses){
+    const m=farmStarter(home).work.model;
+    const report=farmCoordination(m),support=report.porchSupport;
+    assert.equal(support.runIn,find(m.floors,'PORCH').w);
+    assert.equal(support.axisClearIn,find(m.roofs,'HOOD').shape==='Gable X'?7.5:6);
+    assert.match(support.message,/Clear spans and supports are unverified/);
+    assert.equal(report.approval,false);
+  }
+  const m=farmStarter(farmHouses.find(h=>h.id==='modern-farmhouse')).work.model;
+  const b=find(m.members,'BEAM');
+  assert.equal(farmCoordination(m).porchSupport.runIn,660);
+  // The axis is 6 inches in from the edge. A 4 inch section leaves
+  // only 4 inches of run to the eave at a pitch of 3 in 12.
+  Object.assign(b,{width:4,depth:7});
+  assert.ok(!has(farmCoordination(m),'porch-beam-height'));
+  b.depth=7.125;
+  assert.match(issue(farmCoordination(m),'porch-beam-height','BEAM').message,/97 in/);
+  b.width=null;
+  assert.ok(!has(farmCoordination(m),'porch-beam-height'));
+  b.depth=8;
+  assert.ok(has(farmCoordination(m),'porch-beam-height'));
+  b.y+=1;
+  assert.equal(farmCoordination(m).porchSupport,null);
+  const porch=find(m.floors,'PORCH');
+  porch.d=find(m.roofs,'HOOD').d=5;
+  b.y=porch.y-1;
+  assert.ok(has(farmCoordination(m),'porch-axis'));
+});

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {start,q,all,click,change,btn,aria,field,modal,close,settled,save,view,downloads,window} from './dom.mjs';
 import {setUser} from '../tests-runtime.mjs';
 import {farmHouses,farmStarter} from '../domain/farmHouses.js';
+import {applySchedule} from '../domain/scheduleInput.js';
 import {farmCoordination} from '../domain/farmCoordination.js';
 import {reviewSheets} from '../drawings/documents.js';
 import {basis} from '../domain/project.js';
@@ -314,4 +315,31 @@ test('only gallery models receive a design register and printed names remain pla
     const doc=new window.DOMParser().parseFromString(svg,'image/svg+xml');
     assert.equal(q('parsererror',doc),null);
   }
+});
+
+test('a sized beam has a distinct model run and case span, with section conflicts on screen and on the issue register',async()=>{
+  const house=farmStarter(farmHouses[1]);
+  const d=applySchedule(house,'beams','',{name:'Test',member:'BEAM',b:'4',h:'12',span:'10'},'S1');
+  const m=d.work.model,header=m.members[1];
+  Object.assign(header,{count:2,spacing:16});
+  const measure=applySchedule(d,'beams','',{name:'Test 2',member:'BEAM',dead:'10'},'S2');
+  await loadHouse(measure);
+  await choose('Schedules');
+  await choose('Framing');
+  const table=aria('Framing schedule'),rows=all('tbody tr',table);
+  assert.equal(rows.length,m.members.length);
+  const beam=all('td',rows[0]).map(c=>c.textContent);
+  assert.deepEqual(beam.slice(3,9),['156″','90″','4″ × 12″','1','—','B1 · 10 ft, B2 · TBD']);
+  assert.match(rows[1].textContent,/TBD × TBD/);
+  assert.match(rows[1].textContent,/16″/);
+  await click('BEAM',table);
+  assert.equal(collection(),'members');
+  assert.equal(object(),'BEAM');
+  await choose('Construction review');
+  assert.match(q('.hdChecks').textContent,/BEAM run 13 ft/);
+  assert.match(q('.hdChecks').textContent,/beam crosses HOOD/);
+  await choose('Open review register · G002');
+  const html=await download('Printable set','drawing-set.html','text/html');
+  assert.match(html,/BEAM run 13 ft/);
+  assert.match(html,/beam crosses HOOD/);
 });

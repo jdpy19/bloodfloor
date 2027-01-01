@@ -7,6 +7,10 @@
 .ogTotals span{color:#465f57;font-size:13px}
 .ogTotals b{display:block;color:#133d32;font-size:18px}
 .ogBody{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px}
+.ogCoverage{display:grid;grid-template-columns:minmax(90px,23%) minmax(0,1fr);align-items:center;gap:14px;margin-bottom:18px}
+.ogCoverage svg{height:112px;width:100%;border:1px solid #d6dfd9}
+.ogCoverage polygon{vector-effect:non-scaling-stroke}
+.ogCoverage polygon[fill="none"]{stroke-width:1.8}
 .ogPlan{width:100%;height:auto;max-height:290px;display:block;background:#f5f7f4;border:1px solid #d6dfd9;border-radius:8px}
 .ogPlan [data-grade]{cursor:pointer}
 .ogPlan [data-grade]:hover{stroke:#133d32;stroke-width:2}

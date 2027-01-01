@@ -110,3 +110,15 @@
 .farmAreas p+p{margin-top:8px}
 .farmAreas a{text-decoration:underline;color:inherit}
 @media(max-width:760px){.farmAreas>div{grid-template-columns:minmax(0,1fr);gap:10px}.farmAreas table{font-size:12px}}
+
+.corridorReview{color:#264a44;background:#f5faf8;border-color:#c6dad2;margin-top:-5px}
+.corridorReview>div{align-items:start;grid-template-columns:minmax(0,43%) minmax(0,1fr)}
+.corridorReview summary{color:#154c41}
+.corridorReview table{table-layout:fixed}
+.corridorReview th,.corridorReview td{border-color:#cfdfda;overflow-wrap:anywhere;vertical-align:middle}
+.corridorReview th:first-child,.corridorReview th:nth-child(2){width:13%}
+.corridorReview th:nth-child(5){width:29%}
+.corridorReview h3{margin:0 0 8px;font-size:15px}
+.corridorReview small{display:block;font-size:12px;margin-top:12px;line-height:1.45}
+.corridorReview .textlink{min-height:28px;min-width:26px;text-decoration:underline}
+@media(max-width:940px){.corridorReview>div{grid-template-columns:minmax(0,1fr)}}

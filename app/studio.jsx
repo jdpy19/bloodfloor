@@ -22,7 +22,7 @@ import {Projects,PlanBar,rootProjects} from './projects';
 import {developmentProject,validateStoredProject,linkedHouses} from '../domain/developmentProject.js';
 import {emptyDevelopment,sampleDevelopment} from '../domain/development.js';
 import {farmHouses,farmHouse,farmStarter} from '../domain/farmHouses.js';
-import {bakerJamesFarm,farmPlacement,isFarmLot} from '../domain/bakerJamesFarm.js';
+import {bakerJamesFarm,farmStudyPlacement,isFarmLot} from '../domain/bakerJamesFarm.js';
 import {coord,currentModel,withCoord} from '../domain/contract.js';
 import {previewProposal} from '../domain/proposals.js';
 import {checkProject,publicReview} from '../domain/review.js';
@@ -275,7 +275,7 @@ export default function Studio(){
       starter(title.length<=90?title:lot.name+' · '+id.slice(0,6),false);
     Object.assign(home.p,parcelPatch(developmentParcel(lot.points),home.p));
     if(design){
-      Object.assign(home.p,farmPlacement(lot,home.p));
+      Object.assign(home.p,farmStudyPlacement(lot,home.p));
       home.location='Baker James Farm · Noblesville, IN';
     }else home.p.risers=16;
     return {id,home:validate(home)};

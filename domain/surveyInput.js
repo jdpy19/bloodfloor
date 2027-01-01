@@ -83,36 +83,11 @@ function boundary(d,target,raw,source){
   checkInputs(next.p);
   const engineering={...e,boundary:{...e.boundary,...origin,source,name:e.boundary.name||'Survey control'}};
   const model=coord(d).model;
-  const {site}=engineeringReport(engineering,next.p,model?modelReport(model).footprint:undefined);
+  const {site,summary}=engineeringReport(engineering,next.p,model?modelReport(model).footprint:undefined,model,true);
   requireInput(site.valid,'Check the survey ring for crossings, repeated corners or zero area.');
   requireInput(site.fits,'The existing house placement does not fit inside this boundary. Review the building offsets first.');
+  requireInput(!summary.earthworkHold,summary.earthworkHold);
   return withCoord(next,{engineering});
-}
-
-// The Blood worksheet checks triangle area, overlap and volumes. A survey
-// mesh also needs a single elevation pair at each shared horizontal position.
-// Do not interpolate a hanging vertex into a neighboring triangle edge.
-function checkSeams(rows){
-  const nodes=new Map(),edges=[];
-  for(const row of rows){
-    const vertices=['A','B','C'].map(key=>{
-      const x=row['x'+key],y=row['y'+key],z=row['z'+key],f=row['f'+key];
-      requireInput([x,y,z,f].every(Number.isFinite)&&units(x)/1000===x&&units(y)/1000===y,
-        'Complete existing grade rows and use horizontal coordinates on the 0.001 ft grid.');
-      const id=x+','+y,old=nodes.get(id);
-      requireInput(!old||old.z===z&&old.f===f,'Shared vertices must have identical existing and finished elevations.');
-      // Products near the worksheet extremes can exceed 2^53.
-      const node={x:BigInt(units(x)),y:BigInt(units(y)),z,f};
-      nodes.set(id,node);
-      return node;
-    });
-    for(const [i,a] of vertices.entries())edges.push([a,vertices[(i+1)%3]]);
-  }
-  for(const [a,b] of edges)for(const p of nodes.values()){
-    const dx=b.x-a.x,dy=b.y-a.y,u=p.x-a.x,v=p.y-a.y;
-    if(u*dy===v*dx&&u*(u-dx)+v*(v-dy)<0n)
-      throw Error('Split adjoining triangle edges at each shared vertex.');
-  }
 }
 
 function grades(d,target,raw,source){
@@ -134,9 +109,9 @@ function grades(d,target,raw,source){
       Object.assign(row,{['x'+key]:x,['y'+key]:y,['z'+key]:z,['f'+key]:f});
     }
   }
-  const report=engineeringReport(engineering,d.p);
+  const report=engineeringReport(engineering,d.p,undefined,undefined,true);
+  requireInput(!report.summary.earthworkHold,report.summary.earthworkHold);
   requireInput(report.summary.earthwork,'Check all grade rows for missing levels, zero area and overlapping triangles.');
-  checkSeams(engineering.grades);
   return withCoord(d,{engineering});
 }
 

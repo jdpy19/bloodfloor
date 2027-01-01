@@ -3,6 +3,7 @@
 // not measured pad elevations or a survey of the proposed build.
 import terrain from './farmTerrain.json' with {type:'json'};
 import {farmDrives,farmEnvelopes,isFarmLot} from './bakerJamesFarm.js';
+import {routeGap} from './farmAccess.js';
 import {analyzeFeature} from './developmentAnalysis.js';
 import {engineeringReport,engineeringSchema,seedEngineering} from './engineering.js';
 import {checkInputs} from './project.js';
@@ -256,6 +257,12 @@ function study(lot,pad,grid,outline,lattice,includesCell,label,outlines,parts=ou
   if(parts){
     result.gaps=sectionGaps(parts,profile,run,start,end);
     result.driveConflict=conflicts(lot,parts);
+    const drive=farmDrives[lot.id];
+    result.driveGap=routeGap(drive,parts);
+    const [from,to]=drive.map(([x,y])=>elevation(grid,x,y));
+    // Ground along the original line is separate from a proposed driveway.
+    const approach=analyzeFeature({kind:'grade',points:drive,startZ:from,endZ:to});
+    result.approach={from,to,run:approach.length,slope:approach.slope};
   }
   if(outlines)result.outlines=outlines;
   return result;

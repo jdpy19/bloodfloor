@@ -377,3 +377,55 @@ test('custom drawings freeze template exports and AI edits retain current buildi
   await click('AI workspace');
   assert.deepEqual(JSON.parse(aria('JSON input').value).changes,{x:85});
 });
+
+test('service review distinguishes a recorded case from a passing comparison on a changed design',async t=>{
+  const {createRoot}=await import('react-dom/client');
+  const {createElement}=await import('react');
+  const {default:Editor}=await import('../app/engineering.jsx');
+  const {prepareInput}=await import('../domain/inputReview.js');
+  const {projectDay}=await import('../domain/project.js');
+  const {draft}=await prepareInput(starter(),{kind:'power',target:'',document:'Services',sheet:'E101',edition:'A',page:2,
+    method:'manual',digest:null,file:null,checked:projectDay(),reviewer:'Reviewer',
+    values:{name:'Panel',volts:'240',va:'4800',amps:'25',distance:'100',resistance:'0.2',drop:'3'}});
+  const node=document.createElement('div');
+  document.body.append(node);
+  const root=createRoot(node);
+  t.after(async()=>{await turn(()=>root.unmount());node.remove()});
+  const reports=[];
+  const render=project=>turn(()=>{
+    const data=project.work.engineering,report=engineeringReport(data,project.p);
+    root.render(createElement(Editor,{tab:'engineering',project,data,report,
+      download:(_,s)=>reports.push(JSON.parse(s))}));
+  });
+  const strip=()=>aria('Service coordination')?.textContent;
+  await render(draft);
+  await worksheet('power');
+  await until(()=>strip()?.includes('E1 · Matches draft · E101 · A · p. 2'));
+  assert.match(strip(),/Water supply · No cases/);
+  await click('Private report');
+  assert.equal(reports[0].analysis.results.E1.state,'pass');
+  assert.equal(reports[0].serviceSources[0].status,'Matches draft');
+
+  // Let one draft's digest resolve after another draft has superseded it.
+  const delayed=Promise.withResolvers(),digest=crypto.subtle.digest.bind(crypto.subtle);
+  t.mock.method(crypto.subtle,'digest',(...args)=>delayed.promise.then(()=>digest(...args)),{times:1});
+  const moved=structuredClone(draft);
+  moved.p.x++;
+  await render(moved);
+  assert.equal(strip(),undefined);
+  await click('Private report');
+  await until(()=>reports.length===2);
+  assert.equal(reports[1].serviceSources[0].status,'Recheck');
+  assert.equal(reports[1].analysis.results.E1.state,'pass');
+  await render(draft);
+  await until(()=>strip()?.includes('Matches draft'));
+  delayed.resolve();
+  await turn();
+  await render(moved);
+  await until(()=>strip()?.includes('E1 · Recheck'));
+  assert.match(strip(),/Electrical · 1 to review/);
+  const manual=structuredClone(draft);
+  delete manual.inputs;
+  await render(manual);
+  await until(()=>strip()?.includes('E1 · No source record'));
+});

@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createElement,StrictMode} from 'react';
 import {q,all,click,change,field,turn,until} from './dom.mjs';
+import {coord,currentModel} from '../domain/contract.js';
+import {modelReport} from '../domain/model.js';
+import {engineeringReport} from '../domain/engineering.js';
+import {farmStarter,farmHouses} from '../domain/farmHouses.js';
 import {projectDay,starter} from '../domain/project.js';
 import {prepareInput} from '../domain/inputReview.js';
 
@@ -15,12 +19,15 @@ const check=()=>until(()=>note()&&!note().includes('Comparing'));
 function mount(t){
   const root=createRoot(q('#root'));
   t.after(()=>turn(()=>root.unmount()));
-  return d=>turn(()=>root.render(createElement(StrictMode,null,createElement(ObservedGrades,{d}))));
+  return d=>{
+    const m=currentModel(d),report=engineeringReport(coord(d).engineering,d.p,modelReport(m).footprint,m,true);
+    return turn(()=>root.render(createElement(StrictMode,null,createElement(ObservedGrades,{d,report}))));
+  };
 }
 const add=async(d,kind,values,target='')=>(await prepareInput(d,{kind,target,values,
   document:'Survey source',sheet:'C101',page:1,edition:'B',checked:projectDay(),
   reviewer:'Test reader',file:null,digest:null,method:'manual'})).draft;
-const boundary=()=>add(starter(),'boundary',{grid:'Test grid · ft',datum:'BM7 · local datum',east:'1000',north:'5000',
+const boundary=(d=starter())=>add(d,'boundary',{grid:'Test grid · ft',datum:'BM7 · local datum',east:'1000',north:'5000',
   points:'1000 5000\n1200 5000\n1200 4800\n1000 4800'});
 const fill='1000 5000 800 801\n1018 5000 800 801\n1000 4988 800 801';
 const mixed='1018 4988 800 799\n1018 5000 800 801\n1000 4988 800 801';
@@ -36,6 +43,8 @@ test('only a recorded grade source opens the study, with actual plan geometry, d
   await render(d);
   await check();
   assert.match(note(),/match the recorded inputs/);
+  assert.match(q('.ogCoverage').textContent,/108 of 40,000 ft² mapped/);
+  assert.match(q('.ogCoverage').textContent,/Unmapped area ≈ 39,892 ft²/);
   assert.match(panel().textContent,/BM7 · local datum/);
   assert.match(panel().textContent,/Origin E 1,000 ft · N 5,000 ft/);
   assert.match(panel().textContent,/C101 · B · p. 1/);
@@ -110,4 +119,30 @@ test('dense meshes keep each triangle selectable without colliding labels',async
   await change(select(),'G120');
   assert.match(select().selectedOptions[0].textContent,/G120 · Cut/);
   assert.match(q('caption',panel()).textContent,/G120/);
+});
+
+test('the civil inset uses actual building plates and withholds conflicted quantities after worksheet edits',async t=>{
+  const render=mount(t);
+  const d=await add(await boundary(farmStarter(farmHouses[0])),'grades',{points:fill+'\n'+mixed});
+  await render(d);
+  await check();
+  const parts=q('.ogCoverage svg');
+  assert.equal(all('polygon[fill="none"]',parts).length,modelReport(d.work.model).footprint.length);
+  assert.match(q('.ogCoverage').textContent,/216 of 40,000 ft²/);
+  const moved=structuredClone(d);
+  moved.p.x=190;
+  await render(moved);
+  await check();
+  assert.match(q('.ogCoverage').textContent,/Check building placement/);
+  const drift=structuredClone(d);
+  drift.p.points[2][0]=199.5;
+  await render(drift);
+  await check();
+  assert.match(note(),/Recheck/);
+  const broken=structuredClone(d);
+  broken.work.engineering.grades[0].zB=800.1;
+  await render(broken);
+  assert.equal(q('.ogTotals'),null);
+  assert.equal(map(),null);
+  assert.match(panel().textContent,/Shared vertices.*G1 and G2/);
 });

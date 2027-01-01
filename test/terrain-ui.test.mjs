@@ -5,7 +5,8 @@ import {setUser} from '../tests-runtime.mjs';
 import {bakerJamesFarm,farmPlacement} from '../domain/bakerJamesFarm.js';
 import {farmStarter,farmHouse} from '../domain/farmHouses.js';
 import {developmentProject} from '../domain/developmentProject.js';
-import {starter} from '../domain/project.js';
+import {starter,projectDay} from '../domain/project.js';
+import {prepareInput} from '../domain/inputReview.js';
 import {readParcel} from '../drawings/plot.js';
 
 const id=()=>new URL(location.href).searchParams.get('project');
@@ -33,6 +34,9 @@ test('the parent and linked house share actual plate geometry, trial pads and sa
   assert.equal(all('.devDrawing .terrainLayer path[vector-effect]').length,173);
   assert.equal(new Set(all('.lotPhoto').map(img=>img.src)).size,7);
   assert.equal(new Set(all('.placedHome').map(el=>el.dataset.feature)).size,7);
+  assert.match(q('.corridorReview').textContent,/7 of 7 footprints checked · 0 with route contact/);
+  assert.match(q('.corridorReview').textContent,/12 of 12 routes lack/);
+  assert.match(q('.corridorReview').textContent,/28.2.*26.6/);
   const initialPlates=plates().map(points);
   assert.ok(Math.abs(area(plates())-2941)<1e-6);
   await click('Site plan');
@@ -41,27 +45,24 @@ test('the parent and linked house share actual plate geometry, trial pads and sa
   await click('Topography');
   await change(aria('Find a lot or utility'),'Brick Manor');
   assert.equal(all('.devIndex button').length,1);
-  await click(/^Lot 2/,q('.devIndex'));
+  await click(q('.corridorReview summary'));
+  await click(aria('Inspect H1 siting'));
+  assert.equal(q('.corridorReview').open,false);
   assert.equal(q('.homeStudy').getAttribute('src'),'/brick-manor.webp');
-  assert.match(q('.terrainStudy').textContent,/5\.2 ft rise/);
+  assert.match(q('.terrainStudy').textContent,/4\.8 ft rise/);
   assert.match(q('.terrainStudy h4').textContent,/2,941 ft²/);
-  assert.deepEqual(volumes(),[89,50]);
+  assert.deepEqual(volumes(),[57,38]);
+  assert.match(q('.driveReview').textContent,/28\.2 ft.*1\.7% average.*-1\.5 ft/);
   assert.deepEqual(all('.sectionMap > polygon').map(points),initialPlates);
-  // The section crosses eight feet of yard. Keep continuous ground, but
-  // end the pad and its cut/fill shading at the footprint boundary.
-  const gap=q('.gradeProfile mask rect[fill="black"]');
-  assert.ok(Math.abs(Number(gap.getAttribute('width'))-236*8/70)<1e-6);
-  assert.equal(q('.gradeProfile polygon').getAttribute('mask'),q('.gradeProfile path').getAttribute('mask'));
-  assert.equal(q('.gradeProfile polyline').hasAttribute('mask'),false);
   await change(slider(),slider().max);
   assert.equal(volumes()[0],0);
   assert.ok(volumes()[1]>50);
   await click('Reset',q('.terrainStudy'));
-  assert.deepEqual(volumes(),[89,50]);
+  assert.deepEqual(volumes(),[57,38]);
   await change(slider(),slider().min);
   assert.equal(volumes()[1],0);
   assert.ok(volumes()[0]>89);
-  await change(slider(),'802.5');
+  await change(slider(),'800.9');
   assert.match(q('.planStatus').textContent,/Revision 1/);
   await click('Set lot pad');
   assert.match(q('.planStatus').textContent,/Unsaved/);
@@ -69,24 +70,24 @@ test('the parent and linked house share actual plate geometry, trial pads and sa
   assert.equal(initial.data.development.features[1].padZ,null);
   await save('Trial pad on H1 only');
   const revised=await read(parent);
-  assert.equal(revised.data.development.features[1].padZ,802.5);
+  assert.equal(revised.data.development.features[1].padZ,800.9);
   assert.equal(revised.data.development.features[2].padZ,null);
   await click('Clear selection');
   await change(aria('Find a lot or utility'),'');
   await click(/^Lot 3/,q('.devIndex'));
-  assert.equal(slider().value,'801.6');
-  assert.match(q('.terrainStudy').textContent,/0\.8 ft rise/);
-  assert.deepEqual(volumes(),[8,6]);
+  assert.equal(slider().value,'801.3');
+  assert.match(q('.terrainStudy').textContent,/0\.7 ft rise/);
+  assert.deepEqual(volumes(),[7,7]);
   await click('Clear selection');
   await click(/^Lot 2/,q('.devIndex'));
-  assert.deepEqual(volumes(),[59,84]);
+  assert.deepEqual(volumes(),[30,76]);
   await click('Open home');
   await until(()=>q('.housePath'));
   await settled();
   const home=id(),before=await read(home);
   await click('Terrain');
-  assert.equal(slider().value,'802.5');
-  assert.deepEqual(volumes(),[59,84]);
+  assert.equal(slider().value,'800.9');
+  assert.deepEqual(volumes(),[30,76]);
   assert.deepEqual(all('.sectionMap > polygon').map(points),initialPlates);
   assert.ok(q('.sectionMap .terrainLayer'));
   const regions=color=>all('.gradeMesh polygon[fill="'+color+'"]').length;
@@ -101,8 +102,8 @@ test('the parent and linked house share actual plate geometry, trial pads and sa
   assert.deepEqual([regions(cut),regions(fill)],[0,102]);
   await change(slider(),slider().min);
   assert.deepEqual([regions(cut),regions(fill)],[102,0]);
-  await change(slider(),'801.9');
-  assert.deepEqual(volumes(),[89,50]);
+  await change(slider(),'800.3');
+  assert.deepEqual(volumes(),[57,38]);
   assert.deepEqual(await read(home),before);
   await view('House plans');
   await click('Edit model',q('.houseDesk'));
@@ -113,9 +114,9 @@ test('the parent and linked house share actual plate geometry, trial pads and sa
   await click('Apply changes',panel());
   await settled();
   await click('Terrain');
-  assert.equal(slider().value,'802.5');
+  assert.equal(slider().value,'800.9');
   assert.match(q('.terrainStudy h4').textContent,/2,954 ft²/);
-  assert.deepEqual(volumes(),[59,85]);
+  assert.deepEqual(volumes(),[30,76]);
   const resized=all('.sectionMap > polygon').map(points);
   assert.deepEqual(await read(home),before);
   await save('Extend Brick Manor porch by one foot');
@@ -127,7 +128,7 @@ test('the parent and linked house share actual plate geometry, trial pads and sa
   await until(()=>plates().length===6&&q('.terrainStudy'));
   assert.equal(id(),parent);
   assert.match(q('.devHome').textContent,/Revision 2/);
-  assert.deepEqual(volumes(),[59,85]);
+  assert.deepEqual(volumes(),[30,76]);
   assert.deepEqual(plates().map(points),resized);
   assert.deepEqual(all('.sectionMap > polygon').map(points),resized);
   assert.ok(Math.abs(area(plates())-2954)<1e-6);
@@ -240,6 +241,14 @@ test('the selected house exposes drive conflicts, trial sensitivity and hand-ent
   await start('','',{user,project:parent});
   await until(()=>plates().length===6);
   await click(/^Lot 2/,q('.devIndex'));
+  // The section crosses eight feet of yard. Keep continuous ground, but
+  // end the pad and its cut/fill shading at the footprint boundary.
+  const gap=q('.gradeProfile mask rect[fill="black"]');
+  assert.ok(Math.abs(Number(gap.getAttribute('width'))-236*8/70)<1e-6);
+  assert.equal(q('.gradeProfile polygon').getAttribute('mask'),q('.gradeProfile path').getAttribute('mask'));
+  assert.equal(q('.gradeProfile polyline').hasAttribute('mask'),false);
+  assert.match(q('.corridorReview').textContent,/1 of 7 footprints checked · 1 with route contact/);
+  assert.match(q('.corridorReview').textContent,/Drive, H1 lateral/);
   assert.match(q('.driveReview').textContent,/Drive ends inside footprint.*1,608 ft².*without rotating to face the drive/);
   assert.match(q('.gradeVolumes').textContent,/Max 3\.1 ft.*Max 2\.1 ft/);
   assert.deepEqual(all('.gradeTrials tbody tr').map(row=>all('td',row).map(e=>e.textContent)),
@@ -266,4 +275,57 @@ test('an offset house without an endpoint conflict retains the drive review',asy
   await until(()=>plates().length===6);
   await click(/^Lot 2/,q('.devIndex'));
   assert.match(q('.driveReview').textContent,/Verify drive connection/);
+});
+
+test('the terrain detail identifies a crossing route and withholds a grade when the road sample is absent',async t=>{
+  const {terrain}=await import('../domain/farmGrade.js');
+  const {farmDrives}=await import('../domain/bakerJamesFarm.js');
+  const plan=bakerJamesFarm(),lot=plan.features[1],home=farmStarter(farmHouse(lot.id));
+  const [x,y]=farmDrives.H1[0],g=terrain.grid;
+  const i=Math.floor((y-g.y)/g.step)*g.cols+Math.floor((x-g.x)/g.step);
+  const z=g.z[i];
+  const user=crypto.randomUUID();
+  setUser(user);
+  Object.assign(home.p,readParcel(JSON.stringify(lot.points)),farmPlacement(lot,home.p));
+  home.p.y-=45;
+  lot.project=await seed(home);
+  const parent=await seed(developmentProject(plan));
+  await start('','',{user,project:parent});
+  await until(()=>plates().length===6);
+  await click(/^Lot 2/,q('.devIndex'));
+  assert.match(q('.driveReview').textContent,/Drive touches or crosses/);
+  await click('Clear selection');
+  t.after(()=>{g.z[i]=z});
+  g.z[i]=null;
+  await click(/^Lot 2/,q('.devIndex'));
+  assert.match(q('.driveReview').textContent,/profile unavailable/);
+});
+
+test('even a matching survey shape does not place a surveyed house on the demonstration surface',async()=>{
+  const user=crypto.randomUUID();
+  setUser(user);
+  const plan=bakerJamesFarm(),lot=plan.features[1],home=farmStarter(farmHouse(lot.id));
+  const parcel=readParcel(JSON.stringify(lot.points));
+  Object.assign(home.p,parcel,farmPlacement(lot,home.p));
+  const points=parcel.points.map(([x,y])=>(1000+x).toFixed(3)+' '+(5000-y).toFixed(3)).join('\n');
+  const {draft}=await prepareInput(home,{kind:'boundary',target:'',document:'Survey',sheet:'S0',edition:'A',page:1,
+    method:'manual',reviewer:'Test',checked:projectDay(),digest:null,file:null,
+    values:{grid:'Test grid ft',datum:'Test benchmark',east:'1000',north:'5000',points}});
+  lot.project=await seed(draft);
+  const parent=await seed(developmentProject(plan));
+  await start('','',{user,project:parent});
+  await click(/^Lot 2/,q('.devIndex'));
+  await until(()=>q('.devEditor')?.textContent.includes('House survey on file'));
+  assert.equal(plates().length,0);
+  assert.match(q('.corridorReview').textContent,/0 of 7 footprints checked/);
+});
+
+test('the H4 source tie is east of the shared lot line and within the H5 gross boundary',()=>{
+  const f=bakerJamesFarm().features;
+  const [x,y]=f.find(r=>r.id==='lateral-H4').points.at(-1);
+  const west=Math.max(...f.find(r=>r.id==='H4').points.map(p=>p[0]));
+  const h5=f.find(r=>r.id==='H5').points;
+  assert.equal(west,Math.min(...h5.map(p=>p[0])));
+  assert.equal((x-west).toFixed(2),'3.22');
+  assert.ok(x<Math.max(...h5.map(p=>p[0]))&&y>-200.403&&y<168.903);
 });

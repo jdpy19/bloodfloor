@@ -2,7 +2,7 @@
 // unknown. Numerical limits, relationships and calculations stay in Blood.
 import {coord,currentModel,withCoord} from './contract.js';
 import {patchModel} from './model.js';
-import {addEngineeringRow,engineeringDraft,engineeringSchema,validateEngineering} from './engineering.js';
+import {addEngineeringRow,checkTransfers,loadPath,engineeringDraft,engineeringSchema,validateEngineering} from './engineering.js';
 
 const modelKinds=['members','footings'];
 const worksheetKinds=['beams','thermal','power','water','utilities'];
@@ -16,13 +16,16 @@ function rows(d,kind){
   return coord(d).engineering[kind];
 }
 
-// Snapshot the target and linked geometry so later edits or removal are
-// visible against the reviewed entry. A worksheet ID is local to its kind.
+// An upstream edit can change a reaction without touching the receiving
+// row. Keep the original stamp shape for cases with no transfer. Older
+// entries lacking the upstream snapshot will require another comparison.
 export function scheduleSnapshot(d,kind,target){
-  const row=rows(d,kind).find(r=>r.id===target);
+  const list=rows(d,kind),row=list.find(r=>r.id===target);
   if(!row)return null;
-  const member=row.member?currentModel(d).members.find(m=>m.id===row.member)??null:null;
-  return structuredClone({row,member});
+  const section=row=>({row,member:row.member?currentModel(d).members.find(m=>m.id===row.member)??null:null});
+  const snapshot=section(row);
+  if(kind==='beams'&&row.from)snapshot.upstream=loadPath(list,row).slice(1).map(section);
+  return structuredClone(snapshot);
 }
 
 function checkFields(raw,keys){
@@ -83,9 +86,12 @@ function worksheet(d,kind,target,raw,source){
     }
   }
   requireValue(entered,'Enter at least one measured or design value.');
-  requireValue(!e[kind].some(other=>keys.every(k=>row[k]===(other[k]===undefined?'':other[k]))),
+  // A revised calculation can confirm the same values on the same row.
+  // Still refuse a second copy of that row under another identifier.
+  requireValue(!e[kind].some(other=>other.id!==target&&keys.every(k=>row[k]===(other[k]===undefined?'':other[k]))),
     'An identical row is already in the schedule.');
   const engineering=validateEngineering({...next,[kind]:next[kind].map(r=>r===old?row:r)});
+  if(kind==='beams')checkTransfers(engineering.beams,row.id);
   const updated=withCoord(d,{engineering});
   return row.member?linkBeam(updated,row):updated;
 }
@@ -101,6 +107,6 @@ export function applySchedule(d,kind,target,raw,source){
   const keys=kind==='members'?['width','depth']:['width','depth','base'];
   checkFields(raw,keys);
   const changes=Object.fromEntries(keys.map(k=>[k,decimal(raw[k]??'',k)]));
-  requireValue(keys.some(k=>changes[k]!==item[k]),'These dimensions are already in the model.');
+  // A source can also document a dimension already in the draft.
   return size(d,kind,target,changes);
 }

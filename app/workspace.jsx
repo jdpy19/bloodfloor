@@ -121,9 +121,9 @@ export default function Workspace({tab,page,setPage,lot,d,hash,r,edit,go,locked,
     code:<Code {...{d,r,hash,edit,go,download,locked,lock}}/>,
     model:reference?<HouseDesk {...{d,reference,editor,identity,page,setPage,open,go,download,lot}} report={r}/>:editor,
     engineering:<>
-      {tab==='civil'&&<ObservedGrades d={d}/>}
+      {tab==='civil'&&<ObservedGrades d={d} report={r.eng}/>}
       {tab==='civil'&&!observed&&lot&&isFarmLot(lot)&&<TerrainStudy lot={lot} house={d.p} model={w.model}/>}
-      <EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/></>,
+      <EngineeringEditor project={d} model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/></>,
     asbuilt:<AsBuilt key={hash} model={m} field={w.field} hash={hash} onChange={on('field')} locked={locked}/>,
     exchange:<Exchange key={hash+rev} {...{r,w,hash,project,rev,dirty,download}} commit={on('field')}/>,
     field:<FieldEditor key={tab} context={r.code&&{

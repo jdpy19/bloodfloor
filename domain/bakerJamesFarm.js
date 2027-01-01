@@ -64,6 +64,17 @@ export function farmPlacement(lot,p){
   return {x:offset(0,p.width),y:offset(1,p.depth)};
 }
 
+// BF-DEVELOPMENT. Proposed east/south translations (ft) from the original
+// envelope centers. Use only for new linked studies. The design comparison
+// in docs/SITE-REVIEW.md lists the tradeoffs. Never move an existing revision.
+const offsets={F:[-40,-5],H1:[-20,35],H2:[4,25],H3:[26,14],H4:[-26,24],H5:[-47,17],H6:[25,43]};
+export function farmStudyPlacement(lot,p){
+  if(!isFarmLot(lot))return {};
+  const {x,y}=farmPlacement(lot,p);
+  const [east,south]=offsets[lot.id];
+  return {x:Math.round((x+east)*1000)/1000,y:Math.round((y+south)*1000)/1000};
+}
+
 const approach=[[1168.146,-1105.849],[1085.845,-1104.791],[841.394,-638.886],[604.327,-574.188],[355.448,-567.314]];
 const roadLoop=[[355.448,-567.314],[89.185,-566.148],[-228.942,-506.885],[-221.651,-130.733],
   [-105.372,-3.92],[241.951,0.35],[397.681,-139.228],[396.408,-457.531],[355.448,-567.314]];
