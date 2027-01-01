@@ -1,6 +1,7 @@
 import {blood,text,vector,vectors,revisionDiff} from './blood.js';
 import {fieldDay as projectDay} from './field.js';
-import {designExtension,validateCoord,codeVersion} from './contract.js';
+import {canonical,designExtension,validateCoord,codeVersion} from './contract.js';
+import {validateDevelopment} from './development.js';
 // Public interchange contract. Inputs contain decisions and observations, never verdicts.
 export const version='fieldwork/1';
 export {projectDay};
@@ -65,7 +66,9 @@ export function checkInputs(p){
 export function validate(d) {
   const has=Object.hasOwn(d??{},'work');
   const located=Object.hasOwn(d??{},'site');
-  exact(d,[...Object.keys(starter()),...(has?['work']:[]),...(located?['site']:[])]);
+  const planned=Object.hasOwn(d??{},'development');
+  exact(d,[...Object.keys(starter()),...(has?['work']:[]),...(located?['site']:[]),...(planned?['development']:[])]);
+  if(planned)validateDevelopment(d.development);
   if(located){
     exact(d.site,['latitude','longitude']);
     assert(blood().site_valid(numeric(d.site.latitude),numeric(d.site.longitude)),'Invalid house coordinates');
@@ -123,7 +126,10 @@ const dimensions=d=>Object.fromEntries(Object.keys(fields).map(k=>[k,d.p[k]]));
 export const delta=(a,b)=>revisionDiff(0,dimensions(a),dimensions(b));
 export function designKey(d){
   // Exact canonical design data, retained in history. Compare its digest to each record.
-  return JSON.stringify([policy,d.name,d.location,d.jurisdiction,d.notes,Object.keys(defaults).map(k=>d.p[k]),designExtension(d),...(d.site?[d.site.latitude,d.site.longitude]:[])]);
+  // BF-DEVELOPMENT. Omit absent plans to preserve earlier design references.
+  // Changing a lot link changes this plan, not the separate home's records.
+  return JSON.stringify([policy,d.name,d.location,d.jurisdiction,d.notes,Object.keys(defaults).map(k=>d.p[k]),
+    designExtension(d),...(d.site?[d.site.latitude,d.site.longitude]:[]),...(d.development?[canonical(d.development)]:[])]);
 }
 export async function digest(bytes){
   const value=await crypto.subtle.digest('SHA-256',bytes);

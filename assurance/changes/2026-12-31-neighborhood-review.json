@@ -1,0 +1,14 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": ["assurance/decisions.mjs"],
+    "reason": "Record how the neighborhood view handles sample data, missing home projects, copied corners and saved models.",
+    "tests": ["test/assurance.test.mjs"]
+  },
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["app/development.jsx", "app/development.css", "app/development-editor.jsx", "app/studio.jsx"],
+    "reason": "Keep parcel labels within their boundaries, distinguish missing links and show sample data after copying. Keep incomplete points out of previews, fit pending coordinates and isolate renaming. Preserve grid precision on transfer and open the current building model after a home edit.",
+    "tests": ["test/development-parcel.test.mjs", "test/development-ui.test.mjs", "test/development-editor.test.mjs", "test/qa/browser.mjs"]
+  }
+]

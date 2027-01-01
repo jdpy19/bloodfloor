@@ -8,7 +8,7 @@ import {runCli} from './work-cli.mjs';
 import {starter,basis,validate,policy} from './domain/project.js';
 import {coord,categories,currentModel} from './domain/contract.js';
 import {resolveSite,permitRevision,permitProfile} from './domain/site.js';
-import {checkProject,publicReview,permitReview} from './domain/review.js';
+import {checkProject,publicReview,permitReview,officeFor} from './domain/review.js';
 import {describe} from './domain/blood.js';
 import {load} from './domain/verify.js';
 import {regulations} from './domain/standards.js';
@@ -145,6 +145,31 @@ test('the same private checklist and trigger badges render through the Blood vie
   assert.match(rendered,/Private permit file/);
   assert.match(rendered,/Record reference/);
   assert.match(rendered,/Printable checklist/);
+});
+
+test('a mapped office needs both a source and a document list, even with a known name',async()=>{
+  const d=make();
+  const profile=permitProfile(resolveSite(d));
+  const office=partial=>officeFor(d.jurisdiction,verify.blood,partial);
+  assert.ok(profile.link&&profile.types.length);
+  assert.equal(office(profile),profile);
+  assert.equal(office({...profile,link:''}),undefined);
+  assert.equal(office({...profile,types:[]}),undefined);
+  assert.equal(office(undefined),undefined);
+  const unlocated={...starter(),jurisdiction:d.jurisdiction};
+  const review=permitReview(unlocated,await basis(unlocated));
+  assert.equal(review.office,undefined);
+  assert.equal(review.permits,undefined);
+  assert.deepEqual(review.rows,[]);
+});
+
+test('a legacy project without a plan register shows missing documents for the selected office',async()=>{
+  const legacy={...starter(),jurisdiction:'City of Noblesville'};
+  const review=permitReview(legacy,await basis(legacy));
+  assert.ok(review.rows.length>0);
+  assert.deepEqual(review.rows.map(row=>row.key),review.office.types);
+  assert.ok(review.rows.every(row=>!row.sheet&&!row.include));
+  assert.equal(review.permits,undefined);
 });
 
 test('redacted agent review cannot activate a mapped permit office without a pin',async()=>{

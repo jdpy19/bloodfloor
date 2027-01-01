@@ -1,0 +1,72 @@
+.devEditor {
+  padding: 16px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.devEditor .devEditHead, .devEditor .devEditActions, .devEditor dl>div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.devEditHead span {
+  color: var(--green);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 1.1px;
+  font-weight: 700;
+}
+.devEditor h3 { font-size: 19px; margin: 0; line-height: 1.25; }
+.devEditor dl { border-block: 1px solid var(--line); margin: 12px 0; padding: 6px 0; }
+.devEditor dl>div { font-size: 13px; gap: 14px; padding-block: 5px; }
+.devEditor dt, .devEditor small { color: #51645f; }
+.devEditor dd { margin: 0; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.devEditor small { display: block; line-height: 1.5; }
+.devEditor .devHome {
+  display: grid;
+  gap: 3px;
+  margin-top: 14px;
+  background: var(--fog);
+  border-radius: 9px;
+  padding: 13px;
+}
+.devHome button { margin-top: 7px; }
+.devEditor .devNote { white-space: pre-wrap; font-size: 13px; margin: 15px 0 0; }
+.devEditor .devMissing, .devEditor .devRemove {
+  margin: 14px 0 0;
+  border-left: 3px solid #bd5b2a;
+  color: #813610;
+  padding: 8px 10px;
+  font-size: 13px;
+  background: #fff5ec;
+}
+.devEditor .devEditActions { margin-top: 15px; flex-wrap: wrap; }
+.devEditor .devEditActions button { white-space: normal; }
+.devEditor .devEditActions .icon, .devEditor .devRemove .plain { color: #933f1b; }
+.devEditor .devRemove .plain { padding-inline: 0; }
+.devEditor form { display: flex; flex-direction: column; gap: 12px; }
+.devEditor label, .devEditor legend { font-size: 13px; font-weight: 630; }
+.devEditor .control { margin-top: 5px; min-width: 0; display: block; text-overflow: ellipsis; }
+.devEditor .control:focus-visible, .devEditor button:focus-visible { outline: 2px solid var(--green); }
+.devEditor form .devEditActions { margin-top: 2px; }
+.devEditor form .devMissing { margin-top: 0; }
+.devEditor .devPoints { padding: 0; margin: 0; border: 0; min-width: 0; }
+.devPoints legend { padding: 0; margin-bottom: 4px; }
+.devPoints .devPoint {
+  display: grid;
+  grid-template-columns: 20px minmax(0,1fr) minmax(0,1fr) 32px;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+  font-size: 12px;
+  color: #51645f;
+  font-variant-numeric: tabular-nums;
+}
+.devPoints .devPoint .control { padding: 8px; margin: 0; }
+.devPoints .devPoint .icon { width: 32px; }
+.devPoints .textlink { min-height: 36px; }
+@media(max-width:760px) {
+  .devEditor .control { font-size: 16px; }
+}

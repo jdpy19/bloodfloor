@@ -3,7 +3,7 @@
 // consumers can use the synchronous APIs directly from an extracted offline kit.
 let current;
 export function install(exports){
-  if(exports!==undefined&&(exports.engine_abi?.()!==7||exports.rule_release?.()!==0)){
+  if(exports!==undefined&&(exports.engine_abi?.()!==8||exports.rule_release?.()!==0)){
     throw Error('Please refresh the checking engine.');
   }
   current=exports;
