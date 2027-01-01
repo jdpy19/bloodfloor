@@ -11,7 +11,7 @@ const axe=createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 
 // BF-UI. Use a fresh plan and home in the disposable studio for each
 // viewport. Verify the link still resolves after a full project reload.
-async function neighborhood(page,audit,width,origin){
+async function farm(page,audit,width,origin){
   await page.goto(origin+'/');
   await page.locator('.farmChoice').waitFor();
   const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
@@ -59,6 +59,10 @@ async function neighborhood(page,audit,width,origin){
   await page.getByRole('button',{name:'Baker James Farm · Option 1',exact:true}).click();
   await page.locator('.devEditor').waitFor();
   assert.match(await page.locator('.devEditor h3').innerText(),/Lot 2/);
+  await page.locator('.devEditor .terrainStudy').waitFor();
+}
+
+async function neighborhood(page,audit,width,origin){
   await page.goto(origin+'/?project=sample&view=development');
   const ready=()=>page.locator('.app:not([inert]) .topbar:not([inert])').waitFor();
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -126,14 +130,18 @@ async function neighborhood(page,audit,width,origin){
   assert.equal(await support(edited).inputValue(),'Bearing');
   assert(await edited.evaluate(()=>window.opener===null));
   await button('Orchard Commons').click();
+  await page.waitForURL(next=>next.searchParams.get('project')===plan);
+  await ready();
   await button('Open home').waitFor();
   assert.equal(new URL(page.url()).searchParams.get('project'),plan);
   assert.equal(new URL(page.url()).searchParams.get('view'),'development');
   console.log(width,'neighborhood editing, revision reload and linked template and edited home passed');
 }
 
-// Each viewport owns its project list, data and request budgets.
-async function verify(browser,width,height){
+// BF-UI. Each scenario owns a fresh studio and browser context. A fast
+// runner can otherwise spend one workspace's request budget on unrelated
+// examples. Keep the real limits, credentials and HTTP checks in every run.
+async function verify(browser,width,height,scenario){
   const password=randomUUID();
   const app=studio({password,filename:':memory:'});
   app.listen(0,'127.0.0.1');
@@ -147,103 +155,115 @@ async function verify(browser,width,height){
     const failures=[];
     page.on('pageerror',e=>failures.push(e.message));
     page.on('response',r=>{if(r.status()>=400&&r.status()!==401)failures.push(r.status()+' '+new URL(r.url()).pathname)});
-    await page.goto(origin+'/?project=sample');
-    await page.locator('.app:not([inert])').waitFor();
-    assert(await page.locator('.sheets .active').isVisible());
-    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     const audit=async()=>{
-    const violations=await page.evaluate(async()=>{
-      const result=await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
-      return result.violations.map(r=>[r.id,r.nodes.length,r.nodes.slice(0,5).map(n=>[n.target.join(' '),n.failureSummary?.slice(0,150)])]);
-    });
-    console.log('Accessibility',width,JSON.stringify(violations));
-    assert.deepEqual(violations,[]);
+      const violations=await page.evaluate(async()=>{
+        const result=await window.axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}});
+        return result.violations.map(r=>[r.id,r.nodes.length,r.nodes.slice(0,5).map(n=>[n.target.join(' '),n.failureSummary?.slice(0,150)])]);
+      });
+      console.log('Accessibility',width,JSON.stringify(violations));
+      assert.deepEqual(violations,[]);
     };
-    await audit();
-    if(width<800)await page.getByRole('button',{name:'Project navigation'}).click();
-    await page.locator('.labelTitle').click();
-    await page.getByLabel(/^House coordinates/).fill('40.044708, -86.001106');
-    await page.locator('.bfSite').filter({hasText:'Noblesville'}).waitFor();
-    await audit();
-    await page.getByRole('button',{name:'Update brief'}).click();
-    if(width<800 && !await page.getByRole('button',{name:'Standards',exact:true}).isVisible())await page.getByRole('button',{name:'Project navigation'}).click();
-    await page.getByRole('button',{name:'Standards',exact:true}).click();
-    const sources=page.getByRole('region',{name:'Standards register'});
-    await sources.getByRole('searchbox').fill('IN-STAIRS');
-    await sources.locator('summary').first().click();
-    assert(await sources.getByText('Evidence to obtain').first().isVisible());
-    await audit();
-    await sources.getByRole('button',{name:'Codes & ordinances'}).click();
-    assert.equal(await sources.locator('option').filter({hasText:'Marion County'}).count(),0);
-    await sources.getByLabel('Source jurisdiction').selectOption('Noblesville, Indiana');
-    await sources.getByRole('searchbox').fill('sewer');
-    await sources.locator('summary').filter({hasText:'City sewer use'}).click();
-    assert(await sources.locator('details[open]').getByText('PDF SHA-256').isVisible());
-    await audit();
-    await page.keyboard.press('Escape');
-    await sources.waitFor({state:'hidden'});
-    await page.locator('.sheets button').filter({hasText:'Upper floor'}).click();
-    assert.equal(new URL(page.url()).searchParams.get('sheet'),'A102');
-    await page.locator('.save').click();
-    const modal=page.getByRole('dialog');
-    await modal.getByRole('button',{name:'Save revision'}).click();
-    await page.waitForURL(url=>url.searchParams.get('project')?.length===36);
-    const project=new URL(page.url()).searchParams.get('project');
-    await page.reload();
-    await page.locator('.app:not([inert])').waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('project'),project);
-    if(width<800)await page.getByRole('button',{name:'Project navigation'}).click();
-    await page.getByRole('button',{name:'Revision history'}).click();
-    await modal.getByText(/Initial design/).first().waitFor();
-    await page.keyboard.press('Escape');
-    await modal.waitFor({state:'hidden'});
-    assert.deepEqual(failures,[]);
-    console.log(browser.version(),width,height,'save, reload, history and keyboard checks passed');
-    // Reopen the saved site and check both the screen and script-free issue.
-    await page.goto(origin+'/?project='+project+'&view=code');
-    const ready=()=>page.locator('.app:not([inert])').waitFor();
-    await ready();
-    await page.getByLabel(/^Permitting office/).selectOption('City of Noblesville');
-    await ready();
-    await page.getByLabel(/^Total disturbance/).fill('43560');
-    await ready();
-    await page.locator('.permitPhase summary').first().click();
-    await page.getByText('Coverage review triggered',{exact:true}).first().waitFor();
-    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await audit();
-    const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Printable checklist'}).click()]);
-    assert.equal(download.suggestedFilename(),'permit-checklist.html');
-    const offline=await context.newPage();
-    await offline.goto('file://'+await download.path());
-    assert(await offline.getByText('Occupancy and closeout').isVisible());
-    assert.equal(await offline.locator('script').count(),0);
-    assert(await offline.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    await offline.close();
-    // A valid but incompatible module must not open the workspace or
-    // silently report a previously cached verification.
-    await page.route('**/fieldwork.wasm',route=>route.fulfill({
-      contentType:'application/wasm',body:Buffer.from([0,97,115,109,1,0,0,0])
-    }));
-    await page.reload();
-    await page.getByText(/verification engine could not start/i).waitFor();
-    assert.equal(await page.locator('.app').count(),0);
-    await page.unroute('**/fieldwork.wasm');
-    await page.getByRole('button',{name:'Reload',exact:true}).click();
-    await page.locator('.app:not([inert])').waitFor();
-    assert.deepEqual(failures,[]);
-    console.log(width,'incompatible module blocked, reload recovered');
-    await neighborhood(page,audit,width,origin);
-    assert.deepEqual(failures,[]);
-    await context.close();
+    try{
+      await scenario(page,audit,width,origin,failures);
+      assert.deepEqual(failures,[]);
+    }catch(error){
+      if(failures.length)console.error(width,scenario.name,'request or page errors',failures);
+      throw error;
+    }finally{
+      await context.close();
+    }
   }finally{
     app.closeAllConnections();
     app.close();
   }
 }
 
+async function standalone(page,audit,width,origin,failures){
+  const context=page.context(),browser=context.browser();
+  await page.goto(origin+'/?project=sample');
+  await page.locator('.app:not([inert])').waitFor();
+  assert(await page.locator('.sheets .active').isVisible());
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await audit();
+  if(width<800)await page.getByRole('button',{name:'Project navigation'}).click();
+  await page.locator('.labelTitle').click();
+  await page.getByLabel(/^House coordinates/).fill('40.044708, -86.001106');
+  await page.locator('.bfSite').filter({hasText:'Noblesville'}).waitFor();
+  await audit();
+  await page.getByRole('button',{name:'Update brief'}).click();
+  if(width<800 && !await page.getByRole('button',{name:'Standards',exact:true}).isVisible())await page.getByRole('button',{name:'Project navigation'}).click();
+  await page.getByRole('button',{name:'Standards',exact:true}).click();
+  const sources=page.getByRole('region',{name:'Standards register'});
+  await sources.getByRole('searchbox').fill('IN-STAIRS');
+  await sources.locator('summary').first().click();
+  assert(await sources.getByText('Evidence to obtain').first().isVisible());
+  await audit();
+  await sources.getByRole('button',{name:'Codes & ordinances'}).click();
+  assert.equal(await sources.locator('option').filter({hasText:'Marion County'}).count(),0);
+  await sources.getByLabel('Source jurisdiction').selectOption('Noblesville, Indiana');
+  await sources.getByRole('searchbox').fill('sewer');
+  await sources.locator('summary').filter({hasText:'City sewer use'}).click();
+  assert(await sources.locator('details[open]').getByText('PDF SHA-256').isVisible());
+  await audit();
+  await page.keyboard.press('Escape');
+  await sources.waitFor({state:'hidden'});
+  await page.locator('.sheets button').filter({hasText:'Upper floor'}).click();
+  assert.equal(new URL(page.url()).searchParams.get('sheet'),'A102');
+  await page.locator('.save').click();
+  const modal=page.getByRole('dialog');
+  await modal.getByRole('button',{name:'Save revision'}).click();
+  await page.waitForURL(url=>url.searchParams.get('project')?.length===36);
+  const project=new URL(page.url()).searchParams.get('project');
+  await page.reload();
+  await page.locator('.app:not([inert])').waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('project'),project);
+  if(width<800)await page.getByRole('button',{name:'Project navigation'}).click();
+  await page.getByRole('button',{name:'Revision history'}).click();
+  await modal.getByText(/Initial design/).first().waitFor();
+  await page.keyboard.press('Escape');
+  await modal.waitFor({state:'hidden'});
+  assert.deepEqual(failures,[]);
+  console.log(browser.version(),width,page.viewportSize().height,'save, reload, history and keyboard checks passed');
+  // Reopen the saved site and check both the screen and script-free issue.
+  await page.goto(origin+'/?project='+project+'&view=code');
+  const ready=()=>page.locator('.app:not([inert])').waitFor();
+  await ready();
+  await page.getByLabel(/^Permitting office/).selectOption('City of Noblesville');
+  await ready();
+  await page.getByLabel(/^Total disturbance/).fill('43560');
+  await ready();
+  await page.locator('.permitPhase summary').first().click();
+  await page.getByText('Coverage review triggered',{exact:true}).first().waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await audit();
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Printable checklist'}).click()]);
+  assert.equal(download.suggestedFilename(),'permit-checklist.html');
+  const offline=await context.newPage();
+  await offline.goto('file://'+await download.path());
+  assert(await offline.getByText('Occupancy and closeout').isVisible());
+  assert.equal(await offline.locator('script').count(),0);
+  assert(await offline.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await offline.close();
+  // A valid but incompatible module must not open the workspace or
+  // silently report a previously cached verification.
+  await page.route('**/fieldwork.wasm',route=>route.fulfill({
+    contentType:'application/wasm',body:Buffer.from([0,97,115,109,1,0,0,0])
+  }));
+  await page.reload();
+  await page.getByText(/verification engine could not start/i).waitFor();
+  assert.equal(await page.locator('.app').count(),0);
+  await page.unroute('**/fieldwork.wasm');
+  await page.getByRole('button',{name:'Reload',exact:true}).click();
+  await page.locator('.app:not([inert])').waitFor();
+  assert.deepEqual(failures,[]);
+  console.log(width,'incompatible module blocked, reload recovered');
+}
+
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN,headless:true});
 try{
-  for(const [width,height] of [[1440,960],[390,844]])await verify(browser,width,height);
+  for(const [width,height] of [[1440,960],[390,844]]){
+    for(const scenario of [standalone,farm,neighborhood])await verify(browser,width,height,scenario);
+  }
 }finally{
   await browser.close();
 }
