@@ -1,5 +1,5 @@
 'use client';
-import {ArrowRight,ChevronRight,FolderOpen,House,Map,Plus,Undo2,Redo2,Save,History,Download} from 'lucide-react';
+import {ChevronRight,FolderOpen,House,Map,Plus,Undo2,Redo2,Save,History,Download} from 'lucide-react';
 import {bakerJamesFarm,farmBoundary,farmDrives,farmHomes} from '../domain/bakerJamesFarm.js';
 import {farmHouses} from '../domain/farmHouses.js';
 import {TerrainLayer} from './terrain.jsx';
@@ -44,33 +44,32 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
   return <main className="app portfolio" inert={busy}>
     <header className="topbar"><div className="brand"><img src="/favicon.svg" alt=""/>Bloodfloor</div></header>
     <div className="portfolioBody">
-      <h1>Projects</h1>
+      <div className="projectStarts">
+        <h1>Projects</h1>
+        <button className="outline" onClick={newHouse}><House/>Standalone house</button>
+        <button className="primary" onClick={newPlan}><Plus/>New development</button>
+      </div>
       <div className="projectChoices">
         <button className="farmChoice" onClick={()=>copy?choose(copy.project):demo()}>
           <FarmCover plan={farm}/>
           <span className="farmCaption">
-            <span className="caps">Development demo · Option 1</span>
+            <span className="caps">Option 1 · Development study</span>
             <strong>Baker James Farm</strong>
-            <span>Review the seven lots, sewer loop and terrain. Select a lot to check the proposed house against its site.</span>
-            <span className="primary">{copy?'Resume development':'Open demo'} <ArrowRight/></span>
-            <small>{copy?'Opens your saved project.':'Creates a development and seven sample houses.'}</small>
+            <span>Seven homes on a shared road. Compare access, drainage and sewer routes, then open any house.</span>
+            <span className="primary">{copy?'Resume development':'Open demo'}</span>
           </span>
         </button>
-        <div className="projectStarts">
-          <button onClick={newHouse}><House/><span><strong>Standalone house</strong>Design a single home on its own lot.</span><Plus/></button>
-          <button onClick={newPlan}><Map/><span><strong>New development</strong>Plan a site, then add a house to each lot.</span><Plus/></button>
-        </div>
       </div>
       {copy&&<button className="textlink freshStudy" onClick={demo}><Plus/>Start a fresh Option 1 study</button>}
       {!!roots.length&&<section className="projectList"><h2>Saved projects</h2>
         {roots.map(row=><button key={row.project} onClick={()=>choose(row.project)}>
           {row.kind==='development'?<Map/>:<House/>}<span><strong>{row.title}</strong>
-          <small>{row===copy&&'Detailed plans · '}{row.kind==='development'?'Development · '+row.children.length+' linked':'Standalone house'} · Revision {row.rev}</small></span><ChevronRight/>
+          <small>{row===copy&&'Detailed plans · '}{row.kind==='development'?'Development · '+row.children.length+' linked':'Standalone house'} · Revision {row.rev} · {new Date(row.saved).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})}</small></span><ChevronRight/>
         </button>)}
       </section>}
       <section className="houseLibrary" aria-label="Baker James Farm home designs">
-        <div><h2>Home designs</h2><a href="https://bakerjamesfarm.com/developer/homes/" target="_blank" rel="noreferrer">Baker James Farm originals <ArrowRight/></a></div>
-        <p>Start a standalone study from an exterior watercolor. The proposed dimensions below exclude the porch. Use the ground floor plan for overall depth.</p>
+        <div><h2>Home designs</h2><a href="https://bakerjamesfarm.com/developer/homes/" target="_blank" rel="noreferrer">Baker James Farm originals</a></div>
+        <p>Select a home to start a standalone study. The proposed dimensions below exclude the porch.</p>
         <div className="houseGrid">
           {farmHouses.map(c=><button key={c.id} onClick={()=>startDesign(c)}>
             <img src={c.image} alt={c.alt} width="768" height="512"/>

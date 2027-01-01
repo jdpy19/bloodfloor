@@ -9,6 +9,7 @@ import {farmHouses} from '../domain/farmConcepts.js';
 import {corridorReview,gapLabel} from '../domain/farmAccess.js';
 import {farmModelOutlines} from '../domain/farmGrade.js';
 import {MapMode,TerrainLayer,TerrainStudy} from './terrain.jsx';
+import {CivilOptions} from './design-options.jsx';
 import './development.css';
 
 const layers={
@@ -28,9 +29,9 @@ function extent(points){
   const left=Math.min(...xs),top=Math.min(...ys),right=Math.max(...xs),bottom=Math.max(...ys);
   return {x:(left+right)/2,y:(top+bottom)/2,width:right-left,height:bottom-top};
 }
-function frame(points,padding){
+function frame(points,padding,ratio=1.45){
   const {x,y,width,height}=extent(points);
-  const size=Math.max(width,height*1.45,1)*padding;
+  const size=Math.max(width,height*ratio,1)*padding;
   return {x,y,size};
 }
 const acres=sqft=>(sqft/43560).toFixed(2);
@@ -109,7 +110,7 @@ function Layers({plan,farm,hidden,toggle,locked,missing}){
     {kinds.filter(k=>!farm||plan.features.some(f=>f.kind===k)).map(kind=>{
       const {color,label}=layers[kind],off=hidden.includes(kind);
       return <button key={kind} disabled={locked} aria-pressed={!off}
-        onClick={()=>toggle(kind)} title={off?'Show '+label:'Hide '+label}>
+        onClick={()=>toggle(kind)} title={(off?'Show ':'Hide ')+label+' · '+(counts[kind]??measure(totals[kind],farm)+' ft')}>
         <span><i style={{background:color}}/>{label}{off?<EyeOff/>:<Eye/>}</span>
         <strong>{counts[kind]??measure(totals[kind],farm)+' ft'}</strong>
       </button>;
@@ -122,7 +123,7 @@ const farmLabels={F:[130,-913],H1:[-66,-300],H2:[255,-300],H3:[356,94],H4:[-438,
 
 // The sketch is in a single local plane. Only display transforms and labels
 // are computed here. Blood measures the original unrounded coordinates.
-function Shape({feature,active,unit,unavailable,farm,topo}){
+function Shape({feature,active,unit,unavailable,farm,topo,proposal}){
   const clip=useId();
   const {points,kind,name,project,padZ,width}=feature;
   const {color}=layers[kind];
@@ -148,7 +149,7 @@ function Shape({feature,active,unit,unavailable,farm,topo}){
         {reference?(feature.id==='F'?'Farmstead':feature.id):name}
         {!reference&&kind==='lot'&&<tspan x={x} dy="1.3em" fontSize={Math.min(size*.82,w/(label.length*.65))} fontWeight="550">{label}</tspan>}
       </text>}
-      {reference&&<polyline points={farmDrives[feature.id].join(' ')} stroke="#53685e" strokeWidth="7" strokeDasharray="11 6" fill="none"/>}
+      {reference&&!proposal&&<polyline points={farmDrives[feature.id].join(' ')} stroke="#53685e" strokeWidth="7" strokeDasharray="11 6" fill="none"/>}
       {lotNumber&&<text className="devLotNumber" clipPath={'url(#'+clip+')'} x={x} y={y}
         fontSize={Math.min(unit*34,w/2.3,h/2)} textAnchor="middle" dominantBaseline="central"
         fill={unavailable?'#803d17':'#254e3e'} fontWeight="700">{lotNumber[1]}</text>}
@@ -165,18 +166,43 @@ function Shape({feature,active,unit,unavailable,farm,topo}){
     </g>}
   </g>;
 }
-function PlanMap({plan,farm,topo,buildings,features,selected,select,sketch,plot,preview,locked,missing}){
+// Trial routes replace the source sewer and drive artwork only in this view.
+// The proposed offsets and widths have no effect on the saved plan.
+function RouteMap({plan,buildings,selected,lines,select}){
+  const features=plan.features.filter(f=>['road','lot','retention'].includes(f.kind));
+  const focus=selected?[...buildings.get(selected.project).outlines.flat(),
+    ...lines.filter(line=>line.lot===selected.id).flatMap(line=>line.points)]:null;
+  return <PlanMap {...{plan,buildings,selected,features,lines,focus}} farm topo missing={new Set()}
+    select={id=>select(features.find(f=>f.id===id&&f.kind==='lot')?.id)}/>;
+}
+function Routes({lines,unit}){
+  return <g className="trialRoutes" pointerEvents="none" stroke="var(--route)" fill="none" strokeLinejoin="round">
+    {lines.map(({points,id,kind,label})=>{
+      const width={drive:12,walk:4,main:unit*3.5,trunk:unit*3.5}[kind]??unit*2.75;
+      const area=kind==='court'||kind==='basin';
+      return <g key={id}>
+        <title>{label}</title>
+        <polyline points={points.join(' ')} stroke="#fff" strokeWidth={width+unit*2}/>
+        <polyline points={points.join(' ')} strokeWidth={width} fill={area?'var(--route)':'none'} fillOpacity=".29"
+          strokeDasharray={kind==='lateral'||kind==='walk'?'8 3':undefined}/>
+        {!area&&points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r={unit*3.5} fill="white" strokeWidth={2*unit}/>)}
+      </g>;
+    })}
+  </g>;
+}
+function PlanMap({plan,farm,topo,buildings,features,selected,select,sketch,plot,preview,locked,missing,lines,focus}){
   const [view,setView]=useState(null);
   const drag=useRef(null);
-  const full=useMemo(()=>frame(plan.features.length?plan.features.flatMap(f=>f.points):blank,farm?1.07:1.18),[plan,farm]);
-  const {x,y,size}=view??full;
-  const unit=size/1050,height=size/1.45;
+  const ratio=lines?1:1.45;
+  const full=useMemo(()=>frame(plan.features.length?plan.features.flatMap(f=>f.points):blank,farm?1.07:1.18,ratio),[plan,farm,ratio]);
+  const {x,y,size}=view??(focus?frame(focus,1.46,ratio):full);
+  const unit=size/(lines?720:1050),height=size/ratio;
   const step=10**Math.floor(Math.log10(size/6));
   const scale=step*(size/step>=20?2:1);
   const draft=preview??sketch?.points;
   function fit(){
     // Fit on request only. Moving the frame between taps would move the next corner.
-    setView(draft?.length>=2?frame([...plan.features.flatMap(f=>f.points),...draft],1.18):null);
+    setView(draft?.length>=2?frame([...plan.features.flatMap(f=>f.points),...draft],1.18):full);
   }
   const ordered=features.slice().sort((a,b)=>kinds.indexOf(a.kind)-kinds.indexOf(b.kind));
   function zoom(factor){setView({x,y,size:Math.max(.01,Math.min(500000,size*factor))})}
@@ -206,7 +232,7 @@ function PlanMap({plan,farm,topo,buildings,features,selected,select,sketch,plot,
   }
   return <div className="devCanvas">
     <svg className="devDrawing" viewBox={[x-size/2,y-height/2,size,height].join(' ')}
-      role="img" aria-label="Neighborhood site plan. Use the feature list for details."
+      role="img" aria-label={lines?"Proposed routes. Select a lot for detail.":"Neighborhood site plan. Use the feature list for details."}
       data-draw={!!sketch} onPointerDown={down} onPointerUp={up} onPointerMove={move} onPointerCancel={()=>{drag.current=null}}>
       <defs>
         <pattern id="devGrid" patternUnits="userSpaceOnUse" width={scale/2} height={scale/2}>
@@ -220,13 +246,14 @@ function PlanMap({plan,farm,topo,buildings,features,selected,select,sketch,plot,
       <rect x={x-size*3} y={y-size*3} width={size*6} height={size*6} fill="url(#devGrid)"/>
       {farm&&<polygon points={farmBoundary.join(' ')} fill="#f9f8ef" stroke="#456453" strokeWidth={unit*2} pointerEvents="none"/>}
       {topo&&<TerrainLayer/>}
-      {ordered.map(f=><Shape farm={farm} topo={topo} key={f.id} feature={f} active={selected?.id===f.id} unit={unit} unavailable={missing.has(f.id)}/>)}
+      {ordered.map(f=><Shape farm={farm} proposal={!!lines} topo={topo} key={f.id} feature={f} active={selected?.id===f.id} unit={unit} unavailable={missing.has(f.id)}/>)}
       {farm&&features.filter(isFarmLot).map(f=>{
         const build=buildings.get(f.project);
         const outlines=build?build.outlines:[farmEnvelopes[f.id]];
         return outlines?.map((points,i)=><polygon key={f.id+'-'+i} data-feature={f.id} className={build?'placedHome':''}
           points={points.join(' ')} fill="#225942" stroke="white" strokeWidth={build?1:3}><title>{f.name}</title></polygon>);
       })}
+      {lines&&<Routes {...{lines,unit}}/>}
       {draft&&<g stroke="#094537" strokeWidth={unit*3}>
         <polyline points={draft.join(' ')} fill="none" strokeDasharray={unit*7}/>
         {draft.map(([a,b],i)=><circle key={i} cx={a} cy={b} r={unit*5} fill="white"/>)}
@@ -242,7 +269,7 @@ function PlanMap({plan,farm,topo,buildings,features,selected,select,sketch,plot,
       <button aria-label="Zoom in" onClick={()=>zoom(.65)}><Plus/></button>
       <button aria-label="Zoom out" onClick={()=>zoom(1.5)}><Minus/></button>
       <button aria-label="Fit plan" title="Fit plan and pending points" onClick={fit}><Scan/></button>
-      {selected&&<button aria-label="Zoom to selection" title="Zoom to selection" onClick={()=>setView(frame(selected.points,1.8))}><Focus/></button>}
+      {selected&&<button aria-label="Zoom to selection" title="Zoom to selection" onClick={()=>setView(focus?null:frame(selected.points,1.8))}><Focus/></button>}
     </div>
   </div>;
 }
@@ -326,7 +353,7 @@ function useBuildings(plan,projects,readHome){
   },[saved,plan,key]);
 }
 
-export default function Development({value,readHome,project,projects,change,lock,busy,onCreate,onOpen,initial}){
+export default function Development({value,readHome,project,projects,change,lock,busy,onCreate,onOpen,initial,revision,download,observed}){
   const example=useMemo(sampleDevelopment,[]);
   const plan=value??example;
   const [hidden,hide]=useState([]),[id,pick]=useState(initial),[kind,choose]=useState('lot');
@@ -346,6 +373,8 @@ export default function Development({value,readHome,project,projects,change,lock
   },[plan,project,projects]);
   const farm=plan.features.some(isFarmLot);
   const buildings=useBuildings(plan,projects,readHome);
+  const [study,compare]=useState('plan');
+  const proposed=farm&&study!=='plan';
   const [terrain,setTopo]=useState(true);
   const topo=farm&&terrain;
   const illustrative=plan.features.some(f=>f.id.startsWith('example-'));
@@ -394,13 +423,20 @@ export default function Development({value,readHome,project,projects,change,lock
           onClick={()=>{warn('');draw({...sketch,points:sketch.points.slice(0,-1)})}}><Undo2/></button>
         <button className="outline" onClick={()=>{warn('');draw(null)}}>Cancel</button>
         <button className="primary" disabled={sketch.points.length<(polygon(kind)?3:2)} onClick={()=>finish(false)}><Check/>Finish drawing</button>
-      </div>:!locked&&<div className="wsRow">
+      </div>:!locked&&!proposed&&<div className="wsRow">
         <select className="control" aria-label="Feature type" value={kind} onChange={e=>choose(e.target.value)}>
           {kinds.map(k=><option key={k} value={k}>{layers[k].label}</option>)}
         </select>
         <button className="primary" disabled={plan.features.length>=developmentLimits.features} onClick={begin}><Plus/>Draw</button>
       </div>}
     </div>
+    {farm&&<div className="optionNav" role="group" aria-label="Site views">
+      {Object.entries({plan:'Plan',access:'Access',drainage:'Drainage',sewer:'Sanitary'}).map(([key,label])=>
+        <button key={key} disabled={locked} aria-pressed={study===key} onClick={()=>compare(key)}>{label}</button>)}
+    </div>}
+    {proposed?<CivilOptions {...{plan,buildings,revision,download,observed,onOpen}} kind={study} lot={id} pick={pick} MapView={RouteMap}/>:<>
+    <div className="devStrip">
+    {farm&&!sketch&&<MapMode {...{topo,setTopo}}/>}
     {sketch?<div className="devInstructions" role="status">
       <span>{problem||'Tap the map to place points in order. Drag to pan. Snaps to whole feet.'} · {sketch.points.length} points</span>
       <button className="textlink" disabled={!!sketch.points.length} onClick={()=>finish(true)}>Enter coordinates</button>
@@ -408,8 +444,7 @@ export default function Development({value,readHome,project,projects,change,lock
       if(selected?.kind===k)select(null);
       hide(hidden.includes(k)?hidden.filter(x=>x!==k):[...hidden,k]);
     }}/>}
-    {farm&&!sketch&&<><MapMode {...{topo,setTopo}}/><FarmAreas plan={plan}/>
-      <CorridorReview {...{plan,buildings,locked}} inspect={id=>{hide(hidden.filter(k=>k!=='lot'));select(id)}}/></>}
+    </div>
     {missing.size>0&&<p className="devUnavailable" role="status">Unavailable home links · {missing.size}. Edit the affected lots to relink them.</p>}
     <div className="devBoard">
       <PlanMap key={String(!!value)} {...{plan,farm,topo,buildings,features,selected,select,sketch,plot,preview,locked,missing}}/>
@@ -429,6 +464,11 @@ export default function Development({value,readHome,project,projects,change,lock
           </div>:<FeatureIndex {...{farm,features,projects,select,query,search,filter,setFilter,missing}}/>}
       </aside>
     </div>
-    <p className="devNoteLine">{farm&&'Dashed drives end at original envelopes. New house studies use revised locations. Check access, utility alignments and road grades against each building. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
+    {farm&&!sketch&&<div className="planAudit">
+      <FarmAreas plan={plan}/>
+      <CorridorReview {...{plan,buildings,locked}} inspect={id=>{hide(hidden.filter(k=>k!=='lot'));select(id)}}/>
+    </div>}
+    <p className="devNoteLine">{farm&&'Source routes only. Compare proposed connections in Access, Drainage and Sanitary. '}Local feet · East and south · Totals include hidden layers. Verify the boundary and elevations.</p>
+    </>}
   </section>;
 }

@@ -1,0 +1,62 @@
+.optionNav,.optionBar,.optionBar label,.optionMap>p{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.optionNav{border-bottom:1px solid #cbd9d3;gap:clamp(14px,2vw,32px)}
+.optionNav button{font-size:15px;min-height:42px;color:#465d56;font-weight:580;border-bottom:3px solid transparent}
+.optionNav button:is(:hover,[aria-pressed=true]){color:#0c5a47;border-color:#13634f}
+.optionBoard{--route:#a84b14;display:grid;gap:24px;grid-template-columns:minmax(0,43%) minmax(0,1fr);align-items:start;padding-block:17px}
+.optionBoard[data-kind=sewer]{--route:#812d69}
+.optionBoard[data-kind=drainage]{--route:#035e91}
+.optionBoard .terrainLayer{opacity:.53}
+.optionBoard .terrainLayer :is(polyline,text){display:none}
+.optionMap{position:sticky;top:12px;min-width:0}
+.optionMap .devCanvas{border:1px solid #c4d2cb;border-radius:6px;height:clamp(365px,100dvh - 386px,720px)}
+.optionMap>p{color:#41564e;font-size:14px;margin-top:8px;gap:8px}
+.optionMap>p i{background:var(--route);height:3px;width:25px}
+.optionBar{justify-content:space-between;min-height:42px;gap:6px 12px;margin-bottom:10px}
+.optionBar select.control{padding:7px 34px 7px 10px;max-width:100%;width:auto;font-size:15px;background-color:white}
+.optionBar label{font-size:14px;gap:9px;font-weight:600}
+.optionBar button.textlink{font-size:14px;min-height:34px;gap:6px}
+.optionBar button:only-child{margin-left:auto}
+.optionBook,.optionSection{min-width:0;color:#223e36;font-variant-numeric:tabular-nums;font-size:15px;line-height:1.45}
+.optionBook .optionNotice{font-size:13px;color:#794313;font-weight:600}
+.optionSection{padding:14px 0 22px}
+.optionSection+.optionSection{border-top:1px solid #cbd9d3;padding-top:20px}
+.optionSection h3{font-size:20px;letter-spacing:-.5px;margin:0 0 3px}
+.optionSection p{color:#355349;margin:0 0 12px;overflow-wrap:anywhere}
+.optionScroll{max-width:100%;overflow-x:auto;background:white;border:1px solid #d6e2dc;border-radius:5px;scrollbar-width:thin}
+.optionBook table{border-collapse:collapse;text-align:left;width:100%;font-size:14px}
+.optionBook th,.optionBook td{padding:9px 11px;vertical-align:top;min-width:82px;overflow-wrap:normal}
+.optionBook th{font-weight:620}
+.optionBook thead th{background:#e8eeea;color:#37584d;font-size:13px}
+.optionBook tbody tr+tr{border-top:1px solid #dde6e1}
+.optionBook tbody th{position:sticky;left:0;background:inherit}
+.optionBook tbody tr{background:#fff}
+.optionBook tbody tr:is(:hover,[data-focus=true]){background:#def1e7}
+.optionBook td[data-attention=true],.optionSection p[data-attention=true]{font-weight:630;color:#8a3717}
+.optionBook details{font-size:14px;color:#3b534c;line-height:1.5}
+.optionBook summary{cursor:pointer;color:#155d4e;font-weight:620;width:fit-content;padding:10px 0 4px}
+.optionBook ul{margin:4px 0;padding-left:20px}
+.optionBook li+li{margin-top:6px}
+.optionEmpty{padding:24px 0;max-width:72ch}
+.buildingOptions{background:white;border:1px solid #d5dfd8;border-radius:7px;padding:6px clamp(12px,2.3vw,30px) 10px}
+.buildingOptions .optionBar{margin-top:12px}
+@media(min-width:1060px){
+  .buildingOptions .optionSection{display:grid;grid-template-columns:minmax(180px,25%) minmax(0,1fr);column-gap:26px;align-items:start;grid-template-rows:auto 1fr auto}
+  .buildingOptions .optionSection>p{grid-column:1}
+  .buildingOptions .optionScroll{grid-row:1/3;grid-column:2}
+  .buildingOptions details{grid-column:1/-1}
+}
+@media(max-width:960px){
+  .optionBoard{display:block}
+  .optionMap{position:relative;top:0;margin-bottom:16px}
+  .optionMap .devCanvas{height:clamp(285px,75vw,450px)}
+  .optionBook th,.optionBook td{padding:8px;min-width:74px}
+}
+@media(max-width:520px){
+  .optionNav{gap:0;justify-content:space-between}
+  .optionNav button{font-size:14px}
+  .optionBoard{padding-top:8px}
+  .optionBar label{flex:1;justify-content:space-between}
+  .optionBar select.control{font-size:16px}
+  .optionBook .optionBar button{margin-left:auto}
+  .optionSection h3{font-size:18px}
+}

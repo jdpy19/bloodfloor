@@ -5,6 +5,7 @@ import {reviewSheets,documentSet} from '../drawings/documents.js';
 import {farmCoordination} from '../domain/farmCoordination.js';
 import WallStudy from './wall-study.jsx';
 import HousePlan,{area,inches,feet} from './house-plan.jsx';
+import {BuildingOptions} from './design-options.jsx';
 import './house-desk.css';
 
 const schedules={
@@ -132,7 +133,7 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
   useEffect(()=>{if(sheet.code!==page)setPage(sheet.code)},[page,sheet.code,setPage]);
   return <section className="houseDesk" aria-label="House construction study">
     <div className="hdTitle">
-      <div><h2>{reference.name}</h2><p>{reference.material} · Schematic design</p></div>
+      <div><h2>{reference.name}</h2><p>{reference.material}</p></div>
       <div className="hdNumbers">
         <span><b>{area(totals.enclosedSqFt)}</b>Gross enclosed</span>
         <span><b>{area(totals.porchSqFt)}</b>Porch</span>
@@ -146,13 +147,15 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
     <div className="hdTabs hdButtons" role="group" aria-label="House views">
       {coord.levels.map((l,i)=><button key={l.id} onClick={()=>switchView('plan',plans[i].code)}
         aria-pressed={plan&&level===l}>{l.name}</button>)}
+      <button aria-pressed={mode==='options'} onClick={()=>switchView('options')}>Design options</button>
       <button aria-pressed={mode==='sheets'||mode==='plan'&&!plan} onClick={()=>switchView('sheets',sheet.code)}>Drawings</button>
       <button onClick={()=>switchView('sheets','G001')}><FileText/>Sheet index</button>
       <button aria-pressed={mode==='schedules'} onClick={()=>switchView('schedules')}>Schedules</button>
       <button aria-pressed={mode==='review'} onClick={()=>switchView('review')}>Construction review</button>
       <button aria-pressed={mode==='editor'} onClick={()=>switchView('editor')}><SquarePen/>Edit model</button>
     </div>
-    {mode==='editor'?cloneElement(editor,{focus,initialSheet:sheet.code}):mode==='schedules'?<Schedules {...{coord,model,edit}} beams={d.work.engineering.beams}/>:
+    {mode==='options'?<BuildingOptions {...{d,identity,download}}/>:
+      mode==='editor'?cloneElement(editor,{focus,initialSheet:sheet.code}):mode==='schedules'?<Schedules {...{coord,model,edit}} beams={d.work.engineering.beams}/>:
       mode==='review'?<Review {...{coord,report,go,reference}} register={()=>switchView('sheets','G002')}/>:
       mode==='wall'&&coord.openings.some(o=>o.id===opening)?<WallStudy key={hash} {...{coord,edit}} initial={opening} back={()=>setMode('plan')}/>:<div className="hdLayout">
       <div className="hdDrawing">
@@ -171,7 +174,7 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
           {plan?<div style={{width:zoom+'%',height:zoom+'%'}}><HousePlan {...{model,rooms,select}} level={level.id} selected={selected||rooms[0]?.id}/></div>:
             <div style={{width:zoom+'%',height:zoom+'%'}} dangerouslySetInnerHTML={{__html:sheet.svg}}/>}
         </div>
-        <div className="hdCaption">{plan?'Select a room, then an opening ID to inspect its wall. Blue marks glazing. Door swings are unverified. Dimensions include grouped plate offsets.':'Schematic design · Verify the print bar on scaled views. See G002 for open items.'}</div>
+        <div className="hdCaption">{plan?'Blue marks glazing. Confirm door swings. Dimensions include grouped plate offsets.':'Schematic design · Verify the print bar on scaled views. See G002 for open items.'}</div>
       </div>
       <aside className="hdSide">
         <button className="hdArt" aria-label="View reference elevation study" onClick={()=>open('inspiration')}>
@@ -185,10 +188,10 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
         </>}
       </aside>
     </div>}
-    <div className="hdFoot">
+    {mode!=='options'&&<div className="hdFoot">
       <span>Gross areas include walls and stairs · {coord.foundation.status} · No construction release</span>
       <button className="textlink" onClick={()=>download('coordination.json',JSON.stringify({name,revision,hash,...coord},null,2),'application/json')}><Download/>Coordination JSON</button>
       <button className="primary" onClick={()=>download('drawing-set.html',documentSet(model,identity),'text/html')}><Download/>Printable set</button>
-    </div>
+    </div>}
   </section>;
 }

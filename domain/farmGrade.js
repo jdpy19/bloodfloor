@@ -19,7 +19,7 @@ const fields=engineeringSchema.grades.fields;
 
 // The source grid is row-major from the northwest. Require all four samples
 // of a supported cell. Never extend the edge or replace missing z with zero.
-function elevation(grid,x,y){
+export function elevation(grid,x,y){
   const {cols,rows,z}=grid;
   const u=(x-grid.x)/grid.step,v=(y-grid.y)/grid.step;
   if(!(u>=0&&u<=cols-1&&v>=0&&v<=rows-1))return null;

@@ -471,6 +471,7 @@ export default function Studio(){
     <main className="fwWorkspace"><div className="wsContent">
       <Development key={project} project={project} projects={houses} busy={busy} initial={focus}
         value={project==='sample'&&!d.inputs?null:d.development} lock={setDrawing} readHome={readHome}
+        observed={hasSurvey(d)} revision={dirty?'draft':rev} download={saveAs}
         change={plan=>project==='sample'&&!d.inputs?newPlan(plan):edit(restoreWithInputs(d,developmentProject(plan)))}
         onCreate={createHome} onOpen={drillDown}/>
     </div></main>
