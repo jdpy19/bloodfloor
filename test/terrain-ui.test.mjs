@@ -210,3 +210,60 @@ test('deferred, unavailable and mismatched models never show a substitute footpr
   assert.equal(plates().length,0);
   assert.equal(q('.terrainStudy'),null);
 });
+
+test('allocation, source lot polygons and the draft stay separate as a plan changes',async()=>{
+  const user=crypto.randomUUID();
+  setUser(user);
+  const plan=bakerJamesFarm();
+  plan.features=plan.features.filter(f=>f.id!=='H4');
+  const parent=await seed(developmentProject(plan));
+  await start('','',{user,project:parent});
+  assert.match(q('.farmAreas summary').textContent,/34\.45 ac in current lots · 31 ac originally allocated/);
+  assert.match(q('.farmAreas p').textContent,/45\.24 ac.*7\.21 ac/);
+  assert.deepEqual(all('.farmAreas tfoot td').map(e=>e.textContent),['31','38.21','34.45']);
+  assert.deepEqual(all('td',all('.farmAreas tbody tr')[4]).map(e=>e.textContent),['2','3.76','—']);
+  await click(/^SR 19 entrance/,q('.devIndex'));
+  assert.match(q('.devEditor').textContent,/Length1,103 ft/);
+  await click('Clear selection');
+  await click(/^Lot 2/,q('.devIndex'));
+  assert.match(q('.devEditor').textContent,/Gross mapped area5\.10 ac/);
+  assert.equal(q('.driveReview'),null);
+});
+
+test('the selected house exposes drive conflicts, trial sensitivity and hand-entered elevations',async()=>{
+  const user=crypto.randomUUID();
+  setUser(user);
+  const plan=bakerJamesFarm(),lot=plan.features[1],home=farmStarter(farmHouse(lot.id));
+  Object.assign(home.p,readParcel(JSON.stringify(lot.points)),farmPlacement(lot,home.p));
+  lot.project=await seed(home);
+  const parent=await seed(developmentProject(plan));
+  await start('','',{user,project:parent});
+  await until(()=>plates().length===6);
+  await click(/^Lot 2/,q('.devIndex'));
+  assert.match(q('.driveReview').textContent,/Drive ends inside footprint.*1,608 ft².*without rotating to face the drive/);
+  assert.match(q('.gradeVolumes').textContent,/Max 3\.1 ft.*Max 2\.1 ft/);
+  assert.deepEqual(all('.gradeTrials tbody tr').map(row=>all('td',row).map(e=>e.textContent)),
+    [['121','27'],['89','50'],['63','78']]);
+  assert.equal(q('.gradeTrials tr[aria-current=true] th').textContent,'801.9');
+  assert.match(q('.gradeBasis').textContent,/HamCoTopo 2024.*10 ft grid/);
+  await click('Edit feature');
+  await change(field('Pad elevation (ft)'),801.25);
+  await click('Apply changes');
+  assert.equal(slider().value,'801.25');
+  assert.equal(slider().validity.stepMismatch,false);
+  assert.equal(q('.gradeTrials tr[aria-current=true] th').textContent,'801.25');
+});
+
+test('an offset house without an endpoint conflict retains the drive review',async()=>{
+  const user=crypto.randomUUID();
+  setUser(user);
+  const plan=bakerJamesFarm(),lot=plan.features[1],home=farmStarter(farmHouse(lot.id));
+  Object.assign(home.p,readParcel(JSON.stringify(lot.points)),farmPlacement(lot,home.p));
+  home.p.x+=20;
+  lot.project=await seed(home);
+  const parent=await seed(developmentProject(plan));
+  await start('','',{user,project:parent});
+  await until(()=>plates().length===6);
+  await click(/^Lot 2/,q('.devIndex'));
+  assert.match(q('.driveReview').textContent,/Verify drive connection/);
+});

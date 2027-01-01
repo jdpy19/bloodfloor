@@ -6,7 +6,10 @@ import {indexModel,lineBox,stairBox} from '../domain/model.js';
 const measure=new Intl.NumberFormat('en-US',{maximumFractionDigits:3});
 export const inches=value=>measure.format(value)+'″';
 export const area=value=>measure.format(Math.round(value*10)/10)+' ft²';
-const feet=v=>Math.floor(v/12)+'′ '+inches(v%12);
+export const feet=v=>{
+  const rounded=Math.round(v*1000);
+  return Math.floor(rounded/12000)+'′ '+inches(rounded%12000/1000);
+};
 const edges=(plates,axis,length)=>[...new Set(plates.flatMap(p=>[p[axis],p[axis]+p[length]]))].sort((a,b)=>a-b);
 
 function Dimension({start,end,y,size}){
@@ -15,19 +18,43 @@ function Dimension({start,end,y,size}){
     <text textAnchor="middle" x={(start+end)/2} y={y-6}>{feet(end-start)}</text>
   </g>;
 }
-function Stair({row}){
+// Group tight returns so the displayed runs add up to the total.
+// A witness line starts at the plate edge supplying each station.
+function Chain({floors,vertical,stations,edge}){
+  const first=stations[0],last=stations.at(-1),marks=[first];
+  for(const s of stations.slice(1,-1)){
+    if(s-marks.at(-1)>=56&&last-s>=56)marks.push(s);
+  }
+  marks.push(last);
+  return <g transform={vertical?'rotate(-90)':undefined} data-chain={vertical?'depth':'width'}>
+    {marks.map((s,i)=>{
+      const faces=floors.filter(f=>vertical?f.y===s||f.y+f.d===s:f.x===s||f.x+f.w===s);
+      const near=Math.min(...faces.map(f=>vertical?f.x:f.y));
+      const at=vertical?-s:s;
+      return <path key={s} d={'M'+at+' '+(near-3)+'V'+(edge-(i===0||s===last?55:22))} stroke="#91a6a0" strokeWidth=".85"/>;
+    })}
+    <Dimension start={vertical?-last:first} end={vertical?-first:last} y={edge-50} size={15}/>
+    {marks.length>2&&marks.slice(1).map((v,i)=>
+      <Dimension key={v} start={vertical?-v:marks[i]} end={vertical?-marks[i]:v} y={edge-17} size={11}/>)}
+  </g>;
+}
+function Stair({row,down}){
   const {x,y,w,d}=stairBox(row);
   const vertical=row.dir==='North'||row.dir==='South';
   const n=row.risers-1;
+  const arrow=({North:0,South:180,West:270,East:90})[row.dir];
+  const direction=down?'DN':'UP';
   return <g stroke="#63827a" fill="white">
+    <title>{row.id} · {direction} · {row.risers} risers · {inches(row.tread)} tread</title>
     <rect x={x} y={y} width={w} height={d}/>
     {Array.from({length:n-1},(_,i)=>{
       const offset=row.tread*(i+1);
       return <path key={i} d={vertical?'M'+x+' '+(y+offset)+'h'+w:'M'+(x+offset)+' '+y+'v'+d}/>;
     })}
-    <g transform={'translate('+(x+w/2)+' '+(y+d/2)+') rotate('+({North:0,South:180,West:270,East:90})[row.dir]+')'}>
+    <g transform={'translate('+(x+w/2)+' '+(y+d/2)+') rotate('+(down?(arrow+180)%360:arrow)+')'}>
       <path d="M0 18V-18M-5 -11L0 -18L5 -11" fill="none" stroke="#133c35" strokeWidth="2"/>
     </g>
+    <text x={x+w/2} y={y+d/2+4} fontSize="12" textAnchor="middle" fontWeight="700" fill="#173e38" stroke="white" strokeWidth="4" paintOrder="stroke">{direction}</text>
   </g>;
 }
 
@@ -40,13 +67,9 @@ export default function HousePlan({model,rooms,level,selected,select}){
   const xs=edges(floors,'x','w'),ys=edges(floors,'y','d');
   const x=xs[0],y=ys[0],w=xs.at(-1)-x,d=ys.at(-1)-y;
   return <svg className="housePlan" viewBox={[x-80,y-80,w+135,d+126].join(' ')} role="img" aria-label="Floor plan with plate dimensions. Use the room list to inspect individual spaces.">
-    <Dimension start={x} end={x+w} y={y-50} size={15}/>
-    {xs.slice(1).map((v,i)=>v-xs[i]>53&&<Dimension key={v} start={xs[i]} end={v} y={y-17} size={11}/>)}
-    <g transform="rotate(-90)">
-      <Dimension start={-y-d} end={-y} y={x-50} size={15}/>
-      {ys.slice(1).map((v,i)=>v-ys[i]>53&&<Dimension key={v} start={-v} end={-ys[i]} y={x-17} size={11}/>)}
-    </g>
-    <g transform={'translate('+(x+w+30)+' '+(y-20)+')'} fill="#25483e"><text textAnchor="middle" fontSize="13" y="-6">N</text><path d="M0 0L-7 21L0 17L7 21Z"/></g>
+    <Chain floors={floors} vertical={false} stations={xs} edge={y}/>
+    <Chain floors={floors} vertical={true} stations={ys} edge={x}/>
+    <g transform={'translate('+(x+w+30)+' '+(y-20)+')'} fill="#25483e"><text textAnchor="middle" fontSize="13" y="-6">N</text><title>Model north · Verify site orientation</title><path d="M0 0L-7 21L0 17L7 21Z"/></g>
     {floors.map(f=><g key={f.id}>
       <rect x={f.x} y={f.y} width={f.w} height={f.d} fill={f.use==='Porch'?'#e3e8df':'#fbf9f3'} stroke="#738984"/>
       {f.use==='Porch'&&<text x={f.x+f.w/2} y={f.y+f.d/2+3} textAnchor="middle" fontSize="11" fill="#314d43">Porch</text>}
@@ -66,7 +89,7 @@ export default function HousePlan({model,rooms,level,selected,select}){
         <rect x={b.x} y={b.y} width={b.w} height={b.d} fill="#213f3d"><title>{wall.id} · {inches(wall.length)}</title></rect>
         {index.hosted(wall.id).map(o=>{
           const hole=lineBox(wall,index.thickness(wall),o.offset,o.w);
-          const glass=['Window','Dormer'].includes(o.type);
+          const glass=['Window','Dormer','Slider'].includes(o.type);
           const rotation=wall.axis==='X'?0:-90;
           return <g key={o.id} data-opening={o.id}><title>{o.id} · {o.type} · {inches(o.w)} × {inches(o.h)}</title>
             <rect x={hole.x} y={hole.y} width={hole.w} height={hole.d} fill="white"/>
@@ -79,6 +102,6 @@ export default function HousePlan({model,rooms,level,selected,select}){
         })}
       </g>;
     })}
-    {model.stairs.filter(s=>s.level===level||s.to===level).map(s=><Stair key={s.id} row={s}/>)}
+    {model.stairs.filter(s=>s.level===level||s.to===level).map(s=><Stair key={s.id} row={s} down={s.to===level}/>)}
   </svg>;
 }

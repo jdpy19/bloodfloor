@@ -1,4 +1,4 @@
-import {validateModel} from './model.js';
+import {roofHeight,validateModel} from './model.js';
 import {farmHouses} from './farmConcepts.js';
 
 // BF-DEVELOPMENT. Each study has its own program and massing. The gallery
@@ -9,9 +9,13 @@ import {farmHouses} from './farmConcepts.js';
 // shallower pitch than a narrow front gable. Roof junctions need review.
 // Room bounds are partition axes or outside faces. A trailing room name
 // adds a door, and a leading + requests a wide connecting passage.
+// Front bay centers are shared across stories, measured from the west.
+// Yard openings specify the room, exposed face and nominal opening width.
+// Threshold elevations, landings, hardware and product sizes need review.
 const plans={
   'stone-cottage':{
-    dormers:{'Bedroom 2':1,'Reading room':1},
+    front:[78,228,360,486,612],dormers:['Bedroom 2','Reading room'],
+    yard:{'Dining room':['North',72],'Boot room':['East',36]},
     facade:'Fieldstone with pale joints and dressed stone at the arched entry',
     roof:'Slate tiles with twin dormers',window:'Oak casement with timber shutters',entry:'Arched oak entry',
     wings:[
@@ -32,15 +36,17 @@ const plans={
       ['Boot room',552,282,672,444,'Entry hall']
     ],
     upper:[
-      ['Primary bedroom',156,0,324,228,'Dressing room'],
-      ['Dressing room',324,0,420,132,'Landing'],
-      ['Bath',324,132,420,228,'Dressing room'],
-      ['Bedroom 2',156,228,300,432,'Reading room'],
-      ['Reading room',300,228,420,432,'+Front hall']
+      ['Primary bedroom',156,0,324,180,'Upper hall','Primary bath'],
+      ['Upper hall',324,0,420,180,'+Landing'],
+      ['Primary bath',156,180,288,264],
+      ['Family bath',288,180,420,264,'Reading room'],
+      ['Bedroom 2',156,264,300,432,'Reading room'],
+      ['Reading room',300,264,420,432,'+Front hall']
     ]
   },
   'brick-manor':{
-    dormers:{'Front hall':2},
+    front:[90,240,324,438,534,666],sidelights:[438,534],dormers:['Front hall'],
+    yard:{Conservatory:['North',84],Butlery:['East',36]},
     facade:'Red brick with soldier courses over openings and cut stone at the entry',
     roof:'Steep slate cross gables with paired dormers',window:'Painted timber sash with divided lights',entry:'Paneled oak with brick arch',
     wings:[
@@ -57,16 +63,16 @@ const plans={
       ['Conservatory',180,24,384,240,'+Rear hall','+Salon'],
       ['Salon',180,240,384,396,'+Drawing room'],
       ['Drawing room',180,396,384,576,'+Entry hall'],
-      ['Kitchen',588,24,744,246,'+Rear hall','+Butlery'],
-      ['Butlery',588,246,744,366,'Gallery','Dining room'],
-      ['Dining room',588,366,744,564,'+Entry hall'],
-      ['Pantry',744,192,840,306,'Butlery'],
-      ['Powder',744,306,840,390,'Butlery'],
-      ['Cloaks',744,390,840,492,'Dining room']
+      ['Kitchen',588,24,744,246,'+Rear hall','Butlery','Service hall'],
+      ['Service hall',588,246,744,390,'Gallery','Dining room'],
+      ['Dining room',588,390,744,564,'+Entry hall'],
+      ['Butlery',744,192,840,306,'Service hall'],
+      ['Powder',744,306,840,390,'Service hall'],
+      ['Silver store',744,390,840,492,'Dining room']
     ],
     upper:[
       ['Bedroom 2',180,24,384,174,'Landing'],
-      ['Bath',180,174,282,294,'Bedroom 2'],
+      ['Primary bath',180,174,282,294,'Primary bedroom'],
       ['Dressing room',282,174,384,294,'Primary bedroom'],
       ['Primary bedroom',180,294,384,576,'Front hall'],
       ['Bedroom 3',588,24,744,204,'Landing'],
@@ -76,7 +82,8 @@ const plans={
     ]
   },
   'cedar-house':{
-    dormers:{'Bedroom 3':2},
+    front:[42,108,246,405,546,660],dormers:['Bedroom 3'],
+    yard:{Sunroom:['East',72],Mudroom:['West',36]},
     facade:'Honey cedar shingles with a fieldstone water table and exposed timber posts',
     roof:'Weathered slate with timber eaves',window:'Wood casement with bronze hardware',entry:'Plank entry below timber porch',
     wings:[
@@ -109,10 +116,12 @@ const plans={
       ['Primary bedroom',294,318,492,528,'Front hall'],
       ['Bath',492,48,600,204,'Bedroom 4'],
       ['Family bath',492,204,600,312,'Front hall'],
-      ['Dressing room',492,312,600,456,'Primary bedroom']
+      ['Primary bath',492,312,600,456,'Primary bedroom']
     ]
   },
   'orchard-cottage':{
+    front:[90,258,426,582],
+    yard:{'Breakfast room':['North',72],'Service hall':['East',36]},
     facade:'Light fieldstone with a projecting timber bay and oak porch frame',
     roof:'Slate over compact orchard gable',window:'Cream bay sash with divided lights',entry:'Green half-glazed oak door',
     wings:[
@@ -126,18 +135,21 @@ const plans={
       ['Library',0,186,180,288,'+Bay parlor'],
       ['Bay parlor',0,288,180,456,'+Entry hall'],
       ['Farm kitchen',336,48,516,228,'+Rear hall','+Gallery','+Keeping room'],
-      ['Preserves',516,48,648,132,'Farm kitchen'],
-      ['Washroom',516,132,648,228,'Farm kitchen'],
+      ['Washroom',516,48,648,132,'Service hall'],
+      ['Service hall',516,132,648,228,'Farm kitchen'],
       ['Keeping room',336,228,516,402,'+Entry hall'],
       ['Sewing room',516,228,648,402,'Keeping room']
     ],
     upper:[
       ['Bedroom 2',0,0,180,162,'Landing'],
-      ['Bath',0,162,180,270,'Bedroom 2'],
-      ['Primary bedroom',0,270,180,456,'Front hall','Bath']
+      ['Bath',0,162,90,270,'Bedroom 2'],
+      ['Primary bath',90,162,180,270,'Primary bedroom'],
+      ['Primary bedroom',0,270,180,456,'Front hall']
     ]
   },
   'garden-house':{
+    front:[84,234,384,534,684],
+    yard:{'Winter garden':['North',96],Pantry:['West',36]},
     facade:'Handmade red brick, limestone entry surround and dark green shutters',
     roof:'Slate with a centered garden ridge',window:'Painted double-hung sash and green shutters',entry:'Paneled green door with fanlight',
     wings:[
@@ -161,10 +173,10 @@ const plans={
     upper:[
       ['Bedroom 3',0,108,270,258,'Landing'],
       ['Bath',270,108,384,258,'Bedroom 3'],
-      ['Dressing alcove',384,108,498,258,'Bedroom 4'],
+      ['Guest bath',384,108,498,258,'Bedroom 4'],
       ['Bedroom 4',498,108,768,258,'Front hall'],
       ['Dressing room',0,258,96,384,'Primary bedroom'],
-      ['Shared bath',96,258,192,384,'Landing'],
+      ['Primary bath',96,258,192,384,'Primary bedroom'],
       ['Linen room',576,258,672,384,'Front hall'],
       ['En suite',672,258,768,384,'Bedroom 2'],
       ['Primary bedroom',0,384,288,552,'Landing'],
@@ -173,7 +185,8 @@ const plans={
     ]
   },
   'woodland-house':{
-    dormers:{'Front hall':1},
+    front:[60,144,294,462,624],dormers:['Front hall'],
+    yard:{'Living room':['West',84],Utility:['East',36]},
     facade:'Weathered cedar shake and rough fieldstone at the chimney breast',
     roof:'Wooded gable with a broad shed dormer',window:'Stained timber casements',entry:'Glazed timber entrance',
     wings:[
@@ -187,21 +200,24 @@ const plans={
       ['Reading nook',0,24,204,174,'+Rear hall','+Living room'],
       ['Living room',0,174,204,366,'+Fireside room'],
       ['Fireside room',0,366,204,504,'+Entry hall'],
-      ['Kitchen',372,0,552,192,'+Rear hall','+Dining room'],
-      ['Dining room',372,192,552,336,'+Gallery','+Game room'],
-      ['Game room',372,336,552,504,'+Entry hall'],
+      ['Kitchen',372,0,552,156,'+Rear hall','+Dining room'],
+      ['Dining room',372,156,552,246,'+Guest hall'],
+      ['Guest hall',372,246,552,348,'+Gallery','+Game room'],
+      ['Game room',372,348,552,504,'+Entry hall'],
       ['Utility',552,72,696,186,'Kitchen'],
-      ['Bath',552,186,696,288,'Dining room'],
-      ['Guest bedroom',552,288,696,444,'Game room']
+      ['Bath',552,186,696,297,'Guest hall'],
+      ['Guest bedroom',552,297,696,444,'Guest hall']
     ],
     upper:[
       ['Bedroom 2',0,24,204,198,'Landing'],
-      ['Bath',0,198,102,348,'Bedroom 2','Primary bedroom'],
-      ['Wardrobe',102,198,204,348,'Primary bedroom'],
+      ['Bath',0,198,102,348,'Bedroom 2'],
+      ['Primary bath',102,198,204,348,'Primary bedroom'],
       ['Primary bedroom',0,348,204,504,'Front hall']
     ]
   },
   'meadow-house':{
+    front:[78,198,339,450,561,693,813],
+    yard:{'Living room':['West',72],Mudroom:['East',36]},
     facade:'Pale fieldstone laid in long courses with timber porch brackets',
     roof:'Low slate ridge with rear loft',window:'Dark oak casement with shutters',entry:'Oak door under open truss',
     wings:[
@@ -212,18 +228,21 @@ const plans={
     ],
     porch:[384,516,'Y'],core:['East',276,102,624,228,366],
     ground:[
-      ['Pantry',276,0,438,102,'Rear hall'],
-      ['Laundry',438,0,624,102,'Stair hall'],
-      ['Primary bedroom',0,84,180,288,'Dressing room','Primary bath'],
-      ['Primary bath',180,84,276,186,'Dressing room','Rear hall'],
-      ['Dressing room',180,186,276,288,'Study'],
-      ['Study',0,288,276,468,'Living room'],
-      ['Living room',276,228,390,468,'+Entry hall','+Rear hall'],
-      ['Entry hall',390,228,510,468,'+Gallery','+Dining room'],
-      ['Dining room',510,228,624,468,'+Stair hall','+Kitchen'],
+      ['Powder',276,0,366,102,'Rear hall'],
+      ['Linen room',366,0,462,102,'Laundry'],
+      ['Laundry',462,0,624,102,'Stair hall'],
+      ['Primary bedroom',0,84,180,288,'Suite hall','Primary bath'],
+      ['Primary bath',180,84,276,174],
+      ['Suite hall',180,174,276,288,'Rear hall'],
+      ['Living room',0,288,276,468,'+Library'],
+      ['Library',276,228,402,468,'+Entry hall','+Rear hall'],
+      ['Entry hall',402,228,498,468,'+Gallery','+Dining room'],
+      ['Dining room',498,228,624,468,'+Stair hall','+Kitchen'],
       ['Bedroom 2',624,84,762,264,'Stair hall','Bath'],
       ['Bath',762,84,864,264],
-      ['Kitchen',624,264,864,468]
+      ['Kitchen',624,264,762,468,'Mudroom','Pantry'],
+      ['Pantry',762,264,864,360],
+      ['Mudroom',762,360,864,468]
     ],
     upper:[
       ['Hobby room',276,0,438,102,'Landing'],
@@ -231,6 +250,8 @@ const plans={
     ]
   },
   'modern-farmhouse':{
+    front:[60,168,330,576,726],
+    yard:{'Family room':['North',96],Mudroom:['East',36]},
     facade:'White vertical board and batten, black trim and a timber porch rail',
     roof:'Charcoal standing-seam metal',window:'Black-framed divided-light casement',entry:'Paired glazed entry doors',entryWidth:72,
     wings:[
@@ -256,7 +277,8 @@ const plans={
       ['Linen store',108,228,228,336,'Bedroom 3'],
       ['Bedroom 3',0,336,228,504,'Front hall'],
       ['Nursery',492,72,660,222,'Landing'],
-      ['Bath',492,222,660,324,'Gallery'],
+      ['Bath',492,222,576,324,'Gallery'],
+      ['Primary bath',576,222,660,324,'Primary bedroom'],
       ['Primary bedroom',492,324,660,504,'Front hall']
     ]
   }
@@ -332,6 +354,15 @@ function abutsLowerRoof(roofs,axis,at,lo,hi){
   });
 }
 
+// BF-DEVELOPMENT. These sill and head heights express furnishing and
+// privacy intent. Confirm the actual product and clear opening separately.
+function glazing(name,dormer,width){
+  if(/bath|powder|washroom|en suite/i.test(name))return [30,30,54,' · obscure glass'];
+  if(/kitchen|scullery|laundry|pantry|utility/i.test(name))return [width,42,42,' · coordinate counter'];
+  const note=/bedroom|nursery/i.test(name)?' · verify net escape opening and sill':'';
+  return [width,dormer?60:54,30,note];
+}
+
 function story(m,level,rows,plan,vertical){
   const rooms=rows.map(room),faces=edges(rooms,vertical),lower=level==='GROUND';
   for(const r of rooms){
@@ -356,20 +387,43 @@ function story(m,level,rows,plan,vertical){
       const line=segment(axis,at+(positive?-4:4),lo,hi);
       const host=wall(line,side,8);
       const from=Math.max(start+8,a),to=Math.min(end-8,b),span=to-from;
+      const yard=lower&&plan.yard[r.name];
       if(side==='South'&&r.name==='Entry hall'){
         const [left,right]=plan.porch;
         const width=plan.entryWidth??42;
         opening(host,'Door',(left+right-width)/2-lo,width,84,0,plan.entry+' · confirm clear exit width and swing');
-      }else if(span>=48){
-        const dormers=!lower&&side==='South'&&plan.dormers?.[r.name];
-        const count=dormers||(span>=216?2:1);
-        const bath=/bath|powder|washroom|en suite/i.test(r.name);
-        const width=bath?30:dormers?42:span>=120?60:36;
+        for(const center of plan.sidelights??[])
+          opening(host,'Window',center-lo-15,30,60,24,plan.window+' · coordinate glazing beside entry');
+      }else if(yard&&side===yard[0]){
+        const width=yard[1],service=width===36,center=(from+to)/2;
+        opening(host,service?'Door':'Slider',center-width/2-lo,width,84,0,
+          service?'Service door · verify swing, threshold and landing':'Garden slider · verify threshold, landing and drainage');
+        // Keep a solid pier between each flanking light and the garden door.
+        const space=(span-width)/2;
+        if(!service&&space>=48){
+          const light=Math.min(96,space-16);
+          for(const x of [from+space/2,to-space/2])
+            opening(host,'Window',x-lo-light/2,light,60,24,plan.window+' · coordinate glazing beside door');
+        }
+      }else if(span>=48&&!/linen|silver store/i.test(r.name)){
+        const south=side==='South',dormer=!lower&&south&&plan.dormers?.includes(r.name);
+        const bays=south?plan.front.filter(x=>x>=from+21&&x<=to-21):[];
+        const count=bays.length||(span>=216?2:1);
+        const [width,height,sill,note]=glazing(r.name,dormer,bays.length?42:span>=120?60:36);
         for(let i=0;i<count;i++){
-          const center=from+span*(i+.5)/count;
+          const center=bays[i]??from+span*(i+.5)/count;
           if(!lower&&abutsLowerRoof(m.roofs,axis,at,center-width/2,center+width/2))continue;
-          opening(host,dormers?'Dormer':'Window',center-lo-width/2,width,bath?30:dormers?60:54,bath?54:30,
-            plan.window+(/bedroom/i.test(r.name)?' · verify net escape opening and sill':''));
+          // Allow 12 in above a regular upper window at both jambs.
+          // This is a layout allowance. Header sizes and bearing are open.
+          let h=height;
+          if(!lower&&!dormer){
+            const jambs=[center-width/2,center+width/2];
+            const heights=m.roofs.filter(roof=>roof.level===level).flatMap(roof=>
+              jambs.map(x=>horizontal?roofHeight(roof,x,at):roofHeight(roof,at,x)));
+            h=Math.min(height,Math.min(...heights.filter(z=>z!==null))-sill-12);
+          }
+          const detail=h<height?' · low eave, verify header space':'';
+          opening(host,dormer?'Dormer':'Window',center-lo-width/2,width,h,sill,plan.window+note+detail);
         }
       }
     }

@@ -1,7 +1,8 @@
 'use client';
 import {memo,useId,useMemo,useState} from 'react';
-import {farmBoundary} from '../domain/bakerJamesFarm.js';
-import {terrain,farmGrade,farmFootprintGrade,farmModelGrade} from '../domain/farmGrade.js';
+import {farmBoundary,farmDrives,farmEnvelopes} from '../domain/bakerJamesFarm.js';
+import {analyzeFeature} from '../domain/developmentAnalysis.js';
+import {terrain,padComparison,farmGrade,farmFootprintGrade,farmModelGrade} from '../domain/farmGrade.js';
 import './terrain.css';
 
 // BF-DEVELOPMENT. Only tint supported grid nodes. The labeled contours
@@ -51,8 +52,8 @@ export function MapMode({topo,setTopo}){
       <button aria-pressed={!topo} onClick={()=>setTopo(false)}>Site plan</button>
       <button aria-pressed={topo} onClick={()=>setTopo(true)}>Topography</button>
     </div>
-    {topo&&<div className="topoKey"><span>789 ft <i/> 808 ft</span>1 ft contours <b>↘ Downhill</b><span className="terrainGap">No data</span></div>}
-    <span>Select a lot to study its grade or <strong>Open home</strong>.</span>
+    {topo&&<div className="topoKey"><span>789 ft <i/> 808 ft</span>1 ft contours <b>↘ Modeled flow</b><span className="terrainGap">No data</span></div>}
+    <span>HamCoTopo 2024 · Datum unverified</span>
   </div>;
 }
 
@@ -121,6 +122,11 @@ function SectionMap({study,lot}){
       <TerrainLayer/>
       {mesh&&<GradeMesh study={study} lot={lot}/>}
       {(study.outlines??[outline]).map((points,i)=><polygon key={i} points={points.join(' ')} fill="none" stroke="#214836" strokeWidth={size/150}/>)}
+      <g className="driveStudy" fill="none" stroke="#773c67" strokeWidth={size/105}>
+        <polygon points={farmEnvelopes[lot.id].join(' ')} strokeDasharray={size/45}/>
+        <polyline points={farmDrives[lot.id].join(' ')}/>
+        <circle cx={farmDrives[lot.id][1][0]} cy={farmDrives[lot.id][1][1]} r={size/43} fill="white"/>
+      </g>
       <polyline points={section.join(' ')} fill="none" stroke="#203e3b" strokeWidth={size/100} strokeDasharray={size/40}/>
       {section.map(([a,b],i)=><g key={i} transform={'translate('+a+' '+b+')'}>
         <circle r={size*.048} fill="#163d32"/>
@@ -134,6 +140,25 @@ function SectionMap({study,lot}){
   </>;
 }
 
+function Sensitivity({lot,study}){
+  const rows=useMemo(()=>padComparison(lot,study),[lot,study]);
+  return <table className="gradeTrials">
+    <caption>Pad sensitivity · 0.5 ft steps</caption>
+    <thead><tr><th>Pad (ft)</th><th>Cut (yd³)</th><th>Fill (yd³)</th></tr></thead>
+    <tbody>{rows.map(r=><tr key={r.pad} aria-current={r.pad===study.pad}>
+      <th>{Number(r.pad.toFixed(3))}</th><td>{Math.round(r.cut)}</td><td>{Math.round(r.fill)}</td>
+    </tr>)}</tbody>
+  </table>;
+}
+
+function AccessReview({lot,study}){
+  const reference=analyzeFeature({kind:'lot',points:farmEnvelopes[lot.id]});
+  return <div className="driveReview">
+    <strong>{study.driveConflict?'Drive ends inside footprint':'Verify drive connection'}</strong>
+    <p>Purple marks the source drive and its original {Math.round(reference.area).toLocaleString('en-US')} ft² envelope. The house follows the north–south grid without rotating to face the drive. Check the entry location, approach grade and service routes.</p>
+  </div>;
+}
+
 export function TerrainStudy({lot,apply,house,model}){
   const [trial,setTrial]=useState(null);
   const study=useMemo(()=>model?farmModelGrade(lot,house,model,trial):
@@ -141,30 +166,43 @@ export function TerrainStudy({lot,apply,house,model}){
   if(!study)return <p className="gradeMissing">Terrain estimate unavailable. Check the parcel, footprint, terrain coverage and pad level.</p>;
   const {low,high,pad,relief,slope,run,area,cut,fill}=study;
   const start=lot.padZ??Math.round(study.center*10)/10;
+  // Preserve an entered level between standard tenth-foot graduations.
+  // Range steps start at min, so place it a whole number of feet below start.
+  const min=start-Math.max(0,Math.ceil(start-low)+1);
+  const max=start+Math.max(0,Math.ceil(high-start)+1);
   return <section className="terrainStudy" aria-label="Terrain study">
     <div>
       <h4>{house?'House footprint':'Proposed envelope'} · {Math.round(area).toLocaleString('en-US')} ft²</h4>
-      <p><strong>{decimal(relief)} ft rise</strong> over {decimal(run)} ft · {decimal(slope)}% grade</p>
-      {house&&<SectionMap study={study} lot={lot}/>}
+      <p>A–B · <strong>{decimal(relief)} ft rise</strong> over {decimal(run)} ft · {decimal(slope)}% average</p>
+      <SectionMap study={study} lot={lot}/>
+      {house&&<AccessReview lot={lot} study={study}/>}
       <Profile study={study}/>
-      <small>Ground in green · Dashed pad · Heights exaggerated</small>
+      <small>Green ground · Dashed pad · Vertical scale exaggerated</small>
+      <small>A–B joins the lowest and highest footprint samples. It does not represent the lot or driveway slope.</small>
     </div>
     <div>
       <label>Trial pad elevation <strong>{pad} ft</strong>
-        <input aria-label="Trial pad elevation (ft)" type="range" min={Math.min(Math.floor(low)-1,start)}
-          max={Math.max(Math.ceil(high)+1,start)} step="0.1" value={pad} onChange={e=>setTrial(e.target.valueAsNumber)}/>
+        <input aria-label="Trial pad elevation (ft)" type="range" min={min} max={max} step="0.1"
+          value={pad} onChange={e=>setTrial(e.target.valueAsNumber)}/>
       </label>
       <div className="gradeVolumes" role="status">
-        <span>Cut <strong>{Math.round(cut)} yd³</strong></span>
-        <span>Fill <strong>{Math.round(fill)} yd³</strong></span>
+        <span>Cut <strong>{Math.round(cut)} yd³</strong>Max {decimal(Math.max(0,high-pad))} ft</span>
+        <span>Fill <strong>{Math.round(fill)} yd³</strong>Max {decimal(Math.max(0,pad-low))} ft</span>
       </div>
       <div className="gradeActions">
         <button className="textlink" disabled={trial===null} onClick={()=>setTrial(null)}>Reset</button>
         {apply&&<button className="outline" disabled={lot.padZ===pad} onClick={()=>{apply(pad);setTrial(null)}}>Set lot pad</button>}
       </div>
-      <p>Blood models the ground with {study.triangles.length} triangles. It splits each crossing at the pad level and adds up excavation above it and fill below it.</p>
-      <small>{house?'This trial leaves the civil worksheet unchanged. Pad shading stops at the footprint edges.':'This estimate uses the map envelope. Choose Open home → Terrain to study the house and porch.'}</small>
-      <small>Estimates from <a href={terrain.sourceUrl} target="_blank" rel="noreferrer">2024 county contours</a> on a 10 ft grid. Verify elevations and datum by survey before design or pricing.</small>
+      <Sensitivity lot={lot} study={study}/>
+      <small>Approximate in-place volumes for one level surface within the {house?'footprint, including the porch':'source envelope'}. Excludes stripping, foundations, side slopes and soil volume changes.</small>
+      <details className="gradeBasis">
+        <summary>Surface source and assumptions</summary>
+        <p><a href={terrain.sourceUrl} target="_blank" rel="noreferrer">{terrain.source}</a> · 1 ft contours · {terrain.horizontalDisplaySimplificationFt} ft line simplification · {terrain.grid.step} ft grid.</p>
+        <p>Blood splits {study.triangles.length} triangles at the pad elevation and integrates cut and fill separately. The controls test alternatives. They do not establish survey precision.</p>
+        <p>{lot.padZ===null?'Initial reference uses interpolated ground near the center of the study.':'Initial reference uses the lot pad elevation.'} Verify vertical control, ground elevations, drainage and finished floor levels before design or pricing.</p>
+        <p>{house?'The trial leaves the civil worksheet unchanged.':'Choose Open home → Terrain for the placed house and porch.'}</p>
+      </details>
+      <small>Planning estimate · Vertical datum unverified</small>
     </div>
   </section>;
 }

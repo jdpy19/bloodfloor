@@ -51,3 +51,13 @@
 .meshKey button[aria-pressed=true]{background:#175741;color:#fff}
 .meshKey span:before{content:"";width:13px;height:13px;border-radius:3px;background:#d58c52}
 .meshKey span+span:before{background:#72b7ce}
+.terrainStudy .driveReview{margin:8px 0;padding:8px 10px;border-left:3px solid #773c67;background:#f9f2f6;color:#4c2d43;font-size:13px}
+.terrainStudy .driveReview p{margin:3px 0 0}
+.terrainStudy .gradeTrials{border-collapse:collapse;width:100%;font-size:13px}
+.gradeTrials caption{text-align:left;font-weight:650;padding:6px 0}
+.gradeTrials :is(th,td){text-align:right;border-bottom:1px solid #d8e2db;padding:4px}
+.gradeTrials th:first-child{text-align:left}
+.gradeTrials tbody th{font-weight:500}
+.gradeTrials tr[aria-current=true] :is(th,td){font-weight:700;background:#e7f0e8;color:#173d32}
+.gradeBasis{margin-top:10px;font-size:13px}
+.gradeBasis summary{cursor:pointer;font-weight:650}

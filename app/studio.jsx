@@ -210,7 +210,7 @@ export default function Studio(){
         }else if(requested&&requested!=='projects'&&link.id)await loadProject(link.id,params.get('parent'),null,list);
         if(link.view)send('tab',link.view);
         if(link.sheet>=0)select(link.sheet);
-        if(/^[ASQ]\d{3}$/.test(params.get('sheet')))setPage(params.get('sheet'));
+        if(/^[GCASQ]\d{3}$/.test(params.get('sheet')))setPage(params.get('sheet'));
       }catch(e){message(e.message)}
       setReady(true);
     }boot();
@@ -407,7 +407,7 @@ export default function Studio(){
       })},{picker:fileIn(file=>work(async()=>{setText(await checkedFile('parcel',file).text())}))});
       case 'export':return view({name:d.name,issued,custom,sheet:sheetTags[sheet]},{
         gallery:()=>download('gallery.html',gallery(currentModel(d)),'text/html'),
-        building:()=>download('building.html',documentSet(currentModel(d),{name:d.name,revision:issued,hash}),'text/html'),
+        building:()=>download('building.html',documentSet(currentModel(d),{lot:lotContext,placement:d.p,concept:custom&&d.concept,name:d.name,revision:issued,hash}),'text/html'),
         drawings:()=>download('drawings.html',showcase(d,issued),'text/html'),
         sheet:()=>download(sheetTags[sheet]+'.svg',svgFile(d,issued,sheet,rotate),'image/svg+xml'),
         cad:()=>download('A101.dxf',dxf(d.p),'image/vnd.dxf'),bim:()=>download('massing.ifc',ifc(d.p),'application/x-step'),
@@ -430,7 +430,7 @@ export default function Studio(){
         </>;
         return view({old:{...old,work:coord(old)},draft:{...d,work:coord(d)},tasks,fields,rev:comparison.rev,diffs:delta(old,d),
           before:checkProject(old,comparison.hash,engine).summary.fail,after:review.summary.fail},{
-          earlier:()=>saveAs('revision-'+comparison.rev+'.html',documentSet(currentModel(old),{name:old.name,revision:comparison.rev,hash:comparison.hash}),'text/html'),
+          earlier:()=>saveAs('revision-'+comparison.rev+'.html',documentSet(currentModel(old),{concept:coord(old).model&&old.concept,name:old.name,revision:comparison.rev,hash:comparison.hash}),'text/html'),
           apply:submit(()=>{edit(withCoord(clone(old),{field:coord(d).field}));close();message('Draft restored. Saved history is unchanged.')})
         });
       }

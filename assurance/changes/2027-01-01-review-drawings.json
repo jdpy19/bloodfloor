@@ -1,0 +1,20 @@
+[
+  {
+    "decision":"BF-CHANGE",
+    "files":["assurance/decisions.mjs"],
+    "reason":"Trace the new opening inspection and schematic review documents to the farm model and drawing decisions.",
+    "tests":["test/assurance.test.mjs"]
+  },
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["app/house-desk.jsx","app/house-desk.css","app/house-plan.jsx","app/wall-study.jsx","app/projects.jsx","app/projects.css","app/studio.jsx","app/workspace.jsx"],
+    "reason":"Show wall stations and relative opening heights from model objects, label stair travel and grouped dimensions, flag coordination gaps and keep independent copies of earlier studies available.",
+    "tests":["test/house-desk.test.mjs","test/farm-ui.test.mjs","test/qa/browser.mjs"]
+  },
+  {
+    "decision":"BF-DRAW",
+    "files":["drawings/study.js","drawings/documents.js"],
+    "reason":"Place the design basis, sheet index, review items, linked terrain study and revision on the printable set. Preserve generic model pages and escape private labels.",
+    "tests":["test/house-desk.test.mjs","test/farm-grade.test.mjs","test/qa/browser.mjs"]
+  }
+]

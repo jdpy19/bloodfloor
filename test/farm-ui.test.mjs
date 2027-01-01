@@ -122,6 +122,13 @@ test('a new illustrated development coexists with the legacy demo and resumes it
   await until(()=>q('.devDrawing .placedHome'));
   assert.equal(param('project'),parent);
   assert.equal((await read()).length,10);
+  await click('All projects');
+  await until(()=>q('.freshStudy'));
+  await click('Start a fresh Option 1 study');
+  await until(()=>q('.placedHome'));
+  assert.notEqual(param('project'),parent);
+  assert.equal((await read()).length,18);
+  assert.equal((await read(parent)).rev,1);
   assert.deepEqual((await read(old)).data,link(original));
 });
 

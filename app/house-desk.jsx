@@ -1,9 +1,10 @@
 'use client';
 import {cloneElement,useEffect,useMemo,useState} from 'react';
-import {Download,Minus,Plus,Scan,SquarePen,ArrowRight,ArrowUpRight} from 'lucide-react';
-import {modelSheets,documentSet} from '../drawings/documents.js';
+import {Download,Minus,Plus,Scan,SquarePen,ClipboardList,FileText} from 'lucide-react';
+import {reviewSheets,documentSet} from '../drawings/documents.js';
 import {farmCoordination} from '../domain/farmCoordination.js';
-import HousePlan,{area,inches} from './house-plan.jsx';
+import WallStudy from './wall-study.jsx';
+import HousePlan,{area,inches,feet} from './house-plan.jsx';
 import './house-desk.css';
 
 const schedules={
@@ -46,47 +47,51 @@ function Schedules({coord,model,edit}){
   </section>;
 }
 
-function Review({coord,report,go,reference}){
+function Review({coord,report,go,reference,register}){
   return <section className="hdReview">
-    <h3>Before construction</h3>
+    <h3>Design coordination</h3>
+    <button className="textlink" onClick={register}><ClipboardList/>Open review register · G002</button>
     <p><b>{reference.name} · Original design assumptions</b> {reference.assumptions}</p>
-    <p>All dimensions and product choices are proposed. Confirm survey control, soils, structural design, services and permit documents with the responsible professionals.</p>
+    <p>Check the project boundary, entrances, service routes and grading with the site designer. This house uses local axes. Its placement does not establish access.</p>
     <div className="hdChecks">
       <div><h4>Model coordination</h4>
         {coord.issues.map(({code,id,message},i)=><p key={i}><b>{id||code}</b> {message}</p>)}
-        <p>{coord.foundation.count} footing runs · {coord.foundation.incomplete} incomplete · {inches(coord.foundation.lengthIn)} total length</p>
-        <small>Confirm bearing, frost protection, reinforcement and foundation elevations. A modeled route does not establish egress.</small>
-        <button className="textlink" onClick={()=>go('engineering')}>Engineering <ArrowRight/></button>
+        <p>{coord.foundation.count} footing runs · {coord.foundation.incomplete} incomplete · {feet(coord.foundation.lengthIn)} total length</p>
+        <p>{coord.framing.incomplete} of {coord.framing.count} framing rows need member sizes.</p>
+        <small>Confirm bearing, reinforcement, foundation elevations and stair clearances. A modeled route does not establish egress.</small>
+        <button className="textlink" onClick={()=>go('engineering')}>Engineering</button>
       </div>
       <div><h4>Building checks</h4>
         {report.model.checks.map(check=><div className="hdCheck" key={check.id}>
           <span>{check.id} · {check.title}</span><strong data-state={check.state}>{check.state}</strong>
         </div>)}
-        <button className="textlink" onClick={()=>go('overview')}>All findings and evidence <ArrowRight/></button>
+        <button className="textlink" onClick={()=>go('overview')}>All findings and evidence</button>
       </div>
       <div><h4>Documents and release</h4>
         <p>Obtain the current survey and grading plan. Coordinate foundations, framing and load paths with the floor plans. Confirm door, window, stair and MEP details.</p>
         <p>Attach the reviewed sets to this revision. Resolve the applicable permit and inspection requirements before field use.</p>
-        <button className="textlink" onClick={()=>go('plans')}>Plan room <ArrowRight/></button>
-        <button className="textlink" onClick={()=>go('code')}>Code review <ArrowRight/></button>
+        <button className="textlink" onClick={()=>go('plans')}>Plan room</button>
+        <button className="textlink" onClick={()=>go('code')}>Code review</button>
       </div>
     </div>
   </section>;
 }
 
-function RoomDetails({rooms,selected,select,edit}){
+function RoomDetails({rooms,selected,select,edit,inspect}){
   const room=rooms.find(r=>r.id===selected)??rooms[0];
   if(!room)return <p>No room zones on this level.</p>;
   return <div className="hdRoom">
     <label>Inspect room<select className="control" value={room.id} onChange={e=>select(e.target.value)}>
       {rooms.map(r=><option key={r.id} value={r.id}>{r.id} · {r.name}</option>)}</select></label>
     <dl>
-      <div><dt>Inside zone</dt><dd>{pair(room.w,room.d)}</dd></div>
+      <div><dt>Inside zone</dt><dd>{feet(room.w)} × {feet(room.d)}</dd></div>
       <div><dt>Area</dt><dd>{area(room.areaSqFt)}</dd></div>
-      <div><dt>Doors / passages</dt><dd>{names(room.doors)}</dd></div>
-      <div><dt>Windows</dt><dd>{names(room.windows)}</dd></div>
+      {[['Doors / passages',room.doors],['Windows',room.windows]].map(([label,ids])=>
+        <div key={label}><dt>{label}</dt><dd>{ids.length?ids.map(id=>
+          <button key={id} className="hdTag" aria-label={'Inspect '+id+' on wall'} onClick={()=>inspect(id)}>{id}</button>):'—'}</dd></div>)}
+
     </dl>
-    <button className="textlink" onClick={()=>edit('spaces',room)}>Edit room <ArrowUpRight/></button>
+    <button className="textlink" onClick={()=>edit('spaces',room)}>Edit room</button>
   </div>;
 }
 
@@ -96,10 +101,14 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
   const model=d.work.model;
   const {hash,name,revision}=identity;
   const coord=useMemo(()=>farmCoordination(model),[model]);
-  const sheets=useMemo(()=>modelSheets(model,{hash,name,revision}),[model,hash,name,revision]);
-  // The drawing set starts with one floor plan per level, in elevation order.
-  const sheet=sheets.find(s=>s.code===page)??sheets[0];
-  const level=coord.levels[sheets.indexOf(sheet)];
+  const {concept,lot,placement}=identity;
+  const sheets=useMemo(()=>reviewSheets(model,{hash,name,revision,concept,lot,placement}),[model,hash,name,revision,concept,lot,placement]);
+  const conflicts=coord.issues.filter(i=>i.code!=='footings');
+  const [opening,inspect]=useState('');
+  // A1 sheets follow elevation order. The G registers can span multiple pages.
+  const plans=sheets.filter(s=>s.code.startsWith('A1'));
+  const sheet=sheets.find(s=>s.code===page)??plans[0];
+  const level=coord.levels[plans.indexOf(sheet)];
   const [mode,setMode]=useState(level?'plan':'sheets');
   const [focus,target]=useState(),[selected,select]=useState(''),[zoom,scale]=useState(100);
   const rooms=level?coord.rooms.filter(r=>r.level===level.id):[];
@@ -111,29 +120,35 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
   }
   function edit(kind,row){
     const floor=coord.levels.findIndex(l=>l.id===row.level);
-    switchView('editor',floor<0?sheet.code:sheets[floor].code);
+    switchView('editor',floor<0?sheet.code:plans[floor].code);
     target({kind,id:row.id});
   }
   useEffect(()=>{if(sheet.code!==page)setPage(sheet.code)},[page,sheet.code,setPage]);
   return <section className="houseDesk" aria-label="House construction study">
     <div className="hdTitle">
-      <div><h2>{reference.name}</h2><p>{reference.material} · Proposed design</p></div>
+      <div><h2>{reference.name}</h2><p>{reference.material} · Schematic design</p></div>
       <div className="hdNumbers">
-        <span><b>{area(totals.enclosedSqFt)}</b>Enclosed plates</span>
+        <span><b>{area(totals.enclosedSqFt)}</b>Gross enclosed</span>
         <span><b>{area(totals.porchSqFt)}</b>Porch</span>
-        <span><b>{totals.openings}</b>Openings</span>
+        <span><b>{totals.rooms}</b>Room zones</span>
       </div>
     </div>
+    {conflicts.length>0&&<div className="hdFlag" role="status">
+      <span><b>Coordination needed · {conflicts.length}</b> {conflicts[0].message}</span>
+      <button onClick={()=>switchView('review')}>Review findings</button>
+    </div>}
     <div className="hdTabs hdButtons" role="group" aria-label="House views">
-      {coord.levels.map((l,i)=><button key={l.id} onClick={()=>switchView('plan',sheets[i].code)}
+      {coord.levels.map((l,i)=><button key={l.id} onClick={()=>switchView('plan',plans[i].code)}
         aria-pressed={plan&&level===l}>{l.name}</button>)}
-      <button aria-pressed={mode==='sheets'||mode==='plan'&&!plan} onClick={()=>switchView('sheets',sheet.code)}>Drawings · {sheets.length}</button>
+      <button aria-pressed={mode==='sheets'||mode==='plan'&&!plan} onClick={()=>switchView('sheets',sheet.code)}>Drawings</button>
+      <button onClick={()=>switchView('sheets','G001')}><FileText/>Sheet index</button>
       <button aria-pressed={mode==='schedules'} onClick={()=>switchView('schedules')}>Schedules</button>
       <button aria-pressed={mode==='review'} onClick={()=>switchView('review')}>Construction review</button>
       <button aria-pressed={mode==='editor'} onClick={()=>switchView('editor')}><SquarePen/>Edit model</button>
     </div>
     {mode==='editor'?cloneElement(editor,{focus,initialSheet:sheet.code}):mode==='schedules'?<Schedules {...{coord,model,edit}}/>:
-      mode==='review'?<Review {...{coord,report,go,reference}}/>:<div className="hdLayout">
+      mode==='review'?<Review {...{coord,report,go,reference}} register={()=>switchView('sheets','G002')}/>:
+      mode==='wall'&&coord.openings.some(o=>o.id===opening)?<WallStudy key={hash} {...{coord,edit}} initial={opening} back={()=>setMode('plan')}/>:<div className="hdLayout">
       <div className="hdDrawing">
         <div className="hdTools">
           {plan?<strong>{sheet.code} · {area(level.enclosedSqFt)} enclosed</strong>:
@@ -150,14 +165,14 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
           {plan?<div style={{width:zoom+'%',height:zoom+'%'}}><HousePlan {...{model,rooms,select}} level={level.id} selected={selected||rooms[0]?.id}/></div>:
             <div style={{width:zoom+'%',height:zoom+'%'}} dangerouslySetInnerHTML={{__html:sheet.svg}}/>}
         </div>
-        <div className="hdCaption">{plan?'Select a room to label its openings. Blue marks glazing. Dashed lines mark doors with handing to verify. Dimensions are proposed.':'Use the printed scale check. Review open items before field use.'}</div>
+        <div className="hdCaption">{plan?'Select a room, then an opening ID to inspect its wall. Blue marks glazing. Door swings are unverified. Dimensions include grouped plate offsets.':'Schematic design · Verify the print bar on scaled views. See G002 for open items.'}</div>
       </div>
       <aside className="hdSide">
         <button className="hdArt" aria-label="View reference elevation study" onClick={()=>open('inspiration')}>
-          <img alt={reference.alt} src={reference.image}/><span>View reference <ArrowUpRight/></span>
+          <img alt={reference.alt} src={reference.image}/><span>View reference</span>
         </button>
-        <button className="textlink" onClick={()=>switchView('sheets','A201')}>South elevation <ArrowRight/></button>
-        {plan?<RoomDetails {...{rooms,selected,select,edit}}/>:<>
+        <button className="textlink" onClick={()=>switchView('sheets','A201')}>South elevation</button>
+        {plan?<RoomDetails {...{rooms,selected,select,edit}} inspect={id=>{inspect(id);setMode('wall')}}/>:<>
           <h3>{sheet.code} · {sheet.title}</h3>
           <p>Derived from the editable building. The reference painting does not establish dimensions or concealed details.</p>
           <button className="outline" onClick={()=>download(sheet.code+'.svg',sheet.svg,'image/svg+xml')}>Sheet SVG <Download/></button>
@@ -165,7 +180,7 @@ export default function HouseDesk({d,reference,editor,identity,page,setPage,open
       </aside>
     </div>}
     <div className="hdFoot">
-      <span>Proposed dimensions · {coord.foundation.status} · No construction release</span>
+      <span>Gross areas include walls and stairs · {coord.foundation.status} · No construction release</span>
       <button className="textlink" onClick={()=>download('coordination.json',JSON.stringify({name,revision,hash,...coord},null,2),'application/json')}><Download/>Coordination JSON</button>
       <button className="primary" onClick={()=>download('drawing-set.html',documentSet(model,identity),'text/html')}><Download/>Printable set</button>
     </div>

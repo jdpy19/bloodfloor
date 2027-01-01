@@ -4,7 +4,7 @@ import {Search,SquarePen,Plus,Minus,Scan,Undo2,Check,House,Unlink,ChevronRight,E
 import {sampleDevelopment,emptyDevelopment,developmentLimits,validateDevelopment} from '../domain/development.js';
 import {analyzeFeature,summarizeDevelopment} from '../domain/developmentAnalysis.js';
 import DevelopmentEditor from './development-editor.jsx';
-import {farmBoundary,farmDrives,farmEnvelopes,isFarmLot} from '../domain/bakerJamesFarm.js';
+import {bakerJamesFarm,farmTargets,farmBoundary,farmDrives,farmEnvelopes,isFarmLot} from '../domain/bakerJamesFarm.js';
 import {farmHouses} from '../domain/farmConcepts.js';
 import {farmModelOutlines} from '../domain/farmGrade.js';
 import {MapMode,TerrainLayer,TerrainStudy} from './terrain.jsx';
@@ -32,17 +32,53 @@ function frame(points,padding){
   const size=Math.max(width,height*1.45,1)*padding;
   return {x,y,size};
 }
+const acres=sqft=>(sqft/43560).toFixed(2);
+const whole=new Intl.NumberFormat('en-US',{maximumFractionDigits:0});
+const measure=(value,farm)=>(farm?whole:number).format(value);
+
+// BF-DEVELOPMENT. Keep the published lot areas and allocation targets
+// fixed even after a user edits, adds or removes lots in the current draft.
+function FarmAreas({plan}){
+  const reference=useMemo(()=>{
+    const lots=bakerJamesFarm().features.filter(isFarmLot);
+    const boundary=analyzeFeature({kind:'lot',points:farmBoundary}).area;
+    const rows=lots.map(l=>({id:l.id,area:analyzeFeature(l).area,target:farmTargets[l.id]}));
+    return {rows,boundary,total:rows.reduce((n,l)=>n+l.area,0),target:rows.reduce((n,l)=>n+l.target,0)};
+  },[]);
+  const {rows,boundary,total,target}=reference;
+  const current=plan.features.filter(f=>f.kind==='lot');
+  const mapped=new Map(current.map(l=>[l.id,analyzeFeature(l).area]));
+  const sum=[...mapped.values()].reduce((a,b)=>a+b,0);
+  return <details className="farmAreas">
+    <summary>Area reconciliation · {acres(sum)} ac in current lots · {target} ac originally allocated</summary>
+    <div>
+      <table>
+        <caption>Lot areas in acres</caption>
+        <thead><tr><th>Lot</th><th>Target</th><th>Source</th><th>Current</th></tr></thead>
+        <tbody>{rows.map(({id,target,area})=><tr key={id}>
+          <th>{id}</th><td>{target}</td><td>{acres(area)}</td><td>{mapped.has(id)?acres(mapped.get(id)):'—'}</td>
+        </tr>)}</tbody>
+        <tfoot><tr><th>All lots</th><td>{target}</td><td>{acres(total)}</td><td>{acres(sum)}</td></tr></tfoot>
+      </table>
+      <div>
+        <p>The <a href="https://bakerjamesfarm.com/maps/sewer-plan.kml" target="_blank" rel="noreferrer">source drawing</a> outlines {acres(boundary)} ac. Its seven gross lots exceed the allocation by {acres(total-target*43560)} ac. Reconcile the boundary and lot areas with deeds and a survey before estimating yield.</p>
+        <p>Current totals include added and hidden lots. Road and utility corridors can cross lots. No right-of-way or easement deductions have been made. These figures do not establish saleable acreage.</p>
+      </div>
+    </div>
+  </details>;
+}
+
 function Layers({plan,farm,hidden,toggle,locked,missing}){
   const totals=useMemo(()=>summarizeDevelopment(plan),[plan]);
   const grade=plan.features.filter(f=>f.kind==='grade').length;
-  const counts={lot:totals.lots+' · '+(totals.linked-missing.size)+' linked',grade:grade+' runs',retention:number.format(totals.retention)+' ft²'};
+  const counts={lot:totals.lots+' · '+(totals.linked-missing.size)+' linked',grade:grade+' runs',retention:measure(totals.retention,farm)+' ft²'};
   return <div className="devLayers" role="group" aria-label="Map layers">
     {kinds.filter(k=>!farm||plan.features.some(f=>f.kind===k)).map(kind=>{
       const {color,label}=layers[kind],off=hidden.includes(kind);
       return <button key={kind} disabled={locked} aria-pressed={!off}
         onClick={()=>toggle(kind)} title={off?'Show '+label:'Hide '+label}>
         <span><i style={{background:color}}/>{label}{off?<EyeOff/>:<Eye/>}</span>
-        <strong>{counts[kind]??number.format(totals[kind])+' ft'}</strong>
+        <strong>{counts[kind]??measure(totals[kind],farm)+' ft'}</strong>
       </button>;
     })}
   </div>;
@@ -79,7 +115,7 @@ function Shape({feature,active,unit,unavailable,farm,topo}){
         {reference?(feature.id==='F'?'Farmstead':feature.id):name}
         {!reference&&kind==='lot'&&<tspan x={x} dy="1.3em" fontSize={Math.min(size*.82,w/(label.length*.65))} fontWeight="550">{label}</tspan>}
       </text>}
-      {reference&&<polyline points={farmDrives[feature.id].join(' ')} stroke="#7c8f82" strokeWidth="9" fill="none"/>}
+      {reference&&<polyline points={farmDrives[feature.id].join(' ')} stroke="#53685e" strokeWidth="7" strokeDasharray="11 6" fill="none"/>}
       {lotNumber&&<text className="devLotNumber" clipPath={'url(#'+clip+')'} x={x} y={y}
         fontSize={Math.min(unit*34,w/2.3,h/2)} textAnchor="middle" dominantBaseline="central"
         fill={unavailable?'#803d17':'#254e3e'} fontWeight="700">{lotNumber[1]}</text>}
@@ -178,7 +214,7 @@ function PlanMap({plan,farm,topo,buildings,features,selected,select,sketch,plot,
   </div>;
 }
 
-function FeatureIndex({features,projects,select,query,search,filter,setFilter,missing}){
+function FeatureIndex({farm,features,projects,select,query,search,filter,setFilter,missing}){
   const catalog=new Map(farmHouses.map(c=>[c.id,c]));
   const designs=new Map(projects.map(row=>[row.project,catalog.get(row.concept)]));
   const rows=features.filter(f=>(!filter||f.kind===filter)&&(f.name+' '+layers[f.kind].label+' '+(designs.get(f.project)?.name??'')).toLowerCase().includes(query.toLowerCase().trim()));
@@ -199,7 +235,7 @@ function FeatureIndex({features,projects,select,query,search,filter,setFilter,mi
         {group.map(f=>{
           const design=designs.get(f.project);
           const {area,length,slope}=analyzeFeature(f);
-          const summary=area!==null?number.format(area)+' ft²':number.format(length)+' ft';
+          const summary=area!==null?measure(area,farm)+' ft²':measure(length,farm)+' ft';
           return <button key={f.id} onClick={()=>select(f.id)}>
             {design&&<img className="lotPhoto" src={design.image} alt=""/>}
             <span>{f.name}{design&&<small>{design.name}</small>}</span>{missing.has(f.id)?<Unlink aria-label="Home unavailable"/>:f.project&&<House aria-label="Linked home"/>}
@@ -337,12 +373,12 @@ export default function Development({value,readHome,project,projects,change,lock
       if(selected?.kind===k)select(null);
       hide(hidden.includes(k)?hidden.filter(x=>x!==k):[...hidden,k]);
     }}/>}
-    {farm&&!sketch&&<MapMode {...{topo,setTopo}}/>}
+    {farm&&!sketch&&<><MapMode {...{topo,setTopo}}/><FarmAreas plan={plan}/></>}
     {missing.size>0&&<p className="devUnavailable" role="status">Unavailable home links · {missing.size}. Edit the affected lots to relink them.</p>}
     <div className="devBoard">
       <PlanMap key={String(!!value)} {...{plan,farm,topo,buildings,features,selected,select,sketch,plot,preview,locked,missing}}/>
       <aside ref={rail} className="devRail" aria-label="Plan features" inert={renaming}>
-        {current?<DevelopmentEditor key={current.id||current.kind} feature={current} readOnly={!value}
+        {current?<DevelopmentEditor farm={farm} key={current.id||current.kind} feature={current} readOnly={!value}
           {...{plan,project,projects,onOpen,onCreate,onEditing}} onPreview={show} onSave={update}
           terrain={isFarmLot(current)&&(build&&!build.model?
             <p role="status">{build.listed?'House model unavailable. Reopen the plan to retry.':'Loading house footprint…'}</p>:
@@ -352,9 +388,9 @@ export default function Development({value,readHome,project,projects,change,lock
             <h3>{layers[kind].label}</h3>
             <p>East / south offsets in feet. {polygon(kind)?'Place at least three corners. The outline closes automatically.':'Place at least two points.'}</p>
             <ol>{sketch.points.map(([a,b],i)=><li key={i}>{a}, {b}</li>)}</ol>
-          </div>:<FeatureIndex {...{features,projects,select,query,search,filter,setFilter,missing}}/>}
+          </div>:<FeatureIndex {...{farm,features,projects,select,query,search,filter,setFilter,missing}}/>}
       </aside>
     </div>
-    <p className="devNoteLine">{farm&&'Proposed placement. Gross mapped areas differ from the deed budget. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
+    <p className="devNoteLine">{farm&&'Dashed drives follow the source envelopes. Check access, utility alignments and road grades against each building. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
   </section>;
 }

@@ -39,12 +39,18 @@ test('each house has its own footprint, room connectivity and exterior specifica
     specs.add(index.byId.SKIN.spec);
     assert.deepEqual(review.issues.map(i=>i.code),['footings'],c.name);
     assert.ok(review.rooms.every(r=>r.access));
-    const bedrooms=review.rooms.filter(r=>/bedroom/i.test(r.name));
+    const bedrooms=review.rooms.filter(r=>/bedroom|nursery/i.test(r.name));
     assert.ok(bedrooms.length>=2);
     for(const r of bedrooms)assert.ok(r.windows.some(id=>/verify net escape/.test(index.byId[id].detail)),c.name);
-    const entries=review.openings.filter(o=>o.side!=='Interior'&&o.type==='Door');
-    assert.equal(entries.length,1);
-    const [door]=entries,wall=index.byId[door.host],porch=index.byId.PORCH;
+    const entries=review.openings.filter(o=>o.side!=='Interior'&&['Door','Slider'].includes(o.type));
+    assert.equal(entries.length,3,c.name);
+    assert.equal(new Set(entries.flatMap(o=>o.rooms)).size,3,c.name);
+    assert.ok(entries.every(o=>o.level==='GROUND'&&o.sill===0&&o.rooms.length===1));
+    const door=entries.find(o=>o.side==='South'&&o.type==='Door'),wall=index.byId[door.host],porch=index.byId.PORCH;
+    const garden=entries.find(o=>o.type==='Slider'),service=entries.find(o=>o!==door&&o.type==='Door');
+    assert.match(index.byId[garden.rooms[0]].name,/dining room|living room|family room|conservatory|sunroom|breakfast room|winter garden/i);
+    assert.match(index.byId[service.rooms[0]].name,/boot room|butlery|mudroom|service hall|pantry|utility/i);
+    for(const opening of [garden,service])assert.match(opening.detail,/threshold and landing|threshold, landing/);
     assert.equal(door.side,'South');
     assert.equal(door.level,'GROUND');
     assert.equal(door.sill,0);
@@ -53,6 +59,51 @@ test('each house has its own footprint, room connectivity and exterior specifica
     assert.ok(door.w<porch.w);
   }
   for(const values of [programs,envelopes,specs])assert.equal(values.size,8);
+});
+
+test('bedrooms and a guest bath are reachable without crossing private spaces or going outside',()=>{
+  for(const c of farmHouses){
+    const {rooms,openings}=farmCoordination(farmBuilding(c));
+    const bedroom=/bedroom|nursery/i,bath=/bath|powder|washroom|en suite/i;
+    const arrivals=rooms.filter(r=>r.name==='Entry hall'||r.name==='Landing');
+    const reached=new Set(arrivals.map(r=>r.id));
+    // Only follow scheduled interior doors. A private destination cannot
+    // provide a shortcut to any other room, even if it has two doors.
+    for(const id of reached){
+      const room=rooms.find(r=>r.id===id);
+      if(bedroom.test(room.name)||bath.test(room.name)||/dressing/i.test(room.name))continue;
+      for(const o of openings)if(room.doors.includes(o.id)&&o.side==='Interior')
+        for(const next of o.rooms)reached.add(next);
+    }
+    for(const r of rooms.filter(r=>bedroom.test(r.name)))assert.ok(reached.has(r.id),c.name+' '+r.name);
+    assert.ok(rooms.some(r=>r.level==='GROUND'&&bath.test(r.name)&&reached.has(r.id)),c.name);
+    const primary=rooms.find(r=>r.name==='Primary bedroom'),suite=rooms.find(r=>r.name==='Primary bath');
+    assert.equal(suite.doors.length,1,c.name);
+    assert.ok(primary.doors.includes(suite.doors[0]),c.name);
+    const food=rooms.filter(r=>/dining|kitchen|breakfast|pantry|butlery/i.test(r.name));
+    for(const r of rooms.filter(r=>bath.test(r.name)))
+      assert.ok(!food.some(f=>f.doors.some(id=>r.doors.includes(id))),c.name+' '+r.name);
+  }
+});
+
+test('window schedules preserve front bay axes, counter clearance and bathroom privacy intent',()=>{
+  for(const c of farmHouses){
+    const model=farmBuilding(c),{rooms,openings}=farmCoordination(model);
+    const index=indexModel(model);
+    const front=level=>openings.filter(o=>o.level===level&&o.side==='South')
+      .map(o=>index.byId[o.host].x+o.offset+o.w/2).sort((a,b)=>a-b);
+    const ground=front('GROUND'),upper=front('UPPER');
+    assert.ok(upper.every(axis=>ground.includes(axis)),c.name);
+    if(c.id==='garden-house')assert.deepEqual(upper,[84,234,384,534,684]);
+    for(const room of rooms)for(const id of room.windows){
+      const window=index.byId[id];
+      if(/bath|powder|washroom|en suite/i.test(room.name)){
+        assert.equal(window.sill,54,c.name+' '+room.name);
+        assert.match(window.detail,/obscure/);
+      }
+      if(/kitchen|scullery|laundry|pantry|utility/i.test(room.name))assert.equal(window.sill,42,c.name+' '+room.name);
+    }
+  }
 });
 
 test('rooms, solid wall runs and stair occupy exactly the enclosed area on both levels',()=>{
@@ -140,4 +191,25 @@ test('the manor cross ridge steps above both steep front gables',()=>{
     assert.equal(wing.pitch,12);
     assert.ok(height(wing)<height(center));
   }
+});
+
+test('upper windows under low north eaves reserve space for an unsized header',()=>{
+  let count=0;
+  for(const c of farmHouses){
+    const m=farmBuilding(c),index=indexModel(m);
+    for(const o of m.openings.filter(o=>o.type==='Window')){
+      const w=index.byId[o.host];
+      if(w.level!=='UPPER'||w.side!=='North')continue;
+      const start=w.x+o.offset;
+      const roof=m.roofs.find(r=>r.level===w.level&&r.shape==='Gable X'&&r.y===w.y-index.thickness(w)/2&&
+        r.x<=start&&start+o.w<=r.x+r.w&&r.knee<84+12);
+      if(!roof)continue;
+      count++;
+      const header=index.byId['H'+o.id];
+      assert.equal(roof.knee-header.z,12,c.name+' '+o.id);
+      assert.equal(header.depth,null);
+      assert.match(o.detail,/verify header space/);
+    }
+  }
+  assert.equal(count,5);
 });

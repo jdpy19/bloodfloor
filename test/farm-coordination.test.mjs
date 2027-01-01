@@ -151,6 +151,18 @@ test('a partial room face or a deleted bedroom window needs review after editing
   assert.ok(removed.issues.some(i=>i.id==='Z9'&&i.code==='bedroom-window'));
 });
 
+test('removing the nursery glazing and its header still requires a sleeping-room review',()=>{
+  const m=farmStarter(farmHouses.find(h=>h.id==='modern-farmhouse')).work.model;
+  const nursery=farmCoordination(m).rooms.find(r=>r.name==='Nursery');
+  assert.ok(nursery.windows.length);
+  m.openings=m.openings.filter(o=>!nursery.windows.includes(o.id));
+  const headers=nursery.windows.map(id=>'H'+id);
+  m.members=m.members.filter(row=>!headers.includes(row.id));
+  const review=farmCoordination(m);
+  assert.ok(review.issues.some(i=>i.id===nursery.id&&i.code==='bedroom-window'));
+  assert.ok(!has(review,'header-orphan'));
+});
+
 test('the eight saved house studies reconcile with Blood quantities and every room has a traced route',()=>{
   assert.equal(farmHouses.length,8);
   for(const home of farmHouses){
@@ -177,4 +189,128 @@ test('the eight saved house studies reconcile with Blood quantities and every ro
     check('Opening area',r.openings.reduce((n,o)=>n+o.w*o.h/144,0));
     check('Footing centerline',r.foundation.lengthIn/12);
   }
+});
+
+function manor(){
+  return farmStarter(farmHouses.find(h=>h.id==='brick-manor')).work.model;
+}
+const issue=(r,code,id)=>r.issues.find(i=>i.code===code&&i.id===id);
+
+test('gallery references expose absent and displaced headers, even after a valid opening edit',()=>{
+  const m=manor();
+  const r=farmCoordination(m);
+  assert.equal(r.galleryLinks,true);
+  assert.deepEqual(r.framing,{count:m.members.length,incomplete:m.members.length});
+  const opening=r.openings.find(o=>o.side==='North');
+  const h=find(m.members,'H'+opening.id);
+  const moved=patchModel(m,{collection:'openings',id:opening.id,changes:{offset:opening.offset+1}});
+  assert.ok(issue(farmCoordination(moved),'header-alignment',h.id).message.includes(opening.id));
+  const reset=patchModel(moved,{collection:'members',id:h.id,changes:{x:h.x+1}});
+  assert.ok(!has(farmCoordination(reset),'header-alignment'));
+  for(const changes of [{count:2,spacing:24},{z:h.z-1},{type:'Beam'},{level:'UPPER'},{axis:'Y'},{length:h.length+1},{y:h.y+.01}]){
+    const edit=patchModel(m,{collection:'members',id:h.id,changes});
+    assert.ok(issue(farmCoordination(edit),'header-alignment',h.id));
+  }
+  h.x+=1e-9;
+  Object.assign(h,{depth:6,width:4});
+  const sized=farmCoordination(m);
+  assert.equal(sized.framing.incomplete,m.members.length-1);
+  assert.ok(!has(sized,'header-alignment'));
+  assert.equal(sized.approval,false);
+  const removed=structuredClone(m);
+  removed.members=removed.members.filter(row=>row.id!==h.id);
+  assert.ok(issue(farmCoordination(removed),'header-missing',opening.id));
+  m.openings=m.openings.filter(row=>row.id!==opening.id);
+  assert.ok(issue(farmCoordination(m),'header-orphan',h.id));
+});
+
+test('a footing reference must follow its ground exterior wall after edits',()=>{
+  const m=manor(),f=m.footings[0],wall=find(m.walls,f.id.slice(2));
+  for(const changes of [{level:'UPPER'},{axis:f.axis==='X'?'Y':'X'},{length:f.length-.125},{x:f.x+2},{y:f.y-2}]){
+    const edit=patchModel(m,{collection:'footings',id:f.id,changes});
+    assert.ok(issue(farmCoordination(edit),'footing-alignment',f.id));
+  }
+  const removed=structuredClone(m);
+  removed.footings.shift();
+  assert.ok(issue(farmCoordination(removed),'footing-missing',wall.id));
+  m.openings=m.openings.filter(o=>o.host!==wall.id);
+  m.walls=m.walls.filter(w=>w.id!==wall.id);
+  assert.ok(issue(farmCoordination(m),'footing-orphan',f.id));
+});
+
+test('a porch extension requires separate changes to its edge beam and canopy',()=>{
+  const m=manor();
+  const porch=find(m.floors,'PORCH'),beam=find(m.members,'BEAM'),hood=find(m.roofs,'HOOD');
+  assert.equal(porch.w,156);
+  porch.d+=12;
+  const extended=farmCoordination(m);
+  assert.equal(extended.totals.uncoveredSqFt,13);
+  assert.equal(extended.totals.unassignedSqFt,0);
+  assert.ok(issue(extended,'porch-beam',porch.id));
+  assert.ok(issue(extended,'porch-canopy',porch.id));
+  assert.match(issue(extended,'roof-gap',porch.level).message,/13 ft²/);
+  beam.y+=12;
+  hood.d+=12;
+  const aligned=farmCoordination(m);
+  assert.equal(aligned.totals.uncoveredSqFt,0);
+  assert.deepEqual(aligned.issues.map(i=>i.code),['footings']);
+  assert.equal(aligned.approval,false);
+  for(const changes of [{type:'Joist'},{count:2,spacing:8}]){
+    const edit=patchModel(m,{collection:'members',id:beam.id,changes});
+    assert.ok(issue(farmCoordination(edit),'porch-beam',porch.id));
+  }
+  hood.level='UPPER';
+  assert.ok(issue(farmCoordination(m),'porch-canopy',porch.id));
+  m.members=m.members.filter(row=>row.id!==beam.id);
+  m.roofs=m.roofs.filter(row=>row.id!==hood.id);
+  const bare=farmCoordination(m);
+  assert.ok(has(bare,'porch-beam')&&has(bare,'porch-canopy'));
+  m.floors=m.floors.filter(row=>row.id!==porch.id);
+  assert.ok(!has(farmCoordination(m),'porch-missing'));
+  m.roofs.push(hood);
+  assert.ok(has(farmCoordination(m),'porch-missing'));
+  m.members.push(beam);
+  assert.ok(has(farmCoordination(m),'porch-missing'));
+});
+
+test('coverage compares unions, so equal area elsewhere cannot conceal a gap',()=>{
+  const m=manor(),original=farmCoordination(m);
+  assert.deepEqual(original.levels.map(l=>[l.unassignedSqFt,l.uncoveredSqFt]),[[0,0],[0,0]]);
+  const porch=find(m.floors,'PORCH'),hood=find(m.roofs,'HOOD');
+  hood.x+=12;
+  const shifted=farmCoordination(m);
+  assert.equal(shifted.totals.uncoveredSqFt,porch.d/12);
+  assert.ok(issue(shifted,'roof-projection','GROUND'));
+  assert.ok(issue(shifted,'roof-gap','GROUND'));
+  hood.x-=12;
+  const r=m.spaces[0];
+  r.w-=1;
+  m.spaces.push({...r,id:'COPY'});
+  const gap=farmCoordination(m);
+  close(gap.totals.unassignedSqFt,r.d/144);
+  assert.ok(issue(gap,'zone-gap',r.level));
+  assert.ok(has(gap,'BLD-02'));
+  r.w+=.999;
+  assert.match(issue(farmCoordination(m),'zone-gap',r.level).message,/less than 0.01/);
+  const legacy=farmCoordination(fixture());
+  assert.equal(legacy.galleryLinks,false);
+  assert.match(legacy.limits,/excludes the open porch/);
+});
+
+test('overlapping model runs and roof plates remain visible even when the footprint is fully covered',()=>{
+  const m=manor();
+  const wall=m.walls.find(w=>w.side==='Interior'&&w.level==='GROUND');
+  m.walls.push({...wall,id:'DUPW'});
+  const roof=m.roofs.find(r=>r.level==='UPPER');
+  m.roofs.push({...roof,id:'DUPR'});
+  const r=farmCoordination(m);
+  assert.equal(r.totals.unassignedSqFt,0);
+  assert.equal(r.totals.uncoveredSqFt,0);
+  assert.match(issue(r,'wall-overlap',wall.id).message,/DUPW/);
+  assert.match(issue(r,'roof-overlap',roof.id).message,/DUPR/);
+  m.roofs.at(-1).level='GROUND';
+  assert.ok(issue(farmCoordination(m),'roof-overlap','DUPR'));
+  const legacy=fixture();
+  legacy.floors.find(f=>f.use==='Porch').id='PORCH';
+  assert.equal(farmCoordination(legacy).galleryLinks,false);
 });

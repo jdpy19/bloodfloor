@@ -51,7 +51,7 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
           <span className="farmCaption">
             <span className="caps">Development demo · Option 1</span>
             <strong>Baker James Farm</strong>
-            <span>Explore the contours and sewer loop. Open each lot for its proposed house, drawings and schedules.</span>
+            <span>Review the seven lots, sewer loop and terrain. Select a lot to check the proposed house against its site.</span>
             <span className="primary">{copy?'Resume development':'Open demo'} <ArrowRight/></span>
             <small>{copy?'Opens your saved project.':'Creates a development and seven sample houses.'}</small>
           </span>
@@ -61,6 +61,7 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
           <button onClick={newPlan}><Map/><span><strong>New development</strong>Plan a site, then add a house to each lot.</span><Plus/></button>
         </div>
       </div>
+      {copy&&<button className="textlink freshStudy" onClick={demo}><Plus/>Start a fresh Option 1 study</button>}
       {!!roots.length&&<section className="projectList"><h2>Saved projects</h2>
         {roots.map(row=><button key={row.project} onClick={()=>choose(row.project)}>
           {row.kind==='development'?<Map/>:<House/>}<span><strong>{row.title}</strong>
@@ -69,7 +70,7 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
       </section>}
       <section className="houseLibrary" aria-label="Baker James Farm home designs">
         <div><h2>Home designs</h2><a href="https://bakerjamesfarm.com/developer/homes/" target="_blank" rel="noreferrer">Baker James Farm originals <ArrowRight/></a></div>
-        <p>Choose a watercolor to start a standalone draft. Each opens a distinct model with proposed dimensions, construction drawings and items to verify.</p>
+        <p>Start a standalone study from an exterior watercolor. Dimensions below describe the proposed enclosed footprint. The porch adds depth.</p>
         <div className="houseGrid">
           {farmHouses.map(c=><button key={c.id} onClick={()=>startDesign(c)}>
             <img src={c.image} alt={c.alt} width="768" height="512"/>

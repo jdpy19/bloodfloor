@@ -99,3 +99,14 @@
 .parentPlan .devHome .primary{width:100%;min-height:42px}
 .development[data-farm=true] .devDrawing polygon[data-feature]:hover{fill:#0c8261;stroke:#164c35;stroke-width:4}
 @media(min-width:761px){.parentPlan .development[data-farm=true] .devBoard{height:clamp(370px,calc(100dvh - 350px),940px)}}
+.farmAreas{background:#fffcf3;border:1px solid #e3d9bd;color:#614a20;border-radius:8px;margin-bottom:12px;font-size:13px}
+.farmAreas summary{cursor:pointer;padding:8px 12px;font-weight:620}
+.farmAreas>div{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:18px;padding:0 12px 12px}
+.farmAreas table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.farmAreas caption{text-align:left;padding-bottom:5px}
+.farmAreas th,.farmAreas td{padding:2px 3px;text-align:right;border-bottom:1px solid #e4decf}
+.farmAreas th:first-child{text-align:left}
+.farmAreas tfoot{font-weight:700}
+.farmAreas p+p{margin-top:8px}
+.farmAreas a{text-decoration:underline;color:inherit}
+@media(max-width:760px){.farmAreas>div{grid-template-columns:minmax(0,1fr);gap:10px}.farmAreas table{font-size:12px}}

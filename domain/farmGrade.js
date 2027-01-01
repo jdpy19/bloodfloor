@@ -2,7 +2,7 @@
 // Coordinates and elevations are feet. Terrain is interpolated from contours,
 // not measured pad elevations or a survey of the proposed build.
 import terrain from './farmTerrain.json' with {type:'json'};
-import {farmEnvelopes,isFarmLot} from './bakerJamesFarm.js';
+import {farmDrives,farmEnvelopes,isFarmLot} from './bakerJamesFarm.js';
 import {analyzeFeature} from './developmentAnalysis.js';
 import {engineeringReport,engineeringSchema,seedEngineering} from './engineering.js';
 import {checkInputs} from './project.js';
@@ -93,7 +93,7 @@ export function farmFootprintGrade(lot,p,pad=null,grid=terrain.grid){
   const ys=Array.from({length:7},(_,j)=>mix(body[0][1],body[2][1],j/6));
   ys.push(porch[2][1]);
   return study(lot,pad,grid,outline,ys.map(y=>xs.map(x=>[x,y])),
-    (i,j)=>j<=6||(i>2&&i<=6),'template and porch');
+    (i,j)=>j<=6||(i>2&&i<=6),'template and porch',undefined,rectangles);
 }
 
 // The same validated lowest-level plates used by the custom civil worksheet,
@@ -170,7 +170,34 @@ function modelCenter(grid,[[x,y],,[east,south]]){
   return elevation(grid,mix(x,east,.5),mix(y,south,.5));
 }
 
-function study(lot,pad,grid,outline,lattice,includesCell,label,outlines){
+// The published drive terminates at the original rotated concept block.
+// Check its endpoint against actual unrotated plates, including the porch.
+// This does not establish access, a turning path or the slope of a driveway.
+function conflicts(lot,parts){
+  const [x,y]=farmDrives[lot.id][1];
+  return parts.some(([a,,b])=>x>a[0]&&x<b[0]&&y>a[1]&&y<b[1]);
+}
+
+// Use the same horizontal mesh and existing elevations in all three trials.
+// Reintegrate each crossing in Blood. A net difference alone cannot provide
+// the separate volumes. The half-foot step tests sensitivity, not accuracy.
+function earthwork(lot,grades){
+  const site={...readParcel(JSON.stringify(lot.points)),x:0,y:0,width:0,depth:0,porch:0};
+  return engineeringReport({...seedEngineering(),grades},site,[]).summary.earthwork;
+}
+
+export function padComparison(lot,study){
+  const {pad,triangles,cut,fill}=study;
+  const half=terrain.contourIntervalFt/2;
+  const trial=z=>{
+    if(!fields.fA.accepts(z))return null;
+    const grades=triangles.map(row=>({...row,fA:z,fB:z,fC:z}));
+    return {pad:z,...earthwork(lot,grades)};
+  };
+  return [trial(pad-half),{pad,cut,fill,area:study.area},trial(pad+half)].filter(Boolean);
+}
+
+function study(lot,pad,grid,outline,lattice,includesCell,label,outlines,parts=outlines){
   if(!grid||!Number.isFinite(grid.x)||!Number.isFinite(grid.y)||
     !Number.isInteger(grid.cols)||!Number.isInteger(grid.rows)||
     grid.cols<2||grid.rows<2||!Number.isFinite(grid.step)||grid.step<=0||grid.z?.length!==grid.cols*grid.rows)return null;
@@ -222,12 +249,14 @@ function study(lot,pad,grid,outline,lattice,includesCell,label,outlines){
     });
     return row;
   });
-  const site={...readParcel(JSON.stringify(lot.points)),x:0,y:0,width:0,depth:0,porch:0};
-  const {summary}=engineeringReport({...seedEngineering(),grades:triangles},site,[]);
   // Blood splits each triangle where the pad crosses ground and integrates
   // positive and negative depths separately. In-place yd³ over horizontal ft².
-  const {cut,fill,area}=summary.earthwork;
+  const {cut,fill,area}=earthwork(lot,triangles);
   const result={outline,low,high,relief:high-low,slope,run,pad,cut,fill,area,profile,section,center,triangles,approval:false};
-  if(outlines)return {...result,outlines,gaps:sectionGaps(outlines,profile,run,start,end)};
+  if(parts){
+    result.gaps=sectionGaps(parts,profile,run,start,end);
+    result.driveConflict=conflicts(lot,parts);
+  }
+  if(outlines)result.outlines=outlines;
   return result;
 }

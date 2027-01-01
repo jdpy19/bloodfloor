@@ -45,7 +45,7 @@ function HomeLink({feature,home,onOpen,onCreate}){
   </div>;
 }
 
-function Details({feature,home,terrain,onOpen,onCreate,onCancel,onDelete,edit,readOnly}){
+function Details({farm,feature,home,terrain,onOpen,onCreate,onCancel,onDelete,edit,readOnly}){
   const [removing,remove]=useState(false);
   const {kind,name,notes}=feature;
   const {area,length,slope}=analyzeFeature(feature);
@@ -58,8 +58,9 @@ function Details({feature,home,terrain,onOpen,onCreate,onCancel,onDelete,edit,re
     {kind==='lot'&&!readOnly&&<HomeLink {...{feature,home,onOpen,onCreate}}/>}
     {terrain}
     <dl>
-      {area!==null&&<Metric label="Area" value={area} unit="ft²"/>}
-      {length!==null&&<Metric label="Length" value={length} unit="ft"/>}
+      {area!==null&&(farm?<div><dt>Gross mapped area</dt><dd>{(area/43560).toFixed(2)} ac</dd></div>:
+        <Metric label="Area" value={area} unit="ft²"/>)}
+      {length!==null&&<Metric label="Length" value={farm?Math.round(length):length} unit="ft"/>}
       {measures[kind].map(([key,label,unit])=><Metric key={key} label={label} value={feature[key]} unit={unit}/>)}
       {'startZ' in feature&&<Metric label="Average slope" value={slope} unit="%"/>}
     </dl>

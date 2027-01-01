@@ -41,6 +41,25 @@ async function farm(page,audit,width,origin){
   assert.match(await homePlan.textContent(),/Garden study/);
   assert(await fits());
   await audit();
+  await page.getByRole('button',{name:/^Inspect .+ on wall$/}).first().click();
+  assert.match(await page.locator('.hdWall').innerText(),/Start station/);
+  assert(await fits());
+  await audit();
+  await page.getByRole('button',{name:'Return to plan'}).click();
+  await page.getByRole('button',{name:'Sheet index',exact:true}).click();
+  const drawing=page.getByLabel('Drawing sheet',{exact:true});
+  assert.equal(await drawing.inputValue(),'G001');
+  for(const code of ['G001','G002','C101']){
+    await drawing.selectOption(code);
+    if(code==='C101')assert.match(await page.locator('.hdPaper').textContent(),/drive ends inside/);
+    const outside=await page.locator('.hdPaper svg text').evaluateAll(nodes=>nodes.filter(node=>{
+      const {x,y,width,height}=node.getBBox();
+      return x<26||y<26||x+width>1702||y+height>1126;
+    }).map(node=>node.textContent));
+    assert.deepEqual(outside,[]);
+    assert(await fits());
+    await audit();
+  }
   await page.getByRole('button',{name:'Upper floor',exact:true}).click();
   assert.match(await homePlan.textContent(),/Bedroom 3/);
   await page.getByRole('button',{name:'Schedules',exact:true}).click();

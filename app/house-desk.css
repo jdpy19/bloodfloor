@@ -89,3 +89,22 @@
   .hdRoom select.control,.hdTools select.control{font-size:16px}
 }
 .houseDesk .hdButtons button{transition:none}
+.hdFlag,.hdWall header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hdFlag{background:#fff4df;border:1px solid #d7bda1;color:#713711;padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:14px}
+.hdFlag button{font-weight:700;color:inherit;text-decoration:underline}
+.hdRoom .hdTag{display:inline-flex;margin:0 0 3px 4px;padding:5px 8px;color:#104d43;background:#e1efea;border-radius:4px;font-size:14px;font-weight:700}
+.hdRoom .hdTag:hover,.hdRoom .hdTag:focus-visible{background:#174e43;color:white}
+.hdWall{background:white;border:1px solid var(--rule);padding:clamp(14px,2vw,28px);border-radius:10px}
+.hdWall header{margin-bottom:16px}
+.hdWall p{font-size:14px;color:#445e55;line-height:1.5;margin-top:8px;overflow-wrap:anywhere}
+.hdWall .hdSide{margin:0;border:1px solid var(--rule);padding:16px}
+.hdUnfold{min-width:0}
+.hdUnfold>div{overflow:auto;border-block:1px solid var(--rule)}
+.hdUnfold svg{display:block;width:100%;min-width:680px;fill:#173e38}
+.hdUnfold [data-aperture]{cursor:pointer}
+.hdUnfold [data-aperture]:hover rect{stroke:#08785e;stroke-width:4}
+.hdRoom,.hdTable table,.hdCheck,.hdCaption{font-size:14px}
+.hdCheck{align-items:baseline;flex-wrap:nowrap}
+.hdReview p{overflow-wrap:anywhere}
+.hdRoom dd{overflow-wrap:anywhere}
+.hdRoom dt{font-size:14px}

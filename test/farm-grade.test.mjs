@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {bakerJamesFarm,farmEnvelopes,farmPlacement} from '../domain/bakerJamesFarm.js';
 import {farmHouse,farmStarter} from '../domain/farmHouses.js';
 import {modelReport,seedModel} from '../domain/model.js';
-import {farmFootprintGrade,farmGrade,farmModelGrade,farmModelOutlines} from '../domain/farmGrade.js';
+import {farmFootprintGrade,farmGrade,farmModelGrade,farmModelOutlines,padComparison} from '../domain/farmGrade.js';
 import {analyzeFeature} from '../domain/developmentAnalysis.js';
 import {engineeringReport,seedEngineering} from '../domain/engineering.js';
 import {starter} from '../domain/project.js';
+import {reviewSheets} from '../drawings/documents.js';
 import {readParcel} from '../drawings/plot.js';
 
 const lots=bakerJamesFarm().features.filter(f=>f.kind==='lot');
@@ -270,5 +271,56 @@ test('all seven linked concepts use every ground plate on the farm and agree wit
     const trial=farmModelGrade({...lot,padZ:g.pad+.5},p,model);
     near((trial.fill-trial.cut)-(fill-cut),area/54);
     assert.deepEqual(engineering,before);
+  }
+});
+
+test('source drives are checked against each proposed model and edits can move the footprint away',()=>{
+  for(const lot of lots){
+    const {work:{model}}=farmStarter(farmHouse(lot.id));
+    assert.equal(farmModelGrade(lot,template(lot),model).driveConflict,true,lot.id);
+  }
+  const house=farmStarter(farmHouse('H1')),p=template(hill);
+  assert.equal(farmModelGrade(hill,{...p,x:p.x+20},house.work.model).driveConflict,false);
+  assert.equal(farmGrade(hill).driveConflict,undefined);
+});
+
+test('half-foot comparisons integrate the same mesh and leave the original study unchanged',()=>{
+  const house=farmStarter(farmHouse('H1')),p=template(hill);
+  const g=farmModelGrade(hill,p,house.work.model);
+  const before=structuredClone(g);
+  const rows=padComparison(hill,g);
+  assert.deepEqual(rows.map(r=>r.pad),[801.4,801.9,802.4]);
+  for(const {cut,fill,pad,area} of rows){
+    const independent=farmModelGrade(hill,p,house.work.model,pad);
+    assert.deepEqual({cut,fill,area},{cut:independent.cut,fill:independent.fill,area:g.area});
+    near((fill-cut)-(g.fill-g.cut),(pad-g.pad)*area/27);
+  }
+  assert.deepEqual(g,before);
+  for(const pad of [-50000,50000]){
+    const edge=farmGrade(hill,pad,flat);
+    assert.equal(padComparison(hill,edge).length,2);
+  }
+});
+
+test('C101 uses the linked footprint, separate lot pad and source access line for all seven sites',()=>{
+  for(const lot of lots){
+    const house=farmStarter(farmHouse(lot.id)),model=house.work.model,placement=template(lot);
+    const read=(site,p)=>reviewSheets(model,{concept:house.concept,lot:site,placement:p});
+    const sheets=read(lot,placement),civil=sheets.find(sheet=>sheet.code==='C101');
+    assert.match(sheets[0].svg,/C101/);
+    assert.match(civil.svg,/source drive ends inside/);
+    assert.match(civil.svg,/DATUM UNVERIFIED/);
+    assert.doesNotMatch(civil.svg,/NaN|undefined|Infinity/);
+    if(lot===hill){
+      assert.match(civil.svg,/2,941 ft²/);
+      assert.match(civil.svg,/Interpolated center at 801.9 ft/);
+      assert.match(civil.svg,/>89<.*>50</);
+      const raised=read({...lot,padZ:802.4},placement).find(s=>s.code==='C101');
+      assert.match(raised.svg,/Lot pad at 802.4 ft/);
+      assert.match(raised.svg,/>63<.*>78</);
+      assert.match(read(lot,{...placement,x:placement.x+20}).find(s=>s.code==='C101').svg,/new placement/);
+      assert.equal(read(lot,{...placement,x:9999}).some(s=>s.code==='C101'),false);
+      assert.equal(read({...lot,id:'OTHER'},placement).some(s=>s.code==='C101'),false);
+    }
   }
 });

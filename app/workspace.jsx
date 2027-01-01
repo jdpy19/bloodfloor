@@ -105,7 +105,7 @@ export default function Workspace({tab,page,setPage,lot,d,hash,r,edit,go,locked,
   const on=k=>value=>edit(withCoord(d,{[k]:value}));
   const reference=w.model&&farmHouses.find(c=>c.id===d.concept);
   const {concept,model,...other}=destinations;
-  const identity={name:d.name,revision:dirty?'draft':rev,hash};
+  const identity={lot,placement:d.p,concept:w.model&&d.concept,name:d.name,revision:dirty?'draft':rev,hash};
   const editor=<ModelEditor identity={identity} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>;
   return <main ref={scroll} className="fwWorkspace">{nativeView('workspace_view',{
     tab,detailed:!!reference,destinations:reference?{model:'House plans',...other}:destinations,locked,dirty,rev,prefix:hash.slice(0,8),custom:!!w.model

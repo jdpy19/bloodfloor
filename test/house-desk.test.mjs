@@ -4,7 +4,7 @@ import {start,q,all,click,change,btn,aria,field,modal,close,settled,save,view,do
 import {setUser} from '../tests-runtime.mjs';
 import {farmHouses,farmStarter} from '../domain/farmHouses.js';
 import {farmCoordination} from '../domain/farmCoordination.js';
-import {modelSheets} from '../drawings/documents.js';
+import {reviewSheets} from '../drawings/documents.js';
 import {basis} from '../domain/project.js';
 
 const param=key=>new URL(location.href).searchParams.get(key);
@@ -112,8 +112,8 @@ test('floor and sheet navigation preserve dimensions, zoom limits and the select
   await change(aria('Drawing sheet'),'Q001');
   assert.equal(param('sheet'),'Q001');
   assert.match(q('.hdSide h3').textContent,/Floor plates and roofs/);
-  const identity={name:data.name,revision:1,hash:await basis(data)};
-  const sheets=modelSheets(data.work.model,identity);
+  const identity={concept:data.concept,name:data.name,revision:1,hash:await basis(data)};
+  const sheets=reviewSheets(data.work.model,identity);
   const svg=await download('Sheet SVG','Q001.svg','image/svg+xml');
   assert.equal(svg,sheets.find(s=>s.code==='Q001').svg);
   const html=await download('Printable set','drawing-set.html','text/html');
@@ -235,4 +235,83 @@ test('plates with no labels show the original assumptions and no inferred openin
   await choose('Construction review');
   assert.ok(q('.hdReview').textContent.includes(concept.assumptions));
   assert.match(q('.hdReview').textContent,/chimneys are excluded/);
+});
+
+test('wall inspection follows openings on both axes and sends the selected opening to its own editor',async()=>{
+  const d=farmStarter(farmHouses[1]),coord=farmCoordination(d.work.model);
+  await loadHouse(d);
+  assert.equal(q('.housePlan [data-chain="depth"]')!==null,true);
+  assert.match(q('.housePlan').textContent,/UP/);
+  await choose('Upper floor');
+  assert.match(q('.housePlan').textContent,/DN/);
+  await choose('Ground floor');
+  for(const axis of ['Y','X']){
+    const o=coord.openings.find(o=>o.level==='GROUND'&&o.axis===axis&&o.rooms.length&&
+      (axis==='Y'||coord.openings.some(r=>r.id!==o.id&&r.host===o.host)));
+    const room=o.rooms[0];
+    await change(roomList(),room);
+    await choose('Inspect '+o.id+' on wall');
+    const wall=aria('Wall and opening detail');
+    assert.ok(wall.textContent.includes(axis==='X'?'east':'south'));
+    assert.ok(wall.textContent.includes(o.host));
+    const items=coord.openings.filter(r=>r.host===o.host);
+    assert.deepEqual(all('[data-aperture]',wall).map(n=>n.dataset.aperture),items.map(r=>r.id));
+    const pick=field(/^Opening on/,wall);
+    assert.equal(pick.value,o.id);
+    if(axis==='Y'){
+      await choose('Return to plan');
+      assert.equal(roomList().value,room);
+    }else{
+      const other=items.find(r=>r.id!==o.id);
+      await change(pick,other.id);
+      assert.equal(q('[data-aperture="'+other.id+'"] rect',wall).getAttribute('fill'),'#addbd2');
+      await click(q('[data-aperture="'+o.id+'"]',wall));
+      assert.equal(pick.value,o.id);
+      await choose('Edit opening');
+      assert.equal(collection(),'openings');
+      assert.equal(object(),o.id);
+    }
+  }
+});
+
+test('a changed porch surfaces the missing roof and beam review in the plan and the same printable revision',async()=>{
+  const d=farmStarter(farmHouses[1]),m=d.work.model;
+  m.floors.find(f=>f.id==='PORCH').d+=12;
+  await loadHouse(d);
+  assert.match(q('.hdFlag').textContent,/13 ft²/);
+  await choose('Review findings');
+  assert.match(q('.hdChecks').textContent,/BEAM/);
+  await choose('Open review register · G002');
+  assert.equal(aria('Drawing sheet').value,'G002');
+  await choose('Sheet index');
+  assert.equal(param('sheet'),'G001');
+  const cover=await download('Sheet SVG','G001.svg','image/svg+xml');
+  assert.match(cover,/G002/);
+  assert.match(cover,/Rev 1/);
+  assert.match(cover,/NOT FOR CONSTRUCTION/);
+  const html=await download('Printable set','drawing-set.html','text/html');
+  const doc=new window.DOMParser().parseFromString(html,'text/html');
+  assert.equal(q('article',doc).getAttribute('aria-label'),'G001');
+  assert.ok(html.includes(cover));
+  assert.match(html,/13 ft²/);
+  assert.match(html,/HOOD/);
+  assert.match(html,/BEAM/);
+  assert.ok(all('article[aria-label^="G"]',doc).length>=3);
+});
+
+test('only gallery models receive a design register and printed names remain plain text',()=>{
+  const d=farmStarter(farmHouses[0]),m=d.work.model;
+  const name='House <script>alert(1)</script> & loft';
+  const [generic]=reviewSheets(m,{name});
+  assert.equal(generic.code,'A101');
+  const sheets=reviewSheets(m,{name,concept:d.concept});
+  const markup=sheets.filter(s=>s.code.startsWith('G')).map(s=>s.svg).join('');
+  assert.doesNotMatch(markup,/<script>|undefined|NaN/);
+  assert.match(markup,/&lt;script&gt;/);
+  assert.match(markup,/Unlinked/);
+  assert.match(markup,/Draft/);
+  for(const {svg} of sheets){
+    const doc=new window.DOMParser().parseFromString(svg,'image/svg+xml');
+    assert.equal(q('parsererror',doc),null);
+  }
 });

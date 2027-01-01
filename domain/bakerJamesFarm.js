@@ -81,16 +81,19 @@ const laterals={
   H6:[[466.813,-356.507],[396.813,-356.227]]
 };
 
+// These are the allocation targets in the original study. They are not
+// an area calculation or a determination of ownership.
+export const farmTargets=Object.freeze({F:15,H1:5,H2:3,H3:2,H4:2,H5:2,H6:2});
+
 export function bakerJamesFarm(){
   const features=[];
   function add(id,kind,name,points,notes,attributes){
     // Do not share mutable vertices between independent editor features.
     features.push({id,kind,name,points:structuredClone(points),notes,...attributes});
   }
-  const acreage={H1:5,H2:3,H3:2,H4:2,H5:2,H6:2};
   for(const [i,[id,points]] of Object.entries(lots).entries()){
     const name=id==='F'?'Farmstead':id;
-    const budget=id==='F'?'Retained farm · 15 acres':'Sale lot · '+acreage[id]+' acres';
+    const budget=(id==='F'?'Retained farm':'Sale lot')+' · '+farmTargets[id]+' acres';
     add(id,'lot','Lot '+(i+1)+' · '+name,points,budget+' in the deed budget. The map shows gross concept boundaries. Verify by survey.',
       {padZ:null,project:null});
   }

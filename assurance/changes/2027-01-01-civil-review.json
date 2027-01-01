@@ -1,0 +1,8 @@
+[
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["domain/bakerJamesFarm.js","domain/farmGrade.js","app/terrain.jsx","app/terrain.css","app/development.jsx","app/development.css","app/development-editor.jsx"],
+    "reason":"Reconcile original allocation targets and mapped gross areas with current lots. Show source drive endpoints, footprint conflicts and datum uncertainty. Compare half-foot pad changes on the same Blood grading mesh and preserve the original contour data.",
+    "tests":["test/farm-grade.test.mjs","test/terrain-ui.test.mjs","test/development-editor.test.mjs","test/qa/browser.mjs"]
+  }
+]
