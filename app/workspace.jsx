@@ -14,6 +14,8 @@ import ModelEditor from './model';
 import EngineeringEditor from './engineering';
 import FieldEditor from './field';
 import {isFarmLot} from '../domain/bakerJamesFarm.js';
+import HouseDesk from './house-desk.jsx';
+import {farmHouses} from '../domain/farmConcepts.js';
 import {TerrainStudy} from './terrain.jsx';
 
 // BF-DEVELOPMENT. A development owns the lots. A house only owns its design.
@@ -97,12 +99,16 @@ function Exchange({r,w,hash,project,rev,dirty,download,commit}){
     commit:()=>{commit(receive(reply));show(null)}
   },icons);
 }
-export default function Workspace({tab,lot,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record,development}){
+export default function Workspace({tab,page,setPage,lot,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record,development}){
   const w=coord(d),m=currentModel(d),scroll=useRef(null);
   useEffect(()=>{scroll.current.scrollTop=0;scroll.current.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest'})},[tab]);
   const on=k=>value=>edit(withCoord(d,{[k]:value}));
+  const reference=w.model&&farmHouses.find(c=>c.id===d.concept);
+  const {concept,model,...other}=destinations;
+  const identity={name:d.name,revision:dirty?'draft':rev,hash};
+  const editor=<ModelEditor identity={identity} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>;
   return <main ref={scroll} className="fwWorkspace">{nativeView('workspace_view',{
-    tab,destinations,locked,dirty,rev,prefix:hash.slice(0,8),custom:!!w.model
+    tab,detailed:!!reference,destinations:reference?{model:'House plans',...other}:destinations,locked,dirty,rev,prefix:hash.slice(0,8),custom:!!w.model
   },{
     go,history,agent:()=>open('agent'),
     reset:()=>{if(confirm('Replace edited geometry with the concept template? You can undo until the next save.'))on('model')(null)}
@@ -110,9 +116,9 @@ export default function Workspace({tab,lot,d,hash,r,edit,go,locked,lock,download
     development,left:<ArrowLeft/>,alert:<ShieldAlert/>,history:<History/>,agent:<SquareTerminal/>,
     overview:<Overview {...{r,go,open,download,record}}/>,
     code:<Code {...{d,r,hash,edit,go,download,locked,lock}}/>,
-    model:<ModelEditor identity={{name:d.name,revision:dirty?'draft':rev,hash}} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>,
+    model:reference?<HouseDesk {...{d,reference,editor,identity,page,setPage,open,go,download,lot}} report={r}/>:editor,
     engineering:<>
-      {tab==='civil'&&lot&&isFarmLot(lot)&&!w.model&&<TerrainStudy lot={lot} house={d.p}/>}
+      {tab==='civil'&&lot&&isFarmLot(lot)&&<TerrainStudy lot={lot} house={d.p} model={w.model}/>}
       <EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/></>,
     asbuilt:<AsBuilt key={hash} model={m} field={w.field} hash={hash} onChange={on('field')} locked={locked}/>,
     exchange:<Exchange key={hash+rev} {...{r,w,hash,project,rev,dirty,download}} commit={on('field')}/>,

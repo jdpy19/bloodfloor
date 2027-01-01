@@ -56,6 +56,25 @@ with TemporaryDirectory() as directory:
             verify_dxf(path, wall, plan)
         else:
             verify_ifc(path, plan)
+    # BF-DEVELOPMENT. Round-trip the eight editable farm models through
+    # the CLI. Compare both the wall envelope and upper story with the
+    # actual floor plates. The front porch is outside the wall envelope.
+    homes = json.loads(check_output(["node", "--input-type=module", "-e", '''
+        import {farmStarter,farmHouses} from "./domain/farmHouses.js";
+        console.log(JSON.stringify(farmHouses.map(c=>farmStarter(c))));
+    ''']))
+    assert len(homes) == 8
+    for home in homes:
+        source.write_text(json.dumps(home), encoding="utf-8")
+        path = base / (home["concept"] + ".dxf")
+        path.write_bytes(check_output(["node", "cli.mjs", "drawings", "dxf", source]))
+        model = home["work"]["model"]
+        for level in model["levels"]:
+            plates = [f for f in model["floors"] if f["level"] == level["id"] and f["use"] == "Enclosed"]
+            width = max(p["x"] + p["w"] for p in plates) - min(p["x"] for p in plates)
+            depth = max(p["y"] + p["d"] for p in plates) - min(p["y"] for p in plates)
+            verify_dxf(path, level["id"] + "-A-WALL", {"width": width, "depth": depth})
+
 for suffix, count in [("", 6), ("-study", 20)]:
     pdf = PdfReader(f"public/modern-farmhouse{suffix}.pdf", strict=True)
     assert len(pdf.pages) == len(pdf.outline) == count

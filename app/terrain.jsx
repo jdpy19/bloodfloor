@@ -1,7 +1,7 @@
 'use client';
 import {memo,useId,useMemo,useState} from 'react';
 import {farmBoundary} from '../domain/bakerJamesFarm.js';
-import {terrain,farmGrade,farmFootprintGrade} from '../domain/farmGrade.js';
+import {terrain,farmGrade,farmFootprintGrade,farmModelGrade} from '../domain/farmGrade.js';
 import './terrain.css';
 
 // BF-DEVELOPMENT. Only tint supported grid nodes. The labeled contours
@@ -66,13 +66,17 @@ function Profile({study}){
   return <svg className="gradeProfile" viewBox="0 0 260 120" role="img"
     aria-label={'Ground from A at '+decimal(low)+' ft to B at '+decimal(high)+' ft. Trial pad at '+pad+' ft.'}>
     <defs>
+      <mask id={id+'pad'} maskUnits="userSpaceOnUse" x="0" y="0" width="260" height="120">
+        <rect width="260" height="120" fill="white"/>
+        {study.gaps?.map(([a,b])=><rect key={a} x={12+236*a/run} y="0" width={236*(b-a)/run} height="120" fill="black"/>)}
+      </mask>
       <linearGradient id={id} x1="0" x2="0" y1="0" y2="104" gradientUnits="userSpaceOnUse">
         <stop offset={level/104} stopColor="#d89964"/><stop offset={level/104} stopColor="#7ebbcf"/>
       </linearGradient>
     </defs>
-    <polygon points={'12,'+level+' '+line+' 248,'+level} fill={'url(#'+id+')'}/>
+    <polygon mask={'url(#'+id+'pad)'} points={'12,'+level+' '+line+' 248,'+level} fill={'url(#'+id+')'}/>
     <polyline points={line} fill="none" stroke="#244d39" strokeWidth="2.5"/>
-    <path d={'M6 '+level+'H254'} stroke="#1d3948" strokeWidth="1.7" strokeDasharray="5 3"/>
+    <path mask={'url(#'+id+'pad)'} d={'M6 '+level+'H254'} stroke="#1d3948" strokeWidth="1.7" strokeDasharray="5 3"/>
     <g fill="#25483e" fontSize="12" fontWeight="600">
       <text x="9" y="112">A · {decimal(low)} ft</text>
       <text x="251" y="112" textAnchor="end">B · {decimal(high)} ft</text>
@@ -116,7 +120,7 @@ function SectionMap({study,lot}){
     <svg viewBox={[x-size/2,y-size/3,size,size*2/3].join(' ')} className="sectionMap" role="img" aria-label="Topographic detail with section A to B, north up">
       <TerrainLayer/>
       {mesh&&<GradeMesh study={study} lot={lot}/>}
-      <polygon points={outline.join(' ')} fill="none" stroke="#214836" strokeWidth={size/125}/>
+      {(study.outlines??[outline]).map((points,i)=><polygon key={i} points={points.join(' ')} fill="none" stroke="#214836" strokeWidth={size/150}/>)}
       <polyline points={section.join(' ')} fill="none" stroke="#203e3b" strokeWidth={size/100} strokeDasharray={size/40}/>
       {section.map(([a,b],i)=><g key={i} transform={'translate('+a+' '+b+')'}>
         <circle r={size*.048} fill="#163d32"/>
@@ -130,10 +134,11 @@ function SectionMap({study,lot}){
   </>;
 }
 
-export function TerrainStudy({lot,apply,house}){
+export function TerrainStudy({lot,apply,house,model}){
   const [trial,setTrial]=useState(null);
-  const study=useMemo(()=>house?farmFootprintGrade(lot,house,trial):farmGrade(lot,trial),[lot,house,trial]);
-  if(!study)return <p className="gradeMissing">No matching terrain for this layout or elevation. Verify the parcel and grades by survey.</p>;
+  const study=useMemo(()=>model?farmModelGrade(lot,house,model,trial):
+    house?farmFootprintGrade(lot,house,trial):farmGrade(lot,trial),[lot,house,model,trial]);
+  if(!study)return <p className="gradeMissing">Terrain estimate unavailable. Check the parcel, footprint, terrain coverage and pad level.</p>;
   const {low,high,pad,relief,slope,run,area,cut,fill}=study;
   const start=lot.padZ??Math.round(study.center*10)/10;
   return <section className="terrainStudy" aria-label="Terrain study">
@@ -158,7 +163,7 @@ export function TerrainStudy({lot,apply,house}){
         {apply&&<button className="outline" disabled={lot.padZ===pad} onClick={()=>{apply(pad);setTrial(null)}}>Set lot pad</button>}
       </div>
       <p>Blood models the ground with {study.triangles.length} triangles. It splits each crossing at the pad level and adds up excavation above it and fill below it.</p>
-      <small>{house?'This trial leaves the civil worksheet unchanged.':'This estimate uses the map envelope. Choose Open home → Terrain to study the house and porch.'}</small>
+      <small>{house?'This trial leaves the civil worksheet unchanged. Pad shading stops at the footprint edges.':'This estimate uses the map envelope. Choose Open home → Terrain to study the house and porch.'}</small>
       <small>Estimates from <a href={terrain.sourceUrl} target="_blank" rel="noreferrer">2024 county contours</a> on a 10 ft grid. Verify elevations and datum by survey before design or pricing.</small>
     </div>
   </section>;

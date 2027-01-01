@@ -1,3 +1,5 @@
+import {farmBuilding} from './farmBuildings.js';
+import {withCoord} from './contract.js';
 import {starter,validate} from './project.js';
 import {farmHouses} from './farmConcepts.js';
 export {farmHouses};
@@ -17,7 +19,8 @@ export function farmStarter(concept,title=concept.name){
   const home=starter(title,true);
   home.concept=concept.id;
   home.location='Baker James Farm · Design study';
-  home.notes=concept.name+' · '+concept.material+'. The watercolor guides exterior style. Dimensions and room layouts are design assumptions. Verify site, orientation and fit.';
+  home.notes=concept.name+' · '+concept.material+'. Exterior watercolor reference. Proposed layout, dimensions, materials and placement require verification. '+concept.assumptions;
   Object.assign(home.p,concept.dimensions);
-  return validate(home);
+  validate(home);
+  return validate(withCoord(home,{model:farmBuilding(concept)}));
 }

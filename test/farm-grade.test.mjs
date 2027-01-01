@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bakerJamesFarm,farmEnvelopes,farmPlacement} from '../domain/bakerJamesFarm.js';
 import {farmHouse,farmStarter} from '../domain/farmHouses.js';
-import {farmFootprintGrade,farmGrade} from '../domain/farmGrade.js';
+import {modelReport,seedModel} from '../domain/model.js';
+import {farmFootprintGrade,farmGrade,farmModelGrade,farmModelOutlines} from '../domain/farmGrade.js';
 import {analyzeFeature} from '../domain/developmentAnalysis.js';
 import {engineeringReport,seedEngineering} from '../domain/engineering.js';
 import {starter} from '../domain/project.js';
@@ -111,7 +112,8 @@ test('edited parcels, unsupported samples and invalid pad inputs suppress the en
 });
 
 function template(lot){
-  const {p}=farmStarter(farmHouse(lot.id));
+  const {p}=starter(lot.name);
+  Object.assign(p,farmHouse(lot.id).dimensions);
   const parcel=readParcel(JSON.stringify(lot.points));
   const snap=n=>Math.round(n*1000)/1000;
   return Object.assign(p,{lotW:snap(parcel.lotW),lotD:snap(parcel.lotD),
@@ -167,4 +169,106 @@ test('no footprint study for edited parent or child boundaries, invalid template
     assert.equal(farmFootprintGrade(hill,invalid),null);
   }
   assert.equal(farmFootprintGrade(hill,p,null,{...flat,z:[0,0,0,null]}),null);
+});
+
+function plates(...boxes){
+  const m=seedModel(template(hill));
+  m.floors=boxes.map(([x,y,w,d],i)=>({...m.floors[0],id:'F'+(i+1),x,y,w,d}));
+  return m;
+}
+
+test('multi-plate grade includes porch and garage once, excludes upper plates and follows the placed model',()=>{
+  const p=template(hill),model=seedModel(p);
+  const garage={...model.floors[0],x:p.width,w:144,d:216,id:'GARAGE',use:'Garage'};
+  model.floors.push(garage);
+  model.levels.reverse();
+  const original=structuredClone({p,model});
+  const g=farmModelGrade(hill,p,model);
+  assert.ok(g);
+  assert.equal(g.approval,false);
+  assert.equal(g.outlines.length,3);
+  assert.deepEqual(g.outlines,farmModelOutlines(hill,p,model));
+  assert.ok(g.triangles.every(t=>t.source.includes('model ground plates')));
+  near(g.area,p.width*p.depth/144+2*p.porch+12*18);
+  near(g.outline[2][0]-g.outline[0][0],p.width/12+12);
+  near(g.outline[2][1]-g.outline[0][1],(p.depth+p.porch)/12);
+  const expected=engineeringReport({...seedEngineering(),grades:g.triangles},p,modelReport(model).footprint);
+  const {cut,fill,area}=g;
+  assert.deepEqual(expected.summary.earthwork,{cut,fill,area});
+  assert.equal(expected.site.fits,true);
+  const raised=farmModelGrade({...hill,padZ:g.pad+1},p,model);
+  near((raised.fill-raised.cut)-(g.fill-g.cut),g.area/27);
+  const moved=farmModelOutlines(hill,{...p,x:p.x+4},model);
+  near(moved[0][0][0]-g.outlines[0][0][0],4);
+  assert.deepEqual({p,model},original);
+});
+
+test('section traces mapped ground through a 30 ft court and grades only the disjoint plates',()=>{
+  const p=template(hill);
+  const g=farmModelGrade(hill,p,plates([0,0,240,120],[600,0,240,120]),1,flat);
+  near(g.area,400);
+  near(g.fill,400/27);
+  assert.equal(g.cut,0);
+  assert.equal(g.gaps.length,1);
+  const [[a,b]]=g.gaps;
+  near(a,g.run*2/7);
+  near(b,g.run*5/7);
+  assert.ok(g.profile.some(([d])=>d>a&&d<b));
+  for(const row of g.triangles){
+    assert.ok(['A','B','C'].every(k=>row['x'+k]<=p.x+20+1e-9)||
+      ['A','B','C'].every(k=>row['x'+k]>=p.x+50-1e-9));
+  }
+  const joined=farmModelGrade(hill,p,plates([0,0,240,120],[240,0,240,120]),1,flat);
+  assert.deepEqual(joined.gaps,[]);
+  near(joined.area,g.area);
+  near(joined.fill,g.fill);
+});
+
+test('reject ambiguous levels, overlap, mismatched parcel, invalid fit, unsupported court or mesh',()=>{
+  const p=template(hill),m=plates([0,0,240,120]);
+  const ambiguous=structuredClone(m);
+  ambiguous.levels[1].z=ambiguous.levels[0].z;
+  for(const invalid of [null,ambiguous,plates(),plates([0,0,240,120],[239,0,240,120])]){
+    assert.equal(farmModelGrade(hill,p,invalid),null);
+    assert.equal(farmModelOutlines(hill,p,invalid),null);
+  }
+  assert.equal(farmModelGrade(hill,template(gentle),m),null);
+  assert.equal(farmModelGrade(hill,{...p,x:0},m),null);
+  const full=farmModelGrade(hill,p,plates([0,0,1200,720]),1,flat);
+  assert.equal(full.triangles.length,120);
+  near(full.area,6000);
+  const tinyX=plates([0,0,240,120],[.001,120,240,120]);
+  const tinyY=plates([0,0,240,120],[240,.001,240,120]);
+  for(const model of [tinyX,tinyY,plates([0,0,1200,1200])]){
+    assert.equal(farmModelGrade(hill,p,model),null);
+  }
+  // A finer test grid has a missing station in the open court, between
+  // mesh vertices. No section may silently bridge an unsupported interval.
+  const court=plates([0,0,240,120],[600,0,240,120]);
+  const [[[x,y]]]=farmModelOutlines(hill,p,court);
+  const grid={x:x-1,y:y-1,cols:73,rows:13,step:1,z:Array(73*13).fill(0)};
+  assert.ok(farmModelGrade(hill,p,court,1,grid));
+  for(const bad of [null,50001]){
+    grid.z[6*73+36]=bad;
+    assert.equal(farmModelGrade(hill,p,court,1,grid),null);
+  }
+});
+
+test('all seven linked concepts use every ground plate on the farm and agree with the custom Blood worksheet',()=>{
+  for(const lot of lots){
+    const {work:{model,engineering}}=farmStarter(farmHouse(lot.id));
+    const before=structuredClone(engineering);
+    const p=template(lot);
+    const g=farmModelGrade(lot,p,model);
+    assert.ok(g,lot.id);
+    const {footprint}=modelReport(model);
+    assert.equal(g.outlines.length,footprint.length);
+    near(g.area,footprint.reduce((n,r)=>n+r.w*r.d/144,0));
+    const {area,cut,fill}=g;
+    const projected=engineeringReport({...seedEngineering(),grades:g.triangles},p,footprint,model);
+    assert.deepEqual(projected.summary.earthwork,{area,cut,fill});
+    const trial=farmModelGrade({...lot,padZ:g.pad+.5},p,model);
+    near((trial.fill-trial.cut)-(fill-cut),area/54);
+    assert.deepEqual(engineering,before);
+  }
 });

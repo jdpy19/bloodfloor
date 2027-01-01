@@ -6,6 +6,7 @@ import {analyzeFeature,summarizeDevelopment} from '../domain/developmentAnalysis
 import DevelopmentEditor from './development-editor.jsx';
 import {farmBoundary,farmDrives,farmEnvelopes,isFarmLot} from '../domain/bakerJamesFarm.js';
 import {farmHouses} from '../domain/farmConcepts.js';
+import {farmModelOutlines} from '../domain/farmGrade.js';
 import {MapMode,TerrainLayer,TerrainStudy} from './terrain.jsx';
 import './development.css';
 
@@ -95,7 +96,7 @@ function Shape({feature,active,unit,unavailable,farm,topo}){
     </g>}
   </g>;
 }
-function PlanMap({plan,farm,topo,features,selected,select,sketch,plot,preview,locked,missing}){
+function PlanMap({plan,farm,topo,buildings,features,selected,select,sketch,plot,preview,locked,missing}){
   const [view,setView]=useState(null);
   const drag=useRef(null);
   const full=useMemo(()=>frame(plan.features.length?plan.features.flatMap(f=>f.points):blank,farm?1.07:1.18),[plan,farm]);
@@ -151,8 +152,12 @@ function PlanMap({plan,farm,topo,features,selected,select,sketch,plot,preview,lo
       {farm&&<polygon points={farmBoundary.join(' ')} fill="#f9f8ef" stroke="#456453" strokeWidth={unit*2} pointerEvents="none"/>}
       {topo&&<TerrainLayer/>}
       {ordered.map(f=><Shape farm={farm} topo={topo} key={f.id} feature={f} active={selected?.id===f.id} unit={unit} unavailable={missing.has(f.id)}/>)}
-      {farm&&features.filter(isFarmLot).map(f=><polygon key={'home-'+f.id} data-feature={f.id}
-        points={farmEnvelopes[f.id].join(' ')} fill="#225942" stroke="white" strokeWidth="3"><title>{f.name}</title></polygon>)}
+      {farm&&features.filter(isFarmLot).map(f=>{
+        const build=buildings.get(f.project);
+        const outlines=build?build.outlines:[farmEnvelopes[f.id]];
+        return outlines?.map((points,i)=><polygon key={f.id+'-'+i} data-feature={f.id} className={build?'placedHome':''}
+          points={points.join(' ')} fill="#225942" stroke="white" strokeWidth={build?1:3}><title>{f.name}</title></polygon>);
+      })}
       {draft&&<g stroke="#094537" strokeWidth={unit*3}>
         <polyline points={draft.join(' ')} fill="none" strokeDasharray={unit*7}/>
         {draft.map(([a,b],i)=><circle key={i} cx={a} cy={b} r={unit*5} fill="white"/>)}
@@ -220,7 +225,37 @@ function Rename({plan,finish}){
   </form>;
 }
 
-export default function Development({value,project,projects,change,lock,busy,onCreate,onOpen,initial}){
+// BF-DEVELOPMENT. Read only linked, listed farm models. Stale requests
+// cannot put a previous revision or an unlinked building back on this map.
+function useBuildings(plan,projects,readHome){
+  const [saved,store]=useState(new Map());
+  const ids=new Set(plan.features.filter(isFarmLot).map(l=>l.project));
+  const key=JSON.stringify(projects.filter(r=>r.modeled&&ids.has(r.project)).map(r=>[r.project,r.rev]));
+  useEffect(()=>{
+    const rows=JSON.parse(key);
+    if(!rows.length)return;
+    let active=true;
+    Promise.all(rows.map(async ([id,rev])=>{
+      try{
+        const data=await readHome(id);
+        return [id,{...data,listed:rev}];
+      }catch{return [id,{listed:rev}]}
+    })).then(entries=>{if(active)store(new Map(entries))});
+    return ()=>{active=false};
+  },[key,readHome]);
+  return useMemo(()=>{
+    const result=new Map();
+    for(const [id,rev] of JSON.parse(key)){
+      const home=saved.get(id);
+      const lot=plan.features.find(f=>f.project===id);
+      const row=home?.listed===rev?home:{};
+      result.set(id,{...row,outlines:row.model&&farmModelOutlines(lot,row.p,row.model)});
+    }
+    return result;
+  },[saved,plan,key]);
+}
+
+export default function Development({value,readHome,project,projects,change,lock,busy,onCreate,onOpen,initial}){
   const example=useMemo(sampleDevelopment,[]);
   const plan=value??example;
   const [hidden,hide]=useState([]),[id,pick]=useState(initial),[kind,choose]=useState('lot');
@@ -239,11 +274,13 @@ export default function Development({value,project,projects,change,lock,busy,onC
     return new Set(plan.features.filter(f=>f.project&&!available.has(f.project)).map(f=>f.id));
   },[plan,project,projects]);
   const farm=plan.features.some(isFarmLot);
+  const buildings=useBuildings(plan,projects,readHome);
   const [terrain,setTopo]=useState(true);
   const topo=farm&&terrain;
   const illustrative=plan.features.some(f=>f.id.startsWith('example-'));
   const selected=features.find(f=>f.id===id);
   const current=draft??selected;
+  const build=buildings.get(current?.project);
   function select(next){
     pick(next);
     rail.current.scrollTop=0;
@@ -303,11 +340,13 @@ export default function Development({value,project,projects,change,lock,busy,onC
     {farm&&!sketch&&<MapMode {...{topo,setTopo}}/>}
     {missing.size>0&&<p className="devUnavailable" role="status">Unavailable home links · {missing.size}. Edit the affected lots to relink them.</p>}
     <div className="devBoard">
-      <PlanMap key={String(!!value)} {...{plan,farm,topo,features,selected,select,sketch,plot,preview,locked,missing}}/>
+      <PlanMap key={String(!!value)} {...{plan,farm,topo,buildings,features,selected,select,sketch,plot,preview,locked,missing}}/>
       <aside ref={rail} className="devRail" aria-label="Plan features" inert={renaming}>
         {current?<DevelopmentEditor key={current.id||current.kind} feature={current} readOnly={!value}
           {...{plan,project,projects,onOpen,onCreate,onEditing}} onPreview={show} onSave={update}
-          terrain={isFarmLot(current)&&<TerrainStudy lot={current} apply={padZ=>update({...current,padZ})}/>}
+          terrain={isFarmLot(current)&&(build&&!build.model?
+            <p role="status">{build.listed?'House model unavailable. Reopen the plan to retry.':'Loading house footprint…'}</p>:
+            <TerrainStudy key={build?.rev} lot={current} house={build?.p} model={build?.model} apply={padZ=>update({...current,padZ})}/>)}
           onDelete={()=>update(null)} onCancel={()=>{setDraft(null);select(null)}}/>:
           sketch?<div className="devSketch">
             <h3>{layers[kind].label}</h3>
@@ -316,6 +355,6 @@ export default function Development({value,project,projects,change,lock,busy,onC
           </div>:<FeatureIndex {...{features,projects,select,query,search,filter,setFilter,missing}}/>}
       </aside>
     </div>
-    <p className="devNoteLine">{farm&&'Illustrative house locations. Gross mapped areas differ from the deed budget. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
+    <p className="devNoteLine">{farm&&'Proposed placement. Gross mapped areas differ from the deed budget. '}Local grid in feet · East → South ↓ · Totals include hidden layers. Verify survey, elevations and utility capacity separately.</p>
   </section>;
 }

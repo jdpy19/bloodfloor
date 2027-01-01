@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {start,q,all,click,settled,until,save,dimension,modal} from './dom.mjs';
+import {start,q,all,click,settled,until,save,change,field,modal} from './dom.mjs';
 import {setUser} from '../tests-runtime.mjs';
 import {starter} from '../domain/project.js';
 import {farmHouses,farmStarter,farmHouse} from '../domain/farmHouses.js';
@@ -28,7 +28,7 @@ test('the gallery shows all eight watercolors and starts an independent, editabl
   await start('','',{project:''});
   const gallery=q('.houseLibrary'),cards=all('button',gallery);
   assert.equal(q('a',gallery).href,'https://bakerjamesfarm.com/developer/homes/');
-  assert.match(gallery.textContent,/illustrative/);
+  assert.match(gallery.textContent,/proposed dimensions/);
   assert.equal(cards.length,8);
   for(const [i,concept] of farmHouses.entries()){
     const image=q('img',cards[i]);
@@ -44,8 +44,8 @@ test('the gallery shows all eight watercolors and starts an independent, editabl
   assert.match(q('.housePath').textContent,/Standalone house/);
   assert.equal(param('parent'),null);
   assert.equal(q('.projectName').textContent,meadow.name);
-  assert.equal(q('.thumb img').getAttribute('src'),meadow.image);
-  assert.equal(q('.thumb img').alt,meadow.alt);
+  assert.equal(q('.hdArt img').getAttribute('src'),meadow.image);
+  assert.equal(q('.hdArt img').alt,meadow.alt);
   await click('View reference elevation study');
   assert.equal(q('img.reference',modal()).getAttribute('src'),meadow.image);
   assert.equal(q('h3',modal()).textContent,meadow.name);
@@ -54,14 +54,20 @@ test('the gallery shows all eight watercolors and starts an independent, editabl
   await click('View front elevation');
   assert.equal(modal(),null);
   assert.equal(param('sheet'),'A201');
-  await dimension('Building width',852);
-  await save('Shorten the meadow facade');
+  assert.equal(q('[aria-label="Drawing sheet"]').value,'A201');
+  await click('Edit model');
+  const form=q('form.mePanel');
+  await change(field(/^Support/,form),'Bearing');
+  await click('Apply changes',form);
+  await settled();
+  await save('Study wall bearing');
   const id=param('project'),record=await read(id);
-  assert.equal(record.data.p.width,852);
+  assert.equal(record.data.work.model.walls[0].support,'Bearing');
   assert.equal(record.data.concept,meadow.id);
   assert.equal(record.data.development,undefined);
   const [row]=await read();
   assert.equal(row.concept,meadow.id);
+  assert.equal(row.modeled,true);
   assert.equal(row.kind,'house');
   assert.equal(row.notes,undefined);
   assert.equal(row.p,undefined);
@@ -75,23 +81,24 @@ test('the gallery shows all eight watercolors and starts an independent, editabl
   await click(/^Meadow House/,q('.projectList'));
   await settled();
   assert.equal(param('project'),id);
-  assert.equal(q('.thumb img').getAttribute('src'),meadow.image);
+  assert.equal(q('.hdArt img').getAttribute('src'),meadow.image);
 });
 
 test('a new illustrated development coexists with the legacy demo and resumes its own seven homes',async()=>{
   const user=crypto.randomUUID();
   setUser(user);
-  const original=await seed(starter()),old=await seed(link(original));
+  const prior={...starter(),concept:'brick-manor'};
+  const original=await seed(prior),old=await seed(link(original));
   await start('','',{user,project:''});
   assert.match(q('.farmChoice').textContent,/Open demo/);
   assert.equal(all('.projectList button').length,1);
   await click(q('.farmChoice'));
-  await until(()=>q('.devDrawing'));
+  await until(()=>q('.devDrawing .placedHome'));
   const parent=param('project'),rows=await read();
   assert.notEqual(parent,old);
   assert.equal(rows.length,10);
   assert.equal(rows.find(r=>r.project===old).concept,undefined);
-  assert.equal(rows.find(r=>r.project===original).concept,undefined);
+  assert.equal(rows.find(r=>r.project===original).modeled,false);
   const features=(await read(parent)).data.development.features.filter(f=>f.kind==='lot');
   assert.equal(features.length,7);
   for(const {project,id,name} of features){
@@ -101,10 +108,10 @@ test('a new illustrated development coexists with the legacy demo and resumes it
   }
   await click(/^Lot 2/,q('.devIndex'));
   await click('Open home');
-  await until(()=>q('.thumb img'));
+  await until(()=>q('.hdArt img'));
   await settled();
   assert.equal(param('parent'),parent);
-  assert.equal(q('.thumb img').getAttribute('src'),farmHouse('H1').image);
+  assert.equal(q('.hdArt img').getAttribute('src'),farmHouse('H1').image);
   assert.equal(q('.housePath > span').textContent,features[1].name);
   await click('All projects');
   await settled();
@@ -112,7 +119,7 @@ test('a new illustrated development coexists with the legacy demo and resumes it
   assert.equal(all('.projectList button').length,2);
   assert.match(q('.farmChoice').textContent,/Resume development/);
   await click(q('.farmChoice'));
-  await until(()=>q('.devDrawing'));
+  await until(()=>q('.devDrawing .placedHome'));
   assert.equal(param('project'),parent);
   assert.equal((await read()).length,10);
   assert.deepEqual((await read(old)).data,link(original));
@@ -134,11 +141,11 @@ test('a direct home link selects the requested parent and restores the linked lo
   await click('Terrain');
   assert.ok(q('.gradeMissing'));
   assert.equal(q('.terrainStudy'),null);
-  await click('Concept',q('.wsBand'));
+  await click('House plans',q('.wsBand'));
   assert.equal(q('.projectName').textContent,data.name);
   assert.equal(q('.housePath > span').textContent,'Lot 2 · H1');
   await click(bakerJamesFarm().name,q('.housePath'));
-  await until(()=>q('.devEditor'));
+  await until(()=>q('.devEditor .gradeMissing'));
   assert.match(q('.devEditor h3').textContent,/Lot 2 · H1/);
   assert.deepEqual((await read(house)).data,data);
 });

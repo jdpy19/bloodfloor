@@ -4,6 +4,7 @@ import {farmHouses,farmHouse,farmStarter} from '../domain/farmHouses.js';
 import {bakerJamesFarm,farmPlacement} from '../domain/bakerJamesFarm.js';
 import {validate,replaceDimensions,designKey} from '../domain/project.js';
 import {currentModel} from '../domain/contract.js';
+import {modelReport} from '../domain/model.js';
 import {verifier} from '../domain/verify.js';
 import {readParcel} from '../drawings/plot.js';
 import {describe} from '../domain/blood.js';
@@ -24,12 +25,14 @@ test('the eight gallery studies drive distinct editable plans, roof lines and po
     assert.ok(home.notes.includes(concept.material));
     assert.equal(home.sample,true);
     assert.equal(home.site,undefined);
-    assert.equal(home.work,undefined);
+    assert.ok(home.work.model);
     assert.deepEqual(validate(JSON.parse(JSON.stringify(home))),home);
     const model=currentModel(home);
-    assert.equal(model.floors[0].w,width);
-    assert.equal(model.floors[0].d,depth);
-    assert.equal(model.floors[2].d,porch);
+    const plates=modelReport(model).footprint;
+    assert.ok(plates.length>2);
+    assert.equal(Math.max(...plates.map(r=>r.x+r.w)),width);
+    assert.equal(Math.max(...plates.map(r=>r.y+r.d)),depth+porch);
+    assert.equal(model.floors.find(f=>f.use==='Porch').d,porch);
     assert.equal(model.roofs[0].pitch,pitch);
     assert.equal(model.stairs[0].risers,risers);
     assert.equal(model.stairs[0].tread,tread);
@@ -39,7 +42,7 @@ test('the eight gallery studies drive distinct editable plans, roof lines and po
     pictures.add(concept.image);
     plans.add(JSON.stringify(model.spaces));
     const changed=validate(replaceDimensions(home,{width:732}));
-    assert.equal(currentModel(changed).floors[0].w,732);
+    assert.deepEqual(currentModel(changed),model);
     assert.notEqual(changed.p.width,home.p.width);
     assert.equal(farmStarter(concept).p.width,width);
   }

@@ -1,0 +1,67 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Distinguish object-based construction studies from early concept drawings and record their verification scope.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": [
+      "app/development.jsx",
+      "app/projects.jsx",
+      "app/studio.jsx",
+      "app/terrain.jsx",
+      "app/workspace.jsx",
+      "app/house-plan.jsx",
+      "app/house-desk.jsx",
+      "app/house-desk.css",
+      "domain/farmConcepts.js",
+      "domain/farmHouses.js"
+    ],
+    "reason": "Use the saved model and current lot for the plan, drawing set, schedules, room edits, footprint and grade study. Keep early template studies intact and prevent silent replacement of a detailed model with the template.",
+    "tests": [
+      "test/farm-houses.test.mjs",
+      "test/farm-ui.test.mjs",
+      "test/house-desk.test.mjs",
+      "test/terrain-ui.test.mjs",
+      "test/project-hierarchy.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-UI",
+    "files": [
+      "app/native.jsx"
+    ],
+    "reason": "Keep template-only navigation and reset controls outside a proposed object model. Preserve access to the project brief.",
+    "tests": [
+      "test/house-desk.test.mjs",
+      "test/farm-ui.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-MODEL",
+    "files": [
+      "app/model.jsx"
+    ],
+    "reason": "Open the exact model object selected from a room or coordination schedule. Keep the existing model validation path.",
+    "tests": [
+      "test/house-desk.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": [
+      "app/db.ts"
+    ],
+    "reason": "Distinguish saved object models from earlier parameter-only drafts without disclosing any private geometry in the project list.",
+    "tests": [
+      "test/farm-ui.test.mjs"
+    ]
+  }
+]

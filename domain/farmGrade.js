@@ -1,4 +1,4 @@
-// BF-DEVELOPMENT. Study a proposed envelope or the linked template footprint.
+// BF-DEVELOPMENT. Study the envelope, linked template or model ground plates.
 // Coordinates and elevations are feet. Terrain is interpolated from contours,
 // not measured pad elevations or a survey of the proposed build.
 import terrain from './farmTerrain.json' with {type:'json'};
@@ -6,6 +6,8 @@ import {farmEnvelopes,isFarmLot} from './bakerJamesFarm.js';
 import {analyzeFeature} from './developmentAnalysis.js';
 import {engineeringReport,engineeringSchema,seedEngineering} from './engineering.js';
 import {checkInputs} from './project.js';
+import {blood,vector} from './blood.js';
+import {modelReport} from './model.js';
 import {readParcel} from '../drawings/plot.js';
 
 export {terrain};
@@ -62,9 +64,9 @@ export function farmGrade(lot,pad=null,grid=terrain.grid){
   return study(lot,pad,grid,outline,lattice,()=>true,'proposed envelope');
 }
 
-// Template only. The caller excludes custom models. Confirm the original
-// parcel in its child frame before applying the farm's terrain coordinates.
-export function farmFootprintGrade(lot,p,pad=null,grid=terrain.grid){
+// Confirm the original parcel in its child frame before projecting any
+// rectangles into the farm's terrain coordinates. Omit parts for templates.
+function placed(lot,p,parts){
   if(!lot||!isFarmLot(lot))return null;
   try{checkInputs(p)}catch{return null}
   const parcel=readParcel(JSON.stringify(lot.points));
@@ -72,10 +74,16 @@ export function farmFootprintGrade(lot,p,pad=null,grid=terrain.grid){
   const actual=[p.lotW,p.lotD,...p.points.flat()];
   // Allow binary64 subtraction noise well below one 0.001 ft editing step.
   if(actual.length!==expected.length||actual.some((v,i)=>Math.abs(v-expected[i])>1e-9))return null;
-  const {site}=engineeringReport(seedEngineering(),p);
+  const {site}=engineeringReport(seedEngineering(),p,parts);
   if(!site.fits)return null;
   const [ox,oy]=origin(lot);
-  const [body,porch]=site.rects.map(rect=>rect.map(([x,y])=>[x+ox,y+oy]));
+  return site.rects.map(rect=>rect.map(([x,y])=>[x+ox,y+oy]));
+}
+
+export function farmFootprintGrade(lot,p,pad=null,grid=terrain.grid){
+  const rectangles=placed(lot,p);
+  if(!rectangles)return null;
+  const [body,porch]=rectangles;
   const outline=[body[0],body[1],body[2],porch[1],porch[2],porch[3],porch[0],body[3]];
   // Align four of eight columns to the porch. Six rows span the body and
   // the last row spans the porch. Ground either side of the porch supports
@@ -88,12 +96,87 @@ export function farmFootprintGrade(lot,p,pad=null,grid=terrain.grid){
     (i,j)=>j<=6||(i>2&&i<=6),'template and porch');
 }
 
-function study(lot,pad,grid,outline,lattice,includesCell,label){
+// The same validated lowest-level plates used by the custom civil worksheet,
+// including porches and garages. Reject an ambiguous ground level or even a
+// partial overlap. The parent map can use the outlines without doing grading.
+export function farmModelOutlines(lot,p,model){
+  let parts;
+  try{parts=modelReport(model).footprint}catch{return null}
+  const base=Math.min(...model.levels.map(l=>l.z));
+  if(model.levels.filter(l=>l.z===base).length!==1)return null;
+  const plates=parts.flatMap(({x,y,w,d})=>[x,y,w,d]);
+  if(vector(plates,(ptr,n)=>blood().rule_overlap(ptr,n,true))!==1)return null;
+  return placed(lot,p,parts);
+}
+
+// All rectangle boundaries divide the surface, including lines crossing
+// other plates. This makes adjacent plate edges share exactly the same z.
+// Collapse binary64 differences from independent inch-to-foot conversions.
+function stations(outlines,axis){
+  const edges=outlines.flatMap(r=>[r[0][axis],r[2][axis]]).sort((a,b)=>a-b);
+  const values=[edges[0]];
+  for(const b of edges){
+    const a=values.at(-1);
+    if(b-a<1e-9)continue;
+    if(b-a<.001-1e-9)return null; // distinct edges finer than the plan editing grid
+    // Aim for 10 ft spacing. Round half-counts down so a 15 ft span
+    // uses one cell and a 25 ft span uses two within the worksheet limit.
+    const n=Math.max(1,Math.ceil((b-a-1e-9)/10-.5));
+    for(let i=1;i<=n;i++)values.push(mix(a,b,i/n));
+  }
+  return values;
+}
+
+function covered(outlines,x,y){
+  return outlines.some(([a,,b])=>a[0]<=x+1e-9&&a[1]<=y+1e-9&&b[0]>=x-1e-9&&b[1]>=y-1e-9);
+}
+
+// The section crosses ground continuously, including open courts and gaps.
+// Intersections with every plate edge are already stations on the trace.
+function sectionGaps(outlines,profile,run,a,b){
+  const gaps=[];
+  for(let i=1;i<profile.length;i++){
+    const from=profile[i-1][0],to=profile[i][0],t=(from+to)/(2*run);
+    if(covered(outlines,mix(a[0],b[0],t),mix(a[1],b[1],t)))continue;
+    if(gaps.at(-1)?.[1]===from)gaps.at(-1)[1]=to;
+    else gaps.push([from,to]);
+  }
+  return gaps;
+}
+
+export function farmModelGrade(lot,p,model,pad=null,grid=terrain.grid){
+  const outlines=farmModelOutlines(lot,p,model);
+  if(!outlines)return null;
+  const xs=stations(outlines,0),ys=stations(outlines,1);
+  if(!xs||!ys)return null;
+  const x=xs[0],y=ys[0],east=xs.at(-1),south=ys.at(-1);
+  const outline=[[x,y],[east,y],[east,south],[x,south]];
+  const lattice=ys.map(y=>xs.map(x=>[x,y]));
+  // Cell midpoints select whole cells because every plate edge is a station.
+  const inside=(i,j)=>covered(outlines,mix(xs[i-1],xs[i],.5),mix(ys[j-1],ys[j],.5));
+  return study(lot,pad,grid,outline,lattice,inside,'model ground plates',outlines);
+}
+
+// The section can cross a gap between plates. Require mapped terrain
+// throughout the study rectangle, including between mesh stations.
+function modelCenter(grid,[[x,y],,[east,south]]){
+  const right=Math.ceil((east-grid.x)/grid.step),bottom=Math.ceil((south-grid.y)/grid.step);
+  for(let j=Math.floor((y-grid.y)/grid.step);j<=bottom;j++){
+    for(let i=Math.floor((x-grid.x)/grid.step);i<=right;i++){
+      const z=grid.z[j*grid.cols+i];
+      if(!Number.isFinite(z)||!fields.zA.accepts(z))return null;
+    }
+  }
+  return elevation(grid,mix(x,east,.5),mix(y,south,.5));
+}
+
+function study(lot,pad,grid,outline,lattice,includesCell,label,outlines){
   if(!grid||!Number.isFinite(grid.x)||!Number.isFinite(grid.y)||
     !Number.isInteger(grid.cols)||!Number.isInteger(grid.rows)||
     grid.cols<2||grid.rows<2||!Number.isFinite(grid.step)||grid.step<=0||grid.z?.length!==grid.cols*grid.rows)return null;
   const cols=lattice[0].length;
   const samples=[],surface=[],faces=[];
+  const limit=blood().eng_count_limit(5); // Civil worksheet grade rows.
   for(const [j,row] of lattice.entries()){
     for(const [i,[x,y]] of row.entries()){
       const z=elevation(grid,x,y);
@@ -105,11 +188,14 @@ function study(lot,pad,grid,outline,lattice,includesCell,label){
         const pair=[[a,b,c],[a,c,d]];
         surface.push(...pair);
         if(includesCell(i,j))faces.push(...pair);
+        if(faces.length>limit)return null;
       }
     }
   }
   const nodes=[...new Set(faces.flat())];
-  const center=samples[Math.floor((lattice.length-1)/2)*cols+(cols-1)/2][2];
+  const center=outlines?modelCenter(grid,outline):
+    samples[Math.floor((lattice.length-1)/2)*cols+(cols-1)/2][2];
+  if(center===null)return null;
   pad=pad??lot.padZ??Math.round(center*10)/10;
   if(!Number.isFinite(pad)||!fields.fA.accepts(pad))return null;
   // First low to last high also gives a distinct diagonal for flat terrain.
@@ -141,5 +227,7 @@ function study(lot,pad,grid,outline,lattice,includesCell,label){
   // Blood splits each triangle where the pad crosses ground and integrates
   // positive and negative depths separately. In-place yd³ over horizontal ft².
   const {cut,fill,area}=summary.earthwork;
-  return {outline,low,high,relief:high-low,slope,run,pad,cut,fill,area,profile,section,center,triangles,approval:false};
+  const result={outline,low,high,relief:high-low,slope,run,pad,cut,fill,area,profile,section,center,triangles,approval:false};
+  if(outlines)return {...result,outlines,gaps:sectionGaps(outlines,profile,run,start,end)};
+  return result;
 }

@@ -53,6 +53,12 @@ async function api(url,opts){
   if(!response.ok||!value)throw Error(value?.error||'No connection to project storage. Export a backup and retry.');
   return value;
 }
+// Only request a listed house revision. Do not copy its private evidence to the plan.
+async function readHome(id){
+  const {data,rev}=await api('projects?id='+id);
+  validate(data);
+  return {p:data.p,model:data.work.model,rev};
+}
 function checkedFile(kind,file){
   const error=wire(kind,(p,n)=>render((q,m)=>blood().studio_file(p,n,file?.size,q,m),128));
   if(error)throw Error(error);
@@ -95,6 +101,7 @@ export default function Studio(){
   const lobby=project==='projects',parent=d.kind==='development',house=!parent&&!lobby;
   const concept=farmHouses.find(c=>c.id===d.concept);
   const [lotContext,setLotContext]=useState(null);
+  const [page,setPage]=useState('A101');
   const roots=rootProjects(projects);
   const owners=projects.filter(row=>row.children?.includes(project));
   const owner=lotContext&&(owners.find(row=>row.project===origin)??owners[0]);
@@ -114,6 +121,9 @@ export default function Studio(){
   const report=useMemo(()=>house&&engine?.(d,hash),[engine,d,hash,house]);
   const review=useMemo(()=>house&&engine?checkProject(d,hash,engine):null,[d,hash,engine,house]);
   const custom=!!d.work?.model;
+  const detailed=!!(concept&&custom);
+  // A gallery model owns the plans. Older concept bookmarks open that model too.
+  const activeTab=detailed&&tab==='concept'?'model':tab;
   const dirty=(!lobby&&!rev&&project!=='sample')||JSON.stringify(d)!==JSON.stringify(saved);
   const issued=dirty||!rev?'draft':rev;
   const slug=d.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60).replace(/^-|-$/g,'')||'project';
@@ -124,7 +134,7 @@ export default function Studio(){
   async function work(fn){if(busy)return;setBusy(true);error('');try{await fn()}catch(e){fail(e)}finally{setBusy(false)}}
   function swap(data,id,version,from=null,selected=null){
     validateStoredProject(data);
-    setOrigin(from);setFocus(selected);setLotContext(null);note('');send('reset',!!data.work?.model);setD(data);setSaved(data);
+    setOrigin(from);setFocus(selected);setPage('A101');setLotContext(null);note('');send('reset',!!data.work?.model);setD(data);setSaved(data);
     setProject(id);setRev(version);U([]);R([]);error('');
   }
   function edit(data){
@@ -200,6 +210,7 @@ export default function Studio(){
         }else if(requested&&requested!=='projects'&&link.id)await loadProject(link.id,params.get('parent'),null,list);
         if(link.view)send('tab',link.view);
         if(link.sheet>=0)select(link.sheet);
+        if(/^[ASQ]\d{3}$/.test(params.get('sheet')))setPage(params.get('sheet'));
       }catch(e){message(e.message)}
       setReady(true);
     }boot();
@@ -210,12 +221,12 @@ export default function Studio(){
     for(const key of ['sheet','project','view','parent'])u.searchParams.delete(key);
     if(!lobby){
       u.searchParams.set('project',project);
-      u.searchParams.set('view',parent?'development':tab);
-      if(house)u.searchParams.set('sheet',sheetTags[sheet]);
+      u.searchParams.set('view',parent?'development':activeTab);
+      if(house)u.searchParams.set('sheet',detailed?page:sheetTags[sheet]);
       if(owner)u.searchParams.set('parent',owner.project);
     }
     history.replaceState(null,'',u);
-  },[sheet,project,ready,tab,house,lobby,parent,owner]);
+  },[page,detailed,sheet,project,ready,activeTab,house,lobby,parent,owner]);
   useEffect(()=>{
     if(!key||stampKey.key===key)return;
     let valid=true;
@@ -238,7 +249,7 @@ export default function Studio(){
   async function append(id,base,data,reason){
     const result=await api('projects',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id,base,data,reason})});
     const kind=data.kind==='development'?{kind:'development',children:linkedHouses(data)}:{kind:'house'};
-    P(rows=>[{...result,title:data.name,...kind,concept:data.concept},...rows.filter(row=>row.project!==id)]);
+    P(rows=>[{...result,title:data.name,...kind,concept:data.concept,modeled:!!data.work?.model},...rows.filter(row=>row.project!==id)]);
     return result;
   }
   async function save(){
@@ -360,7 +371,8 @@ export default function Studio(){
         <img className="reference" src={concept.image} alt={concept.alt}/>
         <h3>{concept.name}</h3><p>{concept.material}</p>
         <p>The watercolor guides the exterior style. The editable plan uses assumed dimensions.</p>
-        <button className="primary" onClick={()=>{select(2);close()}}>View front elevation</button>
+        {detailed&&<p>{concept.assumptions}</p>}
+        <button className="primary" onClick={()=>{setPage('A201');select(2);close()}}>View front elevation</button>
       </>;
       return view({},{select:i=>{select(i);close()}});
       case 'check':return view({finding,hash,custom,risers:d.p.risers,rise:d.p.rise,tread:d.p.tread,run:report.run},{
@@ -443,7 +455,7 @@ export default function Studio(){
       backup={()=>download('development.json',pretty(d))} save={()=>dialogOpen('save')}/>
     <main className="fwWorkspace"><div className="wsContent">
       <Development key={project} project={project} projects={houses} busy={busy} initial={focus}
-        value={project==='sample'?null:d.development} lock={setDrawing}
+        value={project==='sample'?null:d.development} lock={setDrawing} readHome={readHome}
         change={plan=>project==='sample'?newPlan(plan):edit(developmentProject(plan))}
         onCreate={createHome} onOpen={drillDown}/>
     </div></main>
@@ -454,11 +466,11 @@ export default function Studio(){
     <button onClick={allProjects}><FolderOpen/>All projects</button>
     {owner&&<><ChevronRight/><button onClick={()=>guarded(()=>work(()=>loadProject(owner.project,null,project)))}><span>{owner.title}</span></button></>}
     <ChevronRight/><span>{owner?lotContext.name:'Standalone house'}</span>
-    {lotContext&&isFarmLot(lotContext)&&!custom&&<button className="terrainShortcut" onClick={()=>go('civil')}>Terrain</button>}
+    {lotContext&&isFarmLot(lotContext)&&<button className="terrainShortcut" onClick={()=>go('civil')}>Terrain</button>}
     {d.development&&<button title="Copy legacy plan to a separate development" onClick={()=>guarded(()=>newPlan(d.development))}>Neighborhood</button>}
   </nav>
   <div className="app" inert={stampKey.key!==key?true:undefined}>
-   {nativeView('studio_layout',{destinations,...historyState,busy:busy||drawing,tab,stage,panel,sheet,log,sidebar,showTools,dirty,custom,sample:d.sample,name:d.name,location:d.location},{
+   {nativeView('studio_layout',{destinations,...historyState,busy:busy||drawing,tab:activeTab,detailed,stage,panel,sheet,log,sidebar,showTools,dirty,custom,sample:d.sample,name:d.name,location:d.location},{
      go,open,dialog:dialogOpen,list:openList,history:openHistory,sidebar:()=>send('menu',true),hide:()=>send('menu',false),concept:()=>go('concept'),
      panel:showPanel,stage:chooseStage,collapse:()=>send('collapse'),undo:()=>moveHistory(true),redo:()=>moveHistory(false)
    },{...pictures,
@@ -467,7 +479,7 @@ export default function Studio(){
     'body-model':<Inspector key={sheet+'-'+part} {...{d,report,part,setPart:choosePart,sheet,change,showPanel}} openCheck={inspect} open={dialogOpen}/>,
     'body-checks':<Findings hash={hash} report={report} openCheck={inspect}/>,
     'body-stage':<Milestones go={go} key={stage} open={dialogOpen} {...{d,log,stage,chooseStage,taskOpen,select}}/>,
-    workspaceBody:<Workspace lot={lotContext} key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy||drawing} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
+    workspaceBody:<Workspace lot={lotContext} key={project} tab={activeTab} {...{page,setPage,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy||drawing} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
       record={id=>{const stage=stages.find(s=>s.tasks.some(t=>t.id===id));taskOpen(stage.tasks.find(t=>t.id===id))}} upload={uploadFile}/>
    })}
    {overlays}

@@ -16,6 +16,10 @@ export function nativeView(name,input,actions,slots){
     // catalog component can replace it, never an imported image URL.
     if(name==='studio_layout'&&tag==='img'&&props.src==='/house.svg'&&slots.conceptImage)
       return createElement(Fragment,{key},slots.conceptImage);
+    // The farm models have no alternate template drawings or reset action.
+    if(input.detailed&&name==='workspace_view'&&props.className==='wsHint')return null;
+    if(input.detailed&&name==='studio_layout'&&click==='go'&&arg==='concept')
+      return <button className="outline wsSwitch" key={key} onClick={()=>actions.dialog('brief')}>Project brief</button>;
     if(tag==='slot')return createElement(Fragment,{key:props.name},slots[props.name]);
     if(submit)props.onSubmit=actions[submit];
     if(blur)props.onBlur=actions[blur];

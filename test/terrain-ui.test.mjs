@@ -1,39 +1,66 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {start,q,all,click,settled,until,change,aria,save,view,dimension} from './dom.mjs';
+import {start,q,all,click,settled,until,change,aria,save,view,field,turn} from './dom.mjs';
+import {setUser} from '../tests-runtime.mjs';
+import {bakerJamesFarm,farmPlacement} from '../domain/bakerJamesFarm.js';
+import {farmStarter,farmHouse} from '../domain/farmHouses.js';
+import {developmentProject} from '../domain/developmentProject.js';
+import {starter} from '../domain/project.js';
+import {readParcel} from '../drawings/plot.js';
 
 const id=()=>new URL(location.href).searchParams.get('project');
 const read=async key=>(await fetch('/api/projects?id='+key)).json();
 const slider=()=>aria('Trial pad elevation (ft)');
 const volumes=()=>all('.gradeVolumes strong').map(el=>parseInt(el.textContent));
-async function farm(){
+const plates=()=>all('.devDrawing .placedHome[data-feature="H1"]');
+const points=polygon=>polygon.getAttribute('points').split(' ').map(pair=>pair.split(',').map(Number));
+function area(polygons){
+  return polygons.reduce((total,polygon)=>{
+    const ring=points(polygon);
+    return total+Math.abs(ring.reduce((sum,[x,y],i)=>{
+      const [u,v]=ring[(i+1)%ring.length];
+      return sum+x*v-y*u;
+    },0))/2;
+  },0);
+}
+
+test('the parent and linked house share actual plate geometry, trial pads and saved plate revisions',async()=>{
   await start('','',{project:''});
   await click(q('.farmChoice'));
-  await until(()=>q('.devDrawing'));
-}
-test('topography remains aligned with the lots and each pad trial is local until applied',async()=>{
-  await farm();
+  await until(()=>plates().length===6);
   const parent=id();
   assert.equal(all('.devDrawing .terrainLayer polyline').length,15);
   assert.equal(all('.devDrawing .terrainLayer path[vector-effect]').length,173);
   assert.equal(new Set(all('.lotPhoto').map(img=>img.src)).size,7);
+  assert.equal(new Set(all('.placedHome').map(el=>el.dataset.feature)).size,7);
+  const initialPlates=plates().map(points);
+  assert.ok(Math.abs(area(plates())-2941)<1e-6);
   await click('Site plan');
   assert.equal(q('.devDrawing .terrainLayer'),null);
+  assert.deepEqual(plates().map(points),initialPlates);
   await click('Topography');
   await change(aria('Find a lot or utility'),'Brick Manor');
   assert.equal(all('.devIndex button').length,1);
   await click(/^Lot 2/,q('.devIndex'));
   assert.equal(q('.homeStudy').getAttribute('src'),'/brick-manor.webp');
-  assert.match(q('.terrainStudy').textContent,/4\.1 ft rise/);
-  assert.deepEqual(volumes(),[37,21]);
+  assert.match(q('.terrainStudy').textContent,/5\.2 ft rise/);
+  assert.match(q('.terrainStudy h4').textContent,/2,941 ft²/);
+  assert.deepEqual(volumes(),[89,50]);
+  assert.deepEqual(all('.sectionMap > polygon').map(points),initialPlates);
+  // The section crosses eight feet of yard. Keep continuous ground, but
+  // end the pad and its cut/fill shading at the footprint boundary.
+  const gap=q('.gradeProfile mask rect[fill="black"]');
+  assert.ok(Math.abs(Number(gap.getAttribute('width'))-236*8/70)<1e-6);
+  assert.equal(q('.gradeProfile polygon').getAttribute('mask'),q('.gradeProfile path').getAttribute('mask'));
+  assert.equal(q('.gradeProfile polyline').hasAttribute('mask'),false);
   await change(slider(),slider().max);
   assert.equal(volumes()[0],0);
-  assert.ok(volumes()[1]>21);
+  assert.ok(volumes()[1]>50);
   await click('Reset',q('.terrainStudy'));
-  assert.deepEqual(volumes(),[37,21]);
+  assert.deepEqual(volumes(),[89,50]);
   await change(slider(),slider().min);
   assert.equal(volumes()[1],0);
-  assert.ok(volumes()[0]>37);
+  assert.ok(volumes()[0]>89);
   await change(slider(),'802.5');
   assert.match(q('.planStatus').textContent,/Revision 1/);
   await click('Set lot pad');
@@ -48,45 +75,138 @@ test('topography remains aligned with the lots and each pad trial is local until
   await change(aria('Find a lot or utility'),'');
   await click(/^Lot 3/,q('.devIndex'));
   assert.equal(slider().value,'801.6');
-  assert.match(q('.terrainStudy').textContent,/0\.7 ft rise/);
-  assert.deepEqual(volumes(),[5,2]);
+  assert.match(q('.terrainStudy').textContent,/0\.8 ft rise/);
+  assert.deepEqual(volumes(),[8,6]);
   await click('Clear selection');
   await click(/^Lot 2/,q('.devIndex'));
+  assert.deepEqual(volumes(),[59,84]);
   await click('Open home');
-  await until(()=>q('.sheets'));
+  await until(()=>q('.housePath'));
   await settled();
   const home=id(),before=await read(home);
   await click('Terrain');
   assert.equal(slider().value,'802.5');
-  assert.match(q('.terrainStudy h4').textContent,/3,504 ft²/);
+  assert.deepEqual(volumes(),[59,84]);
+  assert.deepEqual(all('.sectionMap > polygon').map(points),initialPlates);
   assert.ok(q('.sectionMap .terrainLayer'));
   const regions=color=>all('.gradeMesh polygon[fill="'+color+'"]').length;
   const cut='#d58c52',fill='#72b7ce';
-  assert.ok(regions(cut)+regions(fill)>104);
-  assert.equal(all('.gradeMesh g').length,104);
-  // Check that splitting mixed faces preserves the entire body and porch.
-  const area=all('.gradeMesh polygon').reduce((total,polygon)=>{
-    const points=polygon.getAttribute('points').split(' ').map(pair=>pair.split(',').map(Number));
-    return total+Math.abs(points.reduce((sum,[x,y],i)=>{
-      const [u,v]=points[(i+1)%points.length];
-      return sum+x*v-y*u;
-    },0))/2;
-  },0);
-  assert.ok(Math.abs(area-3504)<1e-6);
+  assert.ok(regions(cut)+regions(fill)>102);
+  assert.equal(all('.gradeMesh g').length,102);
+  assert.ok(Math.abs(area(all('.gradeMesh polygon'))-2941)<1e-6);
   await click('Cut and fill map');
   assert.equal(q('.gradeMesh'),null);
   await click('Cut and fill map');
   await change(slider(),slider().max);
-  assert.deepEqual([regions(cut),regions(fill)],[0,104]);
+  assert.deepEqual([regions(cut),regions(fill)],[0,102]);
   await change(slider(),slider().min);
-  assert.deepEqual([regions(cut),regions(fill)],[104,0]);
+  assert.deepEqual([regions(cut),regions(fill)],[102,0]);
   await change(slider(),'801.9');
-  assert.deepEqual(volumes(),[110,66]);
-  await view('Concept');
-  await dimension('Building width',732);
-  await click('Terrain');
-  assert.match(q('.terrainStudy h4').textContent,/3,072 ft²/);
-  assert.equal(slider().value,'802.5');
+  assert.deepEqual(volumes(),[89,50]);
   assert.deepEqual(await read(home),before);
+  await view('House plans');
+  await click('Edit model',q('.houseDesk'));
+  const panel=()=>q('form.mePanel');
+  await change(field(/^Collection/,panel()),'floors');
+  await change(field(/^Object/,panel()),'PORCH');
+  await change(field('Depth',panel()),84);
+  await click('Apply changes',panel());
+  await settled();
+  await click('Terrain');
+  assert.equal(slider().value,'802.5');
+  assert.match(q('.terrainStudy h4').textContent,/2,954 ft²/);
+  assert.deepEqual(volumes(),[59,85]);
+  const resized=all('.sectionMap > polygon').map(points);
+  assert.deepEqual(await read(home),before);
+  await save('Extend Brick Manor porch by one foot');
+  const edited=await read(home);
+  assert.equal(edited.rev,2);
+  assert.equal(edited.data.work.model.floors.find(r=>r.id==='PORCH').d,84);
+  assert.deepEqual(edited.data.work.engineering,before.data.work.engineering);
+  await click(bakerJamesFarm().name,q('.housePath'));
+  await until(()=>plates().length===6&&q('.terrainStudy'));
+  assert.equal(id(),parent);
+  assert.match(q('.devHome').textContent,/Revision 2/);
+  assert.deepEqual(volumes(),[59,85]);
+  assert.deepEqual(plates().map(points),resized);
+  assert.deepEqual(all('.sectionMap > polygon').map(points),resized);
+  assert.ok(Math.abs(area(plates())-2954)<1e-6);
+  assert.deepEqual(resized.slice(0,-1),initialPlates.slice(0,-1));
+  assert.equal(resized.at(-1)[2][1]-initialPlates.at(-1)[2][1],1);
   assert.deepEqual(await read(parent),revised);
+});
+
+async function seed(data){
+  const key=crypto.randomUUID();
+  const response=await fetch('/api/projects',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Fieldwork':'1'},
+    body:JSON.stringify({id:key,base:0,data,reason:'Grade study'})});
+  assert.equal(response.status,201);
+  return key;
+}
+
+test('a legacy linked template has the original parent envelope and a separate house and porch study',async()=>{
+  const user=crypto.randomUUID();
+  setUser(user);
+  const plan=bakerJamesFarm(),lot=plan.features[1],house=starter('Legacy house',false);
+  Object.assign(house.p,readParcel(JSON.stringify(lot.points)),farmPlacement(lot,house.p));
+  lot.project=await seed(house);
+  const parent=await seed(developmentProject(plan));
+  await start('','',{user,project:parent});
+  await click(/^Lot 2/,q('.devIndex'));
+  assert.match(q('.terrainStudy h4').textContent,/Proposed envelope/);
+  assert.deepEqual(volumes(),[37,21]);
+  assert.equal(plates().length,0);
+  await click('Open home');
+  await until(()=>q('.housePath'));
+  await settled();
+  await click('Terrain');
+  assert.match(q('.terrainStudy h4').textContent,/House footprint · 2,544 ft²/);
+  assert.equal(all('.sectionMap > polygon').length,1);
+  assert.equal(all('.gradeMesh g').length,104);
+  assert.ok(Math.abs(area(all('.gradeMesh polygon'))-2544)<1e-6);
+});
+
+test('deferred, unavailable and mismatched models never show a substitute footprint or estimate',async t=>{
+  const user=crypto.randomUUID();
+  setUser(user);
+  const plan=bakerJamesFarm(),lot=plan.features[1];
+  // This standalone model has the right concept but no matching farm parcel.
+  lot.project=await seed(farmStarter(farmHouse(lot.id)));
+  const parent=await seed(developmentProject(plan));
+  const fetchHome=globalThis.fetch,deferred=Promise.withResolvers();
+  let requests=0;
+  t.mock.method(globalThis,'fetch',async(url,...args)=>{
+    if(url==='/api/projects?id='+lot.project){
+      requests++;
+      if(requests===1)await deferred.promise;
+      else if(requests===2)return new Response('',{status:503});
+    }
+    return fetchHome(url,...args);
+  });
+  await start('','',{user,project:parent});
+  await click(/^Lot 2/,q('.devIndex'));
+  assert.match(q('.devEditor').textContent,/Loading house footprint/);
+  assert.equal(q('.terrainStudy'),null);
+  await click('All projects');
+  await settled();
+  await until(()=>q('.projectList'));
+  await click(q('.farmChoice'));
+  await until(()=>q('.devIndex'));
+  await click(/^Lot 2/,q('.devIndex'));
+  await until(()=>q('.devEditor').textContent.includes('House model unavailable'));
+  await turn(()=>deferred.resolve());
+  assert.match(q('.devEditor').textContent,/House model unavailable/);
+  assert.equal(plates().length,0);
+  assert.equal(q('.terrainStudy'),null);
+  await click('All projects');
+  await settled();
+  await until(()=>q('.projectList'));
+  await click(q('.farmChoice'));
+  await until(()=>q('.devIndex'));
+  await click(/^Lot 2/,q('.devIndex'));
+  await until(()=>q('.gradeMissing'));
+  assert.equal(requests,3);
+  assert.equal(plates().length,0);
+  assert.equal(q('.terrainStudy'),null);
 });

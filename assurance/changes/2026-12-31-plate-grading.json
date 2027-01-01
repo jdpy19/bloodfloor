@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/farmGrade.js"],
+    "reason": "Use the validated custom model's lowest floor plates for the farm study and check their parcel fit. Follow the existing ground through gaps in the section. Exclude open areas from cut and fill and suppress estimates for overlapping plates, missing terrain or excessive mesh size. Keep preview rows separate from evidence.",
+    "tests": ["test/farm-grade.test.mjs"]
+  }
+]

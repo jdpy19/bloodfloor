@@ -39,7 +39,7 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
   const farm=bakerJamesFarm();
   const roots=rootProjects(rows);
   // A visit to the earlier all-farmhouse demo must not replace or hide it.
-  const illustrated=new Set(rows.filter(row=>row.concept).map(row=>row.project));
+  const illustrated=new Set(rows.filter(row=>row.concept&&row.modeled).map(row=>row.project));
   const copy=roots.find(r=>r.kind==='development'&&r.title===farm.name&&r.children.some(id=>illustrated.has(id)));
   return <main className="app portfolio" inert={busy}>
     <header className="topbar"><div className="brand"><img src="/favicon.svg" alt=""/>Bloodfloor</div></header>
@@ -51,7 +51,7 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
           <span className="farmCaption">
             <span className="caps">Development demo · Option 1</span>
             <strong>Baker James Farm</strong>
-            <span>Explore seven home designs, the municipal sewer loop and the ground beneath each site.</span>
+            <span>Explore the contours and sewer loop. Open each lot for its proposed house, drawings and schedules.</span>
             <span className="primary">{copy?'Resume development':'Open demo'} <ArrowRight/></span>
             <small>{copy?'Opens your saved project.':'Creates a development and seven sample houses.'}</small>
           </span>
@@ -64,12 +64,12 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
       {!!roots.length&&<section className="projectList"><h2>Saved projects</h2>
         {roots.map(row=><button key={row.project} onClick={()=>choose(row.project)}>
           {row.kind==='development'?<Map/>:<House/>}<span><strong>{row.title}</strong>
-          <small>{row===copy&&'Home studies · '}{row.kind==='development'?'Development · '+row.children.length+' linked':'Standalone house'} · Revision {row.rev}</small></span><ChevronRight/>
+          <small>{row===copy&&'Detailed plans · '}{row.kind==='development'?'Development · '+row.children.length+' linked':'Standalone house'} · Revision {row.rev}</small></span><ChevronRight/>
         </button>)}
       </section>}
       <section className="houseLibrary" aria-label="Baker James Farm home designs">
         <div><h2>Home designs</h2><a href="https://bakerjamesfarm.com/developer/homes/" target="_blank" rel="noreferrer">Baker James Farm originals <ArrowRight/></a></div>
-        <p>Choose a watercolor to start a standalone draft. The floor plans and dimensions are illustrative.</p>
+        <p>Choose a watercolor to start a standalone draft. Each opens a distinct model with proposed dimensions, construction drawings and items to verify.</p>
         <div className="houseGrid">
           {farmHouses.map(c=><button key={c.id} onClick={()=>startDesign(c)}>
             <img src={c.image} alt={c.alt} width="768" height="512"/>

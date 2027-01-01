@@ -1,0 +1,8 @@
+[
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["domain/farmBuildings.js"],
+    "reason":"Give each gallery study independent editable rooms, wall runs, openings, stairs, wing roofs, footings and material schedules. Keep structural sizing unknown and verify exact area coverage, connected routes and drawing exchanges.",
+    "tests":["test/farm-buildings.test.mjs"]
+  }
+]

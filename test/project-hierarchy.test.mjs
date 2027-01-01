@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {start,q,all,click,settled,field,change,save,until,downloads,dimension,file,modal} from './dom.mjs';
+import {start,q,all,click,settled,field,change,save,until,downloads,file,modal} from './dom.mjs';
 
 const param=name=>new URL(location.href).searchParams.get(name);
 const list=async()=>await (await fetch('/api/projects')).json();
@@ -49,7 +49,7 @@ test('the first screen offers a single house or a development, with no hidden ho
 test('a single agricultural development owns seven distinct, independently revisable builds',async()=>{
   await dashboard();
   await click(q('.farmChoice'));
-  await until(()=>q('.devDrawing'));
+  await until(()=>q('.devDrawing .placedHome'));
   assert.equal(q('.devHead h2').textContent,parentName);
   assert.equal(q('.sheets'),null);
   assert.equal(all('.devIndex [aria-label="Linked home"]').length,7);
@@ -69,27 +69,32 @@ test('a single agricultural development owns seven distinct, independently revis
   }
   await lot();
   await click('Open home');
-  await until(()=>q('.sheets'));
+  await until(()=>q('.housePlan'));
   assert.equal(param('project'),houses[1]);
   assert.equal(param('parent'),parent);
   assert.match(q('.housePath').textContent,/Lot 2/);
   assert.match(q('.projectName').textContent,/Lot 2/);
-  await dimension('Building width',732);
+  await click('Edit room');
+  const form=q('form.mePanel');
+  await change(field('Name',form),'Orchard study');
+  await click('Apply changes',form);
+  await settled();
   await click(parentName);
   assert.ok(modal());
   await click('Cancel');
-  await save('Adjust house width');
+  await save('Name the study');
   await click(parentName);
-  await until(()=>q('.devEditor'));
+  await until(()=>q('.devEditor .terrainStudy'));
   assert.match(q('.devEditor h3').textContent,/Lot 2/);
   assert.match(q('.devHome').textContent,/Revision 2/);
   assert.equal(param('project'),parent);
   assert.equal(param('parent'),null);
   assert.deepEqual(await read(parent),site);
-  assert.equal((await read(houses[1])).data.p.width,732);
+  assert.equal((await read(houses[1])).data.work.model.spaces[0].name,'Orchard study');
+  assert.equal((await read(houses[2])).data.work.model.spaces[0].name,'Scullery');
   assert.equal((await read(houses[2])).data.p.width,720);
   await click('Open home');
-  await until(()=>q('.sheets'));
+  await until(()=>q('.housePlan'));
   assert.equal(param('project'),houses[1]);
   await click('All projects');
   await settled();
@@ -97,7 +102,7 @@ test('a single agricultural development owns seven distinct, independently revis
   assert.equal(all('.projectList button').length,1);
   assert.match(q('.farmChoice').textContent,/Resume development/);
   await click(q('.farmChoice'));
-  await until(()=>q('.devDrawing'));
+  await until(()=>q('.devDrawing .placedHome'));
   assert.equal(param('project'),parent);
   assert.equal((await list()).length,8);
 });
@@ -152,6 +157,6 @@ test('a failed demo copy can resume without duplicating the completed houses',as
   await until(()=>q('.toast'));
   assert.equal((await list()).length,3);
   await click(q('.farmChoice'));
-  await until(()=>q('.devDrawing'));
+  await until(()=>q('.devDrawing .placedHome'));
   assert.equal((await list()).length,8);
 });
