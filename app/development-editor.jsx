@@ -20,7 +20,7 @@ const help={
   electric:'Length follows the drawn route. Allow separately for vertical runs and slack.',
   grade:'Enter elevations on one datum. Slope is the signed change along the full route.',
   retention:'Enter volumes from the drainage study. Surface area alone cannot establish storage.',
-  lot:'Links open the latest saved home in a new tab. Boundary edits stay separate in each project.'
+  lot:'Open the latest saved home. Return using the development name. Boundary edits stay separate in each project.'
 };
 // Preserve the sign and magnitude of small slopes that would round to zero.
 const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:3,maximumSignificantDigits:3,roundingPriority:'morePrecision'});
@@ -52,6 +52,7 @@ function Details({feature,home,onOpen,onCreate,onCancel,onDelete,edit,readOnly})
       <button className="icon" aria-label="Clear selection" onClick={onCancel}><X/></button>
     </div>
     <h3>{name}</h3>
+    {kind==='lot'&&!readOnly&&<HomeLink {...{feature,home,onOpen,onCreate}}/>}
     <dl>
       {area!==null&&<Metric label="Area" value={area} unit="ft²"/>}
       {length!==null&&<Metric label="Length" value={length} unit="ft"/>}
@@ -59,7 +60,6 @@ function Details({feature,home,onOpen,onCreate,onCancel,onDelete,edit,readOnly})
       {'startZ' in feature&&<Metric label="Average slope" value={slope} unit="%"/>}
     </dl>
     <small>{help[kind]}</small>
-    {kind==='lot'&&!readOnly&&<HomeLink {...{feature,home,onOpen,onCreate}}/>}
     {notes&&<p className="devNote">{notes}</p>}
     {!readOnly&&(removing?<div className="devRemove">
       <p role="alert">Remove {name} from this plan? Linked projects will be kept.</p>

@@ -23,19 +23,15 @@ npm start
 
 Open [the local studio](http://127.0.0.1:4173/) as **studio** with the password you entered. Use a unique random password of 20–128 printable ASCII characters without spaces. The server listens on IPv4 loopback. Use this numeric address, including the port. Keep it off shared networks and reverse proxies. After stopping it, run `unset BLOODFLOOR_PASSWORD`. Choose a new password at restart to rotate access. The program does not store the password.
 
-### Neighborhoods and planned unit developments
+### Projects and developments
 
-Open **Neighborhood** in the sidebar or under **Project tools**. Inspect the 28-lot example, then choose **Use example** to edit it or **Start blank** for your own plan. Toggle lots, roads, sewer, electric, grade and retention independently. Pick a feature on the map or search the list. **Draw** accepts map points or typed east and south offsets in feet.
+Start at **Projects**. Choose **Standalone house** for one residence or **New development** to draw a site. The development owns the lot boundaries, service routes and links. Each house has its own plans, review results, evidence and revision history.
 
-Select a lot and choose **Create home** to save a new project with a copy of its local boundary. You can also use **Edit feature** to link an existing project. **Save revision** keeps the link in the neighborhood. **Open home** opens the latest saved house in another tab. Each project keeps its own history. See [working with a development](OPERATIONS.md#working-with-a-development) for measurement conventions, limits and recovery.
+1. Choose **Open demo** to copy [Baker James Farm, Option 1](https://bakerjamesfarm.com/development/sewer/). This saves a development and seven sample houses. The [source KML](https://bakerjamesfarm.com/maps/sewer-plan.kml) supplies the concept geometry. The proposed lot areas differ from the deed budget. Verify each boundary and connection separately.
+2. Toggle **Sewer** to see the municipal loop and off-site route. Select **Lot 1 · Farmstead** or a sale lot, then choose **Open home**. Each illustrative house starts at its proposed envelope center. The template does not establish footprint fit or orientation.
+3. Save a house revision. Select **Baker James Farm · Option 1** above the drawing to return to that lot. Select **All projects** to return to the project list.
 
-#### Three-minute developer walkthrough
-
-Use a disposable local workspace. Start with the [Orchard Commons example](http://127.0.0.1:4173/?project=sample&view=development). This synthetic layout illustrates a planning conversation. It establishes no surveyed boundaries, service capacity or approvals.
-
-1. Hide **Electric** and **Sewer** to see the road layout and 28 lots. The totals still include hidden layers. Select **East basin** to compare the drawn area with the unknown storage requirement.
-2. Choose **Use example**. Select **Lot 01** and choose **Create home**. This saves the new house immediately. Choose **Save revision** in the neighborhood to keep its link.
-3. Choose **Lot 01 → Open home**. The separate tab shows the latest saved template or edited building. Return to the neighborhood and inspect **Lot 05**. Its unknown pad elevation is a question for the survey team.
+For your own development, use **Draw** or enter local coordinates. Choose **Create home** on a lot to save a new house with a copy of its boundary, or use **Edit feature** to link an existing house. Save a development revision to keep the link. Later boundary edits remain independent. See [working with a development](OPERATIONS.md#working-with-a-development).
 
 ### Codes and ordinances
 

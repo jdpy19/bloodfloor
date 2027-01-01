@@ -12,6 +12,23 @@ const axe=createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 // BF-UI. Use a fresh plan and home in the disposable studio for each
 // viewport. Verify the link still resolves after a full project reload.
 async function neighborhood(page,audit,width,origin){
+  await page.goto(origin+'/');
+  await page.locator('.farmChoice').waitFor();
+  const fits=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
+  assert(await fits());
+  await audit();
+  await page.locator('.farmChoice').click();
+  await page.locator('.devDrawing').waitFor();
+  assert(await fits());
+  assert.equal(await page.locator('.devIndex button').filter({hasText:'Lot '}).count(),7);
+  await audit();
+  await page.locator('.devIndex button').filter({hasText:'Lot 2'}).click();
+  await page.getByRole('button',{name:'Open home',exact:true}).click();
+  await page.locator('.sheets .active').waitFor();
+  assert(await fits());
+  await page.getByRole('button',{name:'Baker James Farm · Option 1',exact:true}).click();
+  await page.locator('.devEditor').waitFor();
+  assert.match(await page.locator('.devEditor h3').innerText(),/Lot 2/);
   await page.goto(origin+'/?project=sample&view=development');
   const ready=()=>page.locator('.app:not([inert]) .topbar:not([inert])').waitFor();
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -34,6 +51,7 @@ async function neighborhood(page,audit,width,origin){
   const title=await page.locator('.devHome strong').innerText();
   await page.locator('.save').click();
   await page.getByRole('dialog').getByRole('button',{name:'Save revision'}).click();
+  await page.getByRole('dialog').waitFor({state:'hidden'});
   await page.waitForURL(url=>url.searchParams.get('project')?.length===36);
   const plan=new URL(page.url()).searchParams.get('project');
   await page.reload();
@@ -41,7 +59,8 @@ async function neighborhood(page,audit,width,origin){
   await lot.click();
   await page.getByText('801.25 ft',{exact:true}).waitFor();
   await audit();
-  const [home]=await Promise.all([page.context().waitForEvent('page',{timeout:10000}),button('Open home').click()]);
+  await button('Open home').click();
+  const home=page;
   await home.locator('.app:not([inert]) .sheets .active').waitFor({timeout:10000});
   const url=new URL(home.url());
   assert.equal(url.origin,origin);
@@ -67,14 +86,17 @@ async function neighborhood(page,audit,width,origin){
   await home.getByLabel('Change summary').fill('Check linked building model');
   await home.getByRole('dialog').getByRole('button',{name:'Save revision'}).click();
   await home.getByRole('dialog').waitFor({state:'hidden'});
-  await home.close();
-  const [edited]=await Promise.all([page.context().waitForEvent('page',{timeout:10000}),button('Open home').click()]);
+  assert.equal(new URL(home.url()).searchParams.get('parent'),plan);
+  await button('Orchard Commons').click();
+  await button('Open home').click();
+  const edited=page;
   await support(edited).waitFor({timeout:10000});
   assert.equal(new URL(edited.url()).searchParams.get('project'),url.searchParams.get('project'));
   assert.equal(new URL(edited.url()).searchParams.get('view'),'model');
   assert.equal(await support(edited).inputValue(),'Bearing');
   assert(await edited.evaluate(()=>window.opener===null));
-  await edited.close();
+  await button('Orchard Commons').click();
+  await button('Open home').waitFor();
   assert.equal(new URL(page.url()).searchParams.get('project'),plan);
   assert.equal(new URL(page.url()).searchParams.get('view'),'development');
   console.log(width,'neighborhood editing, revision reload and linked template and edited home passed');

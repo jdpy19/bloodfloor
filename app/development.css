@@ -89,3 +89,13 @@
 /* An inactive route strip has no keyboard targets. Keep the active
    destination in view during an edit without a disabled scroll area. */
 .fwWorkspace:has(.development) .wsBand nav:has(button:disabled) button:not([aria-current]){display:none}
+.development[data-farm=true] .devLayers{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+@media(max-width:760px){
+  .development[data-farm=true] .devLayers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .development[data-farm=true] .devLayers button:nth-child(n+3){border-top:1px solid var(--line)}
+}
+
+.farmHint{font-size:14px;color:#38574b;margin:0 0 10px}
+.parentPlan .devHome .primary{width:100%;min-height:42px}
+.development[data-farm=true] .devDrawing polygon[data-feature]:hover{fill:#0c8261;stroke:#164c35;stroke-width:4}
+@media(min-width:761px){.parentPlan .development[data-farm=true] .devBoard{height:clamp(370px,calc(100dvh - 350px),940px)}}

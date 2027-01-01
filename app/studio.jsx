@@ -18,6 +18,10 @@ import Standards from './standards';
 import {standardsFor,standardsReview} from '../domain/standards.js';
 import Workspace,{destinations} from './workspace';
 import Development from './development';
+import {Projects,PlanBar,rootProjects} from './projects';
+import {developmentProject,validateStoredProject,linkedHouses} from '../domain/developmentProject.js';
+import {emptyDevelopment,sampleDevelopment} from '../domain/development.js';
+import {bakerJamesFarm,farmPlacement} from '../domain/bakerJamesFarm.js';
 import {coord,currentModel,withCoord} from '../domain/contract.js';
 import {previewProposal} from '../domain/proposals.js';
 import {checkProject,publicReview} from '../domain/review.js';
@@ -85,22 +89,29 @@ function transition(state,{event,value}){
 export default function Studio(){
   const [d,setD]=useState(starter),[saved,setSaved]=useState(starter),[project,setProject]=useState('sample'),[rev,setRev]=useState(0),[stampKey,setStamp]=useState({key:null,hash:''});
   const [engine,setEngine]=useState(null),[fatal,setFatal]=useState(''),[ready,setReady]=useState(false);
+  const [projects,P]=useState([]);
+  const [focus,setFocus]=useState(null),[origin,setOrigin]=useState(null);
+  const lobby=project==='projects',parent=d.kind==='development',house=!parent&&!lobby;
+  const roots=rootProjects(projects);
+  const owners=projects.filter(row=>row.children?.includes(project));
+  const owner=owners.find(row=>row.project===origin)??owners[0];
+  const houses=projects.filter(row=>row.kind!=='development');
   // The engineering defaults used in the design key require a loaded engine.
-  const key=useMemo(()=>engine?designKey(d):null,[engine,d]),hash=stampKey.key===key?stampKey.hash:'';
+  const key=useMemo(()=>engine&&house?designKey(d):null,[engine,d,house]),hash=stampKey.key===key?stampKey.hash:'';
   const [{tab,stage,sheet,part,panel,sidebar,showTools,dialog,caption},dispatch]=useReducer(transition,{});
   const send=(event,value)=>dispatch({event,value});
   const go=value=>{if(!busy)send('go',value)};
   const [rotate,setRotate]=useState(0);
   const [err,error]=useState(''),[toast,note]=useState(''),[busy,setBusy]=useState(false);
   const [drawing,setDrawing]=useState(false);
-  const [undo,U]=useState([]),[redo,R]=useState([]),[projects,P]=useState([]),[revs,H]=useState([]),[comparison,cmp]=useState(null);
+  const [undo,U]=useState([]),[redo,R]=useState([]),[revs,H]=useState([]),[comparison,cmp]=useState(null);
   const [finding,F]=useState(null),[task,T]=useState(null),[form,update]=useState({}),[text,setText]=useState(''),[upload,setUpload]=useState(null),[draftPatch,setPatch]=useState(null);
   const [measures,setMeasures]=useState({});
   const pending=useRef(null), timer=useRef(null), booted=useRef(false);
-  const report=useMemo(()=>engine?.(d,hash),[engine,d,hash]);
-  const review=useMemo(()=>engine?checkProject(d,hash,engine):null,[d,hash,engine]);
+  const report=useMemo(()=>house&&engine?.(d,hash),[engine,d,hash,house]);
+  const review=useMemo(()=>house&&engine?checkProject(d,hash,engine):null,[d,hash,engine,house]);
   const custom=!!d.work?.model;
-  const dirty=(!rev && project!=='sample')||JSON.stringify(d)!==JSON.stringify(saved);
+  const dirty=(!lobby&&!rev&&project!=='sample')||JSON.stringify(d)!==JSON.stringify(saved);
   const issued=dirty||!rev?'draft':rev;
   const slug=d.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,60).replace(/^-|-$/g,'')||'project';
   const message=msg=>{note(msg);clearTimeout(timer.current);timer.current=setTimeout(()=>note(''),4500)};
@@ -108,12 +119,13 @@ export default function Studio(){
   const open=name=>{error('');send('open',name)};
   const fail=e=>{const msg=e.message||String(e);if(dialog)error(msg);else message(msg)};
   async function work(fn){if(busy)return;setBusy(true);error('');try{await fn()}catch(e){fail(e)}finally{setBusy(false)}}
-  function swap(data,id,version){
-    validate(data);send('reset',!!data.work?.model);setD(data);setSaved(data);
+  function swap(data,id,version,from=null,selected=null){
+    validateStoredProject(data);
+    setOrigin(from);setFocus(selected);note('');send('reset',!!data.work?.model);setD(data);setSaved(data);
     setProject(id);setRev(version);U([]);R([]);error('');
   }
   function edit(data){
-    validate(data);
+    validateStoredProject(data);
     if(JSON.stringify(data)===JSON.stringify(d))return;
     U(t=>[...t.slice(-39),d]);R([]);setD(data);
   }
@@ -143,10 +155,20 @@ export default function Studio(){
   }
   const guarded=fn=>{if(!dirty){fn();return}pending.current=fn;open('discard')};
   const readRevision=(id,revision)=>api('projects?id='+id+(revision?'&rev='+revision:''));
-  async function loadProject(id){
+  async function loadProject(id,from=null,child=null){
     if(id==='sample'){swap(starter(),'sample',0);return}
     const row=await readRevision(id);
-    swap(row.data,id,row.rev);
+    const selected=child&&row.data.development.features.find(f=>f.project===child);
+    swap(row.data,id,row.rev,from,selected&&selected.id);
+  }
+  function allProjects(){
+    guarded(()=>{swap(starter(),'projects',0);work(async()=>P(await api('projects')))});
+  }
+  function newHouse(){update({name:'',location:'',pin:''});open('new')}
+  function newPlan(plan){swap(developmentProject(plan),crypto.randomUUID(),0)}
+  function drillDown(id){
+    if(dirty){message('Save the development revision before opening the home.');dialogOpen('save');return}
+    work(()=>loadProject(id,project));
   }
   useEffect(()=>{
     if(booted.current)return;booted.current=true;
@@ -157,27 +179,43 @@ export default function Studio(){
         const verify=await load(await mod.arrayBuffer());verify(starter());send('reset',false);setEngine(()=>verify);
       }catch{setFatal('The Blood verification engine could not start. Reload to retry.');return}
       try{
-        const list=await api('projects');P(list);
         const params=new URLSearchParams(location.search);
+        const requested=params.get('project');
+        if(!requested||requested==='projects')setProject('projects');
+        const list=await api('projects');P(list);
         const link=JSON.parse(describe('studio_link',{projects:list.map(r=>r.project),destinations,sheets:sheetTags,
           project:params.get('project'),view:params.get('view'),sheet:params.get('sheet')}));
-        if(link.id)await loadProject(link.id);
+        if(requested==='sample'&&params.get('view')==='development'){
+          // Existing links still open the original read-only teaching example.
+          swap(developmentProject(sampleDevelopment()),'sample',0);
+        }else if(requested&&requested!=='projects'&&link.id)await loadProject(link.id,params.get('parent'));
         if(link.view)send('tab',link.view);
         if(link.sheet>=0)select(link.sheet);
       }catch(e){message(e.message)}
       setReady(true);
     }boot();
   },[]);
-  useEffect(()=>{if(!ready)return;const u=new URL(location.href);u.searchParams.set('sheet',sheetTags[sheet]);u.searchParams.set('project',project);u.searchParams.set('view',tab);history.replaceState(null,'',u)},[sheet,project,ready,tab]);
   useEffect(()=>{
-    if(stampKey.key===key)return;
+    if(!ready)return;
+    const u=new URL(location.href);
+    for(const key of ['sheet','project','view','parent'])u.searchParams.delete(key);
+    if(!lobby){
+      u.searchParams.set('project',project);
+      u.searchParams.set('view',parent?'development':tab);
+      if(house)u.searchParams.set('sheet',sheetTags[sheet]);
+      if(owner)u.searchParams.set('parent',owner.project);
+    }
+    history.replaceState(null,'',u);
+  },[sheet,project,ready,tab,house,lobby,parent,owner]);
+  useEffect(()=>{
+    if(!key||stampKey.key===key)return;
     let valid=true;
     basis(d).then(hash=>{if(valid)setStamp({key,hash})}).catch(()=>{if(valid)setFatal('The design reference could not be computed. Reload this secure page.')});
     return()=>{valid=false};
   },[d,key,stampKey.key]);
   useEffect(()=>{
     function before(e){if(dirty||drawing){e.preventDefault();e.returnValue=''}}
-    function keys(e){if(stampKey.key!==key||!ready||busy||drawing||dialog||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return;
+    function keys(e){if(lobby||(house&&stampKey.key!==key)||!ready||busy||drawing||dialog||['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName))return;
       if(e.ctrlKey||e.metaKey){
         if(e.key==='s'){e.preventDefault();dialogOpen('save')}
         if(e.key.toLowerCase()==='z'){e.preventDefault();moveHistory(!e.shiftKey)}
@@ -190,7 +228,8 @@ export default function Studio(){
   const openHistory=()=>work(async()=>{H(rev?await api('projects?id='+project+'&history'):[]);open('history')});
   async function append(id,base,data,reason){
     const result=await api('projects',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id,base,data,reason})});
-    P(rows=>[{...result,title:data.name},...rows.filter(row=>row.project!==id)]);
+    const kind=data.kind==='development'?{kind:'development',children:linkedHouses(data)}:{kind:'house'};
+    P(rows=>[{...result,title:data.name,...kind},...rows.filter(row=>row.project!==id)]);
     return result;
   }
   async function save(){
@@ -200,20 +239,51 @@ export default function Studio(){
   }
   // BF-DEVELOPMENT. Copy the local boundary once. A later sketch edit
   // cannot shift a home's placement, evidence or geographic coordinates.
+  function prepareHome(lot,plan,sample){
+    const id=crypto.randomUUID();
+    const title=lot.name+' · Home · '+plan.name;
+    const home=starter(title.length<=90?title:lot.name+' · '+id.slice(0,6),sample);
+    Object.assign(home.p,parcelPatch(developmentParcel(lot.points),home.p));
+    home.p.risers=16;
+    if(sample){
+      Object.assign(home.p,farmPlacement(lot,home.p));
+      home.location='Baker James Farm · Noblesville, IN';
+      home.notes='Illustrative farmhouse at the center of the proposed envelope. Verify boundary, fit, orientation and placement.';
+    }
+    return {id,home:validate(home)};
+  }
   function createHome(lot){
-    if(!confirm('Save a new template home on a copy of '+lot.name+'? Check placement and fit in the home project. Later lot edits stay separate. Save the neighborhood revision to keep the link.'))return;
+    if(!confirm('Save a new template home on a copy of '+lot.name+'? Check placement and fit in the home project. Later lot edits stay separate. Save the development revision to keep the link.'))return;
     work(async()=>{
-      const id=crypto.randomUUID();
-      const title=lot.name+' · Home · '+d.development.name;
-      const home=starter(title.length<=90?title:lot.name+' · '+id.slice(0,6),false);
-      Object.assign(home.p,parcelPatch(developmentParcel(lot.points),home.p));
-      home.p.risers=16;
-      validate(home);
+      const {id,home}=prepareHome(lot,d.development,false);
       await append(id,0,home,'Initial home concept');
       const features=d.development.features.map(f=>f.id===lot.id?{...f,project:id}:f);
-      edit({...d,development:{...d.development,features}});
+      edit(developmentProject({...d.development,features}));
       message('Home created. Save this revision to keep the lot link.');
     });
+  }
+  // BF-DEVELOPMENT. Validate the full example before saving any houses.
+  // Retain completed IDs on a failed request so retrying can resume the copy.
+  const pendingFarm=useRef(null);
+  async function copyFarm(){
+    if(!pendingFarm.current){
+      const plan=bakerJamesFarm();
+      const homes=plan.features.filter(f=>f.kind==='lot').map(lot=>{
+        const child=prepareHome(lot,plan,true);
+        lot.project=child.id;
+        return child;
+      });
+      pendingFarm.current={id:crypto.randomUUID(),data:validateStoredProject(developmentProject(plan)),homes};
+    }
+    const {id,data,homes}=pendingFarm.current;
+    while(homes.length){
+      const child=homes[0];
+      await append(child.id,0,child.home,'Baker James Farm sample house');
+      homes.shift();
+    }
+    await append(id,0,data,'Option 1 · Municipal sewer loop');
+    pendingFarm.current=null;
+    swap(data,id,1);
   }
   async function record(){
     const {details,error,review}=JSON.parse(describe('studio_record',{
@@ -231,14 +301,15 @@ export default function Studio(){
   }
   function importProject(file){
     work(async()=>{
-      const data=validate(JSON.parse(await checkedFile('project',file).text()));
+      const data=validateStoredProject(JSON.parse(await checkedFile('project',file).text()));
+      if(data.kind==='development'){guarded(()=>newPlan(data.development));return}
       if(!engine(data).lot.valid)throw Error('Invalid parcel.');
       guarded(()=>{swap(data,crypto.randomUUID(),0);message('Imported as a new draft. Save a revision to keep it.')});
     });
   }
   if(fatal)return <div className="loading">{fatal}<button className="primary" onClick={()=>location.reload()}>Reload</button></div>
-  if(!ready||!report||!stampKey.hash)return <div className="loading"><img src="/favicon.svg" width="40" alt=""/>Opening Bloodfloor…</div>;
-  const log=progress(d,hash,report);
+  if(!ready||(house&&(!report||!stampKey.hash)))return <div className="loading"><img src="/favicon.svg" width="40" alt=""/>Opening Bloodfloor…</div>;
+  const log=house&&progress(d,hash,report);
   const download=(name,txt,type)=>{saveAs(slug+'-'+name,txt,type);close();message('Download prepared')};
   const fileIn=(cb,accept='.json,.geojson')=><label className="outline file"><FileUp/>Choose file<input type="file" accept={accept} onChange={e=>{const f=e.target.files[0];if(f)cb(f);e.target.value=''}}/></label>;
   const historyState={undo:!!undo.length,redo:!!redo.length};
@@ -254,9 +325,9 @@ export default function Studio(){
   function contents(){
     switch(dialog){
       case 'standards':return <Standards review={review} download={saveAs} initial={sourceQuery}/>;
-      case 'projects':return view({rows:projects.map(({title,rev,saved})=>({title,rev,stamp:stamp(saved)}))},{
-        new:()=>{update({name:'',location:'',pin:''});open('new')},
-        sample:()=>guarded(()=>loadProject('sample')),load:i=>guarded(()=>work(()=>loadProject(projects[i].project)))
+      case 'projects':return view({rows:roots.map(({title,rev,saved})=>({title,rev,stamp:stamp(saved)}))},{
+        new:newHouse,
+        sample:()=>guarded(()=>loadProject('sample')),load:i=>guarded(()=>work(()=>loadProject(roots[i].project)))
       },{picker:fileIn(importProject,'.json')});
       case 'discard':return view({},{apply:submit(()=>pending.current?.())});
       case 'new':case 'brief':{
@@ -268,7 +339,13 @@ export default function Studio(){
         guarded(()=>{swap(placeProject(data,preview),crypto.randomUUID(),0);chooseStage(0)});
         })});
       }
-      case 'save':return view({text,name:d.name,rev,summary:review.summary,total:review.checks.length,discrepancies:review.field.discrepancies},{apply:submit(save)});
+      case 'save':if(parent)return <form onSubmit={e=>{e.preventDefault();work(save)}}>
+        <p>{d.name} · Revision {rev+1}</p>
+        <p>Save the site plan and lot links. Each house keeps its own revisions.</p>
+        <label>Change summary<input className="control" maxLength="160" value={text} onChange={e=>setText(e.target.value)}/></label>
+        <button className="primary" disabled={!text.trim()||busy}>Save revision</button>
+      </form>;
+      return view({text,name:d.name,rev,summary:review.summary,total:review.checks.length,discrepancies:review.field.discrepancies},{apply:submit(save)});
       case 'trace':return <Trace d={d} apply={changes=>{if(change(changes)){close();select(0);message('Assumed dimension applied. Verify against measured plans.')}}}/>;
       case 'inspiration':return view({},{select:i=>{select(i);close()}});
       case 'check':return view({finding,hash,custom,risers:d.p.risers,rise:d.p.rise,tread:d.p.tread,run:report.run},{
@@ -313,10 +390,17 @@ export default function Studio(){
       });
       case 'history':return view({...historyState,rows:revs.map(({rev,reason,saved})=>({rev,reason,stamp:stamp(saved)}))},{
         undo:()=>{moveHistory(true);close()},redo:()=>{moveHistory(false);close()},
-        compare:n=>work(async()=>{const earlier=await readRevision(project,n);cmp({...earlier,hash:await basis(earlier.data)});open('compare')})
+        compare:n=>work(async()=>{const earlier=await readRevision(project,n);cmp({...earlier,hash:parent?null:await basis(earlier.data)});open('compare')})
       });
       case 'compare':{
         const old=comparison.data;
+        if(parent)return <>
+          <p>Revision {comparison.rev} → current draft</p>
+          <div className="diff"><strong>Development</strong>
+            <span>{JSON.stringify(old)===JSON.stringify(d)?'Unchanged':'Changed'}</span></div>
+          <p>{old.name} · {old.development.features.length} features · {linkedHouses(old).length} linked houses</p>
+          <button className="primary" onClick={()=>{edit(old);close()}}>Restore as draft</button>
+        </>;
         return view({old:{...old,work:coord(old)},draft:{...d,work:coord(d)},tasks,fields,rev:comparison.rev,diffs:delta(old,d),
           before:checkProject(old,comparison.hash,engine).summary.fail,after:review.summary.fail},{
           earlier:()=>saveAs('revision-'+comparison.rev+'.html',documentSet(currentModel(old),{name:old.name,revision:comparison.rev,hash:comparison.hash}),'text/html'),
@@ -328,8 +412,36 @@ export default function Studio(){
       case 'help':return view({policy},{},{register:<External href={sources.IN}>Indiana code register</External>});
     }
   }
-  return <div className="app" inert={stampKey.key!==key?true:undefined}>
-   {nativeView('studio_layout',{...historyState,busy:busy||drawing,tab,stage,panel,sheet,log,sidebar,showTools,dirty,custom,sample:d.sample,name:d.name,location:d.location},{
+  const overlays=<>
+    {dialog&&<Modal key={dialog} title={caption} close={close} busy={busy}>{err&&<div className="error" role="alert">{err}</div>}{contents()}</Modal>}
+    {toast&&<div className="toast" role="status">{toast}</div>}
+  </>;
+  if(lobby)return <>
+    <Projects rows={projects} busy={busy} choose={id=>work(()=>loadProject(id))} newHouse={newHouse}
+      newPlan={()=>newPlan(emptyDevelopment())} demo={()=>work(copyFarm)}/>
+    {overlays}
+  </>;
+  if(parent)return <div className="app parentPlan">
+    <PlanBar leave={allProjects} busy={busy||drawing} {...{dirty,rev}} history={openHistory}
+      undo={undo.length?()=>moveHistory(true):null} redo={redo.length?()=>moveHistory(false):null}
+      backup={()=>download('development.json',pretty(d))} save={()=>dialogOpen('save')}/>
+    <main className="fwWorkspace"><div className="wsContent">
+      <Development key={project} project={project} projects={houses} busy={busy} initial={focus}
+        value={project==='sample'?null:d.development} lock={setDrawing}
+        change={plan=>project==='sample'?newPlan(plan):edit(developmentProject(plan))}
+        onCreate={createHome} onOpen={drillDown}/>
+    </div></main>
+    {overlays}
+  </div>;
+  return <>
+  <nav className="housePath" aria-label="Project hierarchy" inert={busy}>
+    <button onClick={allProjects}><FolderOpen/>All projects</button>
+    {owner&&<><ChevronRight/><button onClick={()=>guarded(()=>work(()=>loadProject(owner.project,null,project)))}><span>{owner.title}</span></button></>}
+    <ChevronRight/><span>{owner?d.name.split(' · Home · ')[0]:'Standalone house'}</span>
+    {d.development&&<button title="Copy legacy plan to a separate development" onClick={()=>guarded(()=>newPlan(d.development))}>Neighborhood</button>}
+  </nav>
+  <div className="app" inert={stampKey.key!==key?true:undefined}>
+   {nativeView('studio_layout',{destinations,...historyState,busy:busy||drawing,tab,stage,panel,sheet,log,sidebar,showTools,dirty,custom,sample:d.sample,name:d.name,location:d.location},{
      go,open,dialog:dialogOpen,list:openList,history:openHistory,sidebar:()=>send('menu',true),hide:()=>send('menu',false),concept:()=>go('concept'),
      panel:showPanel,stage:chooseStage,collapse:()=>send('collapse'),undo:()=>moveHistory(true),redo:()=>moveHistory(false)
    },{...pictures,
@@ -338,11 +450,9 @@ export default function Studio(){
     'body-checks':<Findings hash={hash} report={report} openCheck={inspect}/>,
     'body-stage':<Milestones go={go} key={stage} open={dialogOpen} {...{d,log,stage,chooseStage,taskOpen,select}}/>,
     workspaceBody:<Workspace key={project} {...{tab,d,hash,edit,go,project,rev,dirty}} r={review} locked={busy||drawing} lock={setBusy} open={dialogOpen} history={openHistory} download={saveAs}
-      development={<Development {...{project,projects,busy}} value={d.development} lock={setDrawing} change={development=>edit({...d,development})}
-        onCreate={createHome} onOpen={id=>window.open('/?project='+id,'_blank','noopener')}/>}
       record={id=>{const stage=stages.find(s=>s.tasks.some(t=>t.id===id));taskOpen(stage.tasks.find(t=>t.id===id))}} upload={uploadFile}/>
    })}
-   {dialog&&<Modal key={dialog} title={caption} close={close} busy={busy}>{err&&<div className="error" role="alert">{err}</div>}{contents()}</Modal>}
-   {toast&&<div className="toast" role="status">{toast}</div>}
+   {overlays}
   </div>
+  </>
 }

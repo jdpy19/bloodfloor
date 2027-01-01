@@ -1,0 +1,66 @@
+.app.portfolio{display:block;height:auto;min-height:100dvh;background:#f5f7f4;overflow:visible}
+.portfolio .topbar{height:66px}
+.portfolio .brand{display:flex;align-items:center;width:auto}
+.portfolioBody{max-width:1310px;margin:auto;padding:clamp(20px,4vw,56px) clamp(16px,4vw,56px)}
+.portfolio h1{font-size:clamp(32px,3vw,44px);letter-spacing:-.05em;margin:0 0 23px;line-height:1.1;color:#183d33}
+.projectChoices,.projectStarts{display:grid;gap:16px}
+.projectChoices{grid-template-columns:minmax(0,2.1fr) minmax(285px,1fr)}
+.projectStarts{grid-template-rows:1fr 1fr}
+.projectChoices button{border:1px solid #cfdbd2;border-radius:14px;background:white;overflow:hidden;text-align:left;justify-content:stretch;transition:box-shadow .18s,border-color .18s}
+.projectChoices button:hover{border-color:#7da08d;box-shadow:0 4px 20px #0a452f0c}
+.farmChoice{display:grid;grid-template-columns:52% 48%;gap:0}
+.farmCover{background:#e9eee0;height:100%;width:100%;min-height:300px}
+.farmCaption{padding:clamp(16px,2.2vw,36px);display:grid;justify-items:start;gap:14px;color:#476058;font-weight:450;line-height:1.5}
+.farmCaption .caps{color:#31634e}
+.farmCaption strong{font-size:clamp(26px,2.3vw,34px);line-height:1.12;letter-spacing:-.04em;color:#153d31}
+.farmCaption .primary{font-size:16px;padding:12px 17px}
+.farmCaption small,.projectList small{color:#53655c}
+.projectStarts button,.projectList button{display:flex;gap:16px;justify-content:flex-start;text-align:left;color:#52645a;font-weight:440;font-size:15px;line-height:1.45;padding:clamp(16px,2vw,32px)}
+.projectStarts strong,.projectList strong{display:block;font-size:18px;color:#193f32;letter-spacing:-.04em;margin-bottom:4px}
+.projectStarts svg.lucide:first-child,.projectList svg.lucide:first-child{width:25px;height:25px;color:#1d664f}
+.projectStarts svg:last-child,.projectList svg:last-child{margin-left:auto}
+.projectList{margin-top:36px}
+.projectList h2{margin-bottom:16px}
+.projectList button{border-block-start:1px solid #d3dfd5;padding:14px 5px;width:100%;overflow-wrap:anywhere}
+.projectList button:hover{background:#ecf2ec}
+.projectList strong{font-size:16px;letter-spacing:-.02em;margin:0}
+.planBar{gap:22px;padding-inline:clamp(12px,3vw,32px)}
+.planBar>button,.housePath button{color:var(--green);font-weight:650}
+.planStatus{font-size:14px;color:#576b60}
+.planBar .save span{margin-left:-5px}
+.parentPlan .wsContent{padding-top:18px}
+.parentPlan .devBoard{height:clamp(390px,calc(100dvh - 316px),960px)}
+.parentPlan .devHead .caps a{color:#11634b;text-decoration:underline;text-underline-offset:3px}
+.housePath{display:flex;align-items:center;gap:10px;background:#eff5f0;padding:0 18px;font-size:14px;height:40px;color:#456452;border-bottom:1px solid #d5e1d9}
+.housePath button{min-width:0}
+.housePath button span,.housePath>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.housePath button:first-child{flex:none}
+.housePath+.app{height:calc(100dvh - 40px)}
+@media(max-width:1000px){
+  .projectChoices{grid-template-columns:1fr}
+  .projectStarts{grid-template-columns:1fr 1fr;grid-template-rows:auto}
+}
+@media(max-width:760px){
+  .parentPlan .devBoard{height:auto}
+  .planBar .save span,.planStatus{display:none}
+  .planBar .topActions{display:flex;gap:2px}
+  .planBar .icon{height:34px;width:32px}
+  .planBar{gap:4px;font-size:14px}
+  .planBar .save{padding:8px}
+  .planBar .save svg{display:none}
+  .housePath{padding:0 10px;gap:5px;font-size:13px}
+  .projectStarts{grid-template-columns:1fr;gap:10px}
+  .portfolio .topbar{height:52px}
+  .portfolio .brand{padding-left:5px}
+  .portfolio h1{margin-bottom:16px}
+  .projectStarts strong{font-size:17px;margin-bottom:0}
+  .projectStarts button{font-size:14px;padding:14px}
+  .farmCaption{font-size:15px;gap:8px}
+}
+@media(max-width:590px){
+  .farmChoice{grid-template-columns:1fr}
+  .farmCover{min-height:0;height:clamp(160px,48vw,225px)}
+  .farmCaption .primary{padding:9px 14px;font-size:15px}
+  .farmCaption{padding:16px}
+  .projectChoices{gap:12px}
+}

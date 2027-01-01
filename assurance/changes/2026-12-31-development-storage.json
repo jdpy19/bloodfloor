@@ -1,0 +1,26 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/developmentProject.js"],
+    "reason": "Store a development as a plan and its house references. Preserve existing houses with embedded sketches and reject unexpected fields.",
+    "tests": ["test/development-project.test.mjs"]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": ["app/db.ts", "app/api/projects/route.ts"],
+    "reason": "Keep the project type fixed across revisions. Require links to saved houses of this owner and show the latest links in the project list.",
+    "tests": ["test/development-project.test.mjs", "test-api.mjs"]
+  },
+  {
+    "decision": "BF-AGENT",
+    "files": ["app/mcp/route.ts", "work-cli.mjs"],
+    "reason": "Limit building review and proposal tools to house documents. Exclude development plans from the house catalog.",
+    "tests": ["test/development-project.test.mjs", "test-api.mjs", "cli.test.mjs"]
+  },
+  {
+    "decision": "BF-DR",
+    "files": ["server/recovery.mjs"],
+    "reason": "Check project type consistency and historical house references during snapshot inspection. Preserve all checks on existing house attachments.",
+    "tests": ["test/development-project.test.mjs", "test/recovery.test.mjs"]
+  }
+]

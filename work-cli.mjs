@@ -104,6 +104,8 @@ function readJSON(arg, stdin) {
 }
 
 async function source(input, options) {
+  // BF-AGENT. Check scope before accepting a reduced building packet.
+  requireValue(input.kind!=='development','Open a house in the development and export that house for this command.');
   const agent = Object.hasOwn(input, 'model');
   // BF-AGENT. A reduced input omits the house pin. Recheck mapped offices
   // in the private project when applying a proposed edit.

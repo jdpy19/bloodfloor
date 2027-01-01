@@ -1,0 +1,14 @@
+[
+  {
+    "decision": "BF-UI",
+    "files": ["app/native.jsx"],
+    "reason": "Use the active workspace destinations in the concept sidebar. Hide shortcuts that the house workspace cannot open.",
+    "tests": ["test/workspace-ui.test.mjs"]
+  },
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["app/workspace.jsx"],
+    "reason": "Keep the standalone and linked house workspaces focused on a single design. Keep the neighborhood at the project level.",
+    "tests": ["test/workspace-ui.test.mjs"]
+  }
+]

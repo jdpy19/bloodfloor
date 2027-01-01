@@ -82,8 +82,29 @@ export async function readJson(req:Request,limit:number){
   return problem('object');
 }
 export async function list(user:string){
-  const q=await env.DB!.prepare('SELECT project,title,MAX(rev) rev,saved FROM revisions WHERE owner=? GROUP BY project ORDER BY saved DESC').bind(user).all();
-  return q.results;
+  // Select only the current links. Do not send geometry or notes to the project picker.
+  const q=await env.DB!.prepare(`
+    SELECT project,title,rev,saved,
+      CASE WHEN json_extract(data,'$.kind')='development' THEN (
+        SELECT json_group_array(json_extract(feature.value,'$.project'))
+        FROM json_each(data,'$.development.features') AS feature
+        WHERE json_type(feature.value,'$.project')='text'
+      ) END AS children
+    FROM revisions JOIN (
+      SELECT owner,project,MAX(rev) AS rev FROM revisions WHERE owner=? GROUP BY owner,project
+    ) USING(owner,project,rev) ORDER BY saved DESC`).bind(user)
+    .all<{project:string;title:string;rev:number;saved:string;children:string|null}>();
+  return q.results.map(({children,...row})=>children===null?
+    {...row,kind:'house'}:{...row,kind:'development',children:JSON.parse(children)});
+}
+// BF-HISTORY. Types are immutable. Check the first revision of each
+// distinct link under this owner without reading the home into the plan.
+export async function ownsHouses(user:string,ids:string[]){
+  const row=await env.DB!.prepare(`
+    SELECT count(*) AS n FROM revisions
+    WHERE owner=? AND project IN (SELECT value FROM json_each(?))
+      AND rev=1 AND json_type(data,'$.kind') IS NULL`).bind(user,JSON.stringify(ids)).first<{n:number}>();
+  return row!.n===ids.length;
 }
 export async function history(user:string,id:string){
   const q=await env.DB!.prepare('SELECT project,title,rev,saved,reason FROM revisions WHERE owner=? AND project=? ORDER BY rev DESC').bind(user,id).all();

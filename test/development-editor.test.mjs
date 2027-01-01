@@ -105,7 +105,7 @@ test('lot links exclude the current plan and other linked homes, and keep zero e
 test('an existing home can be opened and unlinked without modifying its data',async t=>{
   const log=await mount(t,{...lot,project:first,padZ:10});
   assert.match(text(),/OrchardLast seen · Revision 3/);
-  assert.match(text(),/latest saved home in a new tab/);
+  assert.match(text(),/latest saved home/);
   await click('Open home');
   assert.equal(log.opened,first);
   await click('Edit feature');

@@ -9,6 +9,9 @@ export function nativeView(name,input,actions,slots){
   function node(item,key){
     if(typeof item==='string')return item;
     const [tag,{click,change,submit,blur,keydown,arg,...props},...children]=item;
+    // BF-UI. The ABI 8 sidebar includes a fixed neighborhood shortcut.
+    // Render only destinations available in this project's workspace.
+    if(name==='studio_layout'&&click==='go'&&!Object.hasOwn(input.destinations,arg))return null;
     if(tag==='slot')return createElement(Fragment,{key:props.name},slots[props.name]);
     if(submit)props.onSubmit=actions[submit];
     if(blur)props.onBlur=actions[blur];

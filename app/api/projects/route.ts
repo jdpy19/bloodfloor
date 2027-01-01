@@ -1,6 +1,6 @@
 import {env} from 'cloudflare:workers';
-import {append,problem,engine,history,units,json,latest,list,owner,readJson,unavailable,validId,writeOK} from '../../db';
-import {validate} from '../../../domain/project.js';
+import {append,problem,engine,history,units,json,latest,list,owner,ownsHouses,readJson,unavailable,validId,writeOK} from '../../db';
+import {linkedHouses,validateStoredProject} from '../../../domain/developmentProject.js';
 import {coord,canonical} from '../../../domain/contract.js';
 import {blood,text,vector} from '../../../domain/blood.js';
 import {fieldFiles} from '../../../domain/field.js';
@@ -46,25 +46,32 @@ export async function POST(req:Request) {
     if(!ok)return problem('change');
     let data;
     try{
-      data=validate(payload.data);
+      data=validateStoredProject(payload.data);
     }catch{
       return problem('draft');
     }
-    const next=coord(data).field;
-    if(base>0){
-      const previous=await latest(user,id);
-      if(!blood().service_revision(base,numeric(previous?.rev)))return problem('conflict');
-      const old=coord(previous!.data).field;
-      if(!text(JSON.stringify(canonical([old,next])),blood().revision_history))
-        return problem('history');
-    }
-    const review=engine(data);
-    if(!review.lot.valid)return problem('boundary');
-    const records:Record<string,{file:Evidence|null}>=data.records;
-    const attachments=[...Object.entries(records),...fieldFiles(next).map(file=>['plan or log',{file}] as const)];
-    for(const [milestone,r] of attachments){
-      if(r.file&&!await stored(user,r.file))
-        return problem('attachment',milestone);
+    const previous=base>0?await latest(user,id):null;
+    if(base>0&&!blood().service_revision(base,numeric(previous?.rev)))return problem('conflict');
+    // BF-HISTORY. A type change could discard evidence or turn a linked
+    // house into a nested development. Start a new project instead.
+    if(previous&&previous.data.kind!==data.kind)return problem('history');
+    if(data.kind==='development'){
+      if(!await ownsHouses(user,linkedHouses(data)))return problem('draft');
+    }else{
+      const next=coord(data).field;
+      if(previous){
+        const old=coord(previous.data).field;
+        if(!text(JSON.stringify(canonical([old,next])),blood().revision_history))
+          return problem('history');
+      }
+      const review=engine(data);
+      if(!review.lot.valid)return problem('boundary');
+      const records:Record<string,{file:Evidence|null}>=data.records;
+      const attachments=[...Object.entries(records),...fieldFiles(next).map(file=>['plan or log',{file}] as const)];
+      for(const [milestone,r] of attachments){
+        if(r.file&&!await stored(user,r.file))
+          return problem('attachment',milestone);
+      }
     }
     const row=await append(user,id,base,data.name,reason,JSON.stringify(data));
     return row?json(row,201):problem('race');

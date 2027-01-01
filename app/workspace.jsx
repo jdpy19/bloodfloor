@@ -14,7 +14,8 @@ import ModelEditor from './model';
 import EngineeringEditor from './engineering';
 import FieldEditor from './field';
 
-export const destinations={concept:'Concept',overview:'Overview',development:'Neighborhood',model:'Building',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Field log'};
+// BF-DEVELOPMENT. A development owns the lots. A house only owns its design.
+export const destinations={concept:'Concept',overview:'Overview',model:'Building',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Field log'};
 import {nativeView} from './native';
 const labels=Object.fromEntries(stages.flatMap(s=>s.tasks.map(t=>[t.id,t.title])));
 const icons={external:<ArrowUpRight/>,next:<ChevronRight/>,book:<BookOpen/>,right:<ArrowRight/>,download:<Download/>,upload:<FileUp/>};
