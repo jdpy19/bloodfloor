@@ -70,7 +70,7 @@ export function Projects({rows,busy,choose,newHouse,newPlan,demo,startDesign}){
       </section>}
       <section className="houseLibrary" aria-label="Baker James Farm home designs">
         <div><h2>Home designs</h2><a href="https://bakerjamesfarm.com/developer/homes/" target="_blank" rel="noreferrer">Baker James Farm originals <ArrowRight/></a></div>
-        <p>Start a standalone study from an exterior watercolor. Dimensions below describe the proposed enclosed footprint. The porch adds depth.</p>
+        <p>Start a standalone study from an exterior watercolor. The proposed dimensions below exclude the porch. Use the ground floor plan for overall depth.</p>
         <div className="houseGrid">
           {farmHouses.map(c=><button key={c.id} onClick={()=>startDesign(c)}>
             <img src={c.image} alt={c.alt} width="768" height="512"/>

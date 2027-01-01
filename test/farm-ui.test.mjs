@@ -28,7 +28,7 @@ test('the gallery shows all eight watercolors and starts an independent, editabl
   await start('','',{project:''});
   const gallery=q('.houseLibrary'),cards=all('button',gallery);
   assert.equal(q('a',gallery).href,'https://bakerjamesfarm.com/developer/homes/');
-  assert.match(gallery.textContent,/proposed dimensions/);
+  assert.match(gallery.textContent,/proposed dimensions below exclude the porch/);
   assert.equal(cards.length,8);
   for(const [i,concept] of farmHouses.entries()){
     const image=q('img',cards[i]);
