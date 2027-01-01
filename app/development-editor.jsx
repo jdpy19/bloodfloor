@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {ArrowUpRight,HousePlus,Plus,SquarePen,Trash2,X} from 'lucide-react';
 import {developmentLimits as limits,validateDevelopment} from '../domain/development.js';
 import {analyzeFeature} from '../domain/developmentAnalysis.js';
+import {farmHouses} from '../domain/farmConcepts.js';
 import './development-editor.css';
 
 const kinds={road:'Road',sewer:'Sewer',electric:'Electric',grade:'Grade',retention:'Retention',lot:'Lot'};
@@ -20,7 +21,7 @@ const help={
   electric:'Length follows the drawn route. Allow separately for vertical runs and slack.',
   grade:'Enter elevations on one datum. Slope is the signed change along the full route.',
   retention:'Enter volumes from the drainage study. Surface area alone cannot establish storage.',
-  lot:'Links open the latest saved home in a new tab. Boundary edits stay separate in each project.'
+  lot:'Open the latest saved home. Return using the development name. Boundary edits stay separate in each project.'
 };
 // Preserve the sign and magnitude of small slopes that would round to zero.
 const number=new Intl.NumberFormat('en-US',{maximumFractionDigits:3,maximumSignificantDigits:3,roundingPriority:'morePrecision'});
@@ -31,7 +32,9 @@ function Metric({label,value,unit}){
 // A project reference may come from another workspace. Resolve only against
 // the signed-in user's project list and never fetch an unlisted identifier.
 function HomeLink({feature,home,onOpen,onCreate}){
+  const design=farmHouses.find(c=>c.id===home?.concept);
   if(home)return <div className="devHome">
+    {design&&<img className="homeStudy" src={design.image} alt={design.alt}/>}
     <strong>{home.title}</strong><small>Last seen · Revision {home.rev}</small>
     <button className="primary" onClick={()=>onOpen(home.project)}>Open home <ArrowUpRight/></button>
   </div>;
@@ -42,7 +45,7 @@ function HomeLink({feature,home,onOpen,onCreate}){
   </div>;
 }
 
-function Details({feature,home,onOpen,onCreate,onCancel,onDelete,edit,readOnly}){
+function Details({farm,feature,home,terrain,onOpen,onCreate,onCancel,onDelete,edit,readOnly}){
   const [removing,remove]=useState(false);
   const {kind,name,notes}=feature;
   const {area,length,slope}=analyzeFeature(feature);
@@ -52,14 +55,16 @@ function Details({feature,home,onOpen,onCreate,onCancel,onDelete,edit,readOnly})
       <button className="icon" aria-label="Clear selection" onClick={onCancel}><X/></button>
     </div>
     <h3>{name}</h3>
+    {kind==='lot'&&!readOnly&&<HomeLink {...{feature,home,onOpen,onCreate}}/>}
+    {terrain}
     <dl>
-      {area!==null&&<Metric label="Area" value={area} unit="ft²"/>}
-      {length!==null&&<Metric label="Length" value={length} unit="ft"/>}
+      {area!==null&&(farm?<div><dt>Gross mapped area</dt><dd>{(area/43560).toFixed(2)} ac</dd></div>:
+        <Metric label="Area" value={area} unit="ft²"/>)}
+      {length!==null&&<Metric label="Length" value={farm?Math.round(length):length} unit="ft"/>}
       {measures[kind].map(([key,label,unit])=><Metric key={key} label={label} value={feature[key]} unit={unit}/>)}
       {'startZ' in feature&&<Metric label="Average slope" value={slope} unit="%"/>}
     </dl>
     <small>{help[kind]}</small>
-    {kind==='lot'&&!readOnly&&<HomeLink {...{feature,home,onOpen,onCreate}}/>}
     {notes&&<p className="devNote">{notes}</p>}
     {!readOnly&&(removing?<div className="devRemove">
       <p role="alert">Remove {name} from this plan? Linked projects will be kept.</p>

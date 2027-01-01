@@ -1,0 +1,13 @@
+[
+  {
+    "decision":"BF-CHANGE","files":["assurance/decisions.mjs"],
+    "reason":"Record separate house and development storage, project navigation and evidence for the farm example.",
+    "tests":["test/assurance.test.mjs"]
+  },
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["app/studio.jsx","app/projects.jsx","app/projects.css","app/development.jsx","app/development.css","app/development-editor.jsx"],
+    "reason":"Start with a house or a development. Keep each plan separate from its homes. Open a home from its lot and return to the selection. Display the Option 1 concept and preserve legacy drawings.",
+    "tests":["test/project-hierarchy.test.mjs","test/development-ui.test.mjs","test/development-editor.test.mjs","test/qa/browser.mjs"]
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["app/design-options.jsx","app/design-options.css","app/projects.jsx","app/projects.css","app/development.jsx","app/development.css","app/house-desk.jsx","app/house-desk.css","app/studio.jsx"],
+    "reason":"Keep proposed access, drainage, sanitary, framing and service alternatives separate from the saved record. Expose the active assumption, calculated schedules and a printable study beside the relevant geometry. Keep unsupported sites and structures on hold.",
+    "tests":["test/design-options.test.mjs","test/terrain-ui.test.mjs","test/qa/browser.mjs"]
+  },
+  {
+    "decision":"BF-UI",
+    "files":["app/native.jsx"],
+    "reason":"Place the existing project destinations in a keyboard accessible disclosure above the detailed house plan. Keep the current project and preliminary status visible.",
+    "tests":["test/design-options.test.mjs","test/qa/browser.mjs"]
+  },
+  {
+    "decision":"BF-CHANGE",
+    "files":["assurance/decisions.mjs"],
+    "reason":"Link the proposal views and isolated calculation cases to review references and regression tests.",
+    "tests":["test/assurance.test.mjs"]
+  }
+]

@@ -16,8 +16,7 @@ const startPlan=async()=>{
 };
 
 test('the neighborhood example is read-only, layer totals persist and private homes open independently',async t=>{
-  await start();
-  await click('Neighborhood');
+  await start('&view=development');
   assert.equal(new URL(location.href).searchParams.get('view'),'development');
   assert.equal(all('[data-feature]').length,39);
   await click(lot());
@@ -57,15 +56,11 @@ test('the neighborhood example is read-only, layer totals persist and private ho
   await settled();
   assert.match(q('.devHome').textContent,/Lot 01 · Home/);
   assert.equal(q('.devDrawing [data-feature="example-0"] tspan').textContent,'Linked');
-  const opened=t.mock.method(window,'open',()=>{});
   await control('Open home');
-  const [path,target,flags]=opened.mock.calls[0].arguments;
-  assert.match(path,/^\/\?project=[a-f0-9-]{36}$/);
-  assert.equal(target,'_blank');
-  assert.equal(flags,'noopener');
+  assert.ok(q('dialog'));
+  await click('Close');
   await save('First site plan');
   assert.equal(new URL(location.href).searchParams.get('view'),'development');
-  await click(lot());
   assert.match(q('.devHome').textContent,/Revision 1/);
   await control('Delete feature');
   await after('Remove from plan');
@@ -73,18 +68,16 @@ test('the neighborhood example is read-only, layer totals persist and private ho
   await click('Undo',header());
   await settled();
   assert.match(btn(/^Lots/,q('.devLayers')).textContent,/28 · 1 linked/);
-  await view('Overview');
-  await view('Neighborhood');
   await click(lot());
   await control('Edit feature');
   await change(field('Feature name'),'Revised lot');
   await after('Apply changes');
   assert.equal(q('.devEditor h3').textContent,'Revised lot');
-  await click('History',q('.wsBar'));
+  await click('History',header());
   await until(()=>q('dialog .option'));
   await click(/First site plan/);
   await until(()=>q('dialog .diff'));
-  assert.match(q('.diff').textContent,/NeighborhoodChanged/i);
+  assert.match(q('.diff').textContent,/DevelopmentChanged/i);
 });
 
 test('an imported home outside this workspace stays unavailable in the map, index and totals',async()=>{
@@ -96,6 +89,7 @@ test('an imported home outside this workspace stays unavailable in the map, inde
   await until(()=>!q('dialog'));
   await settled();
   await click('Neighborhood');
+  await click('Discard changes');
   assert.match(q('.devUnavailable').textContent,/Unavailable home links · 1/);
   assert.match(btn(/^Lots/,q('.devLayers')).textContent,/28 · 0 linked/);
   assert.equal(q('[data-feature="example-0"] tspan').textContent,'Unavailable');
@@ -144,6 +138,7 @@ test('a concave lot cannot draw its label over a neighbor inside its bounding bo
   await until(()=>!q('dialog'));
   await settled();
   await click('Neighborhood');
+  await click('Discard changes');
   for(const lot of [inner,outer]){
     const group=q('[data-feature="'+lot.id+'"]');
     const clip=q('clipPath',group);

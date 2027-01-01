@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/bakerJamesFarm.js"],
+    "reason": "Use the published Option 1 KML on the local foot grid. Keep seven separate house sites, the common loop and the proposed sewer routes. Preserve unknown survey and drainage inputs. Apply the template position only to unchanged sample parcels.",
+    "tests": ["test/baker-james-farm.test.mjs"]
+  }
+]

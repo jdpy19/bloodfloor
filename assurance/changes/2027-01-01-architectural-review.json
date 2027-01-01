@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/farmBuildings.js"],
+    "reason": "Separate guest, sleeping and service circulation in the eight proposed house programs. Coordinate front bay centers, privacy and counter sill heights, and garden and service doors with the room and opening schedules. Preserve the illustrated footprints. Leave a nominal header zone under low eaves without selecting a structural size. Dimensions, landings, swings and glazing remain design assumptions requiring review.",
+    "tests": ["test/farm-buildings.test.mjs"]
+  }
+]

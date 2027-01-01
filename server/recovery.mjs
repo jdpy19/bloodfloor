@@ -7,7 +7,7 @@ import {closeSync,constants,createReadStream,createWriteStream,fstatSync,fsyncSy
 import {dirname,join} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {snapshot} from './backup.mjs';
-import {validate} from '../domain/project.js';
+import {linkedHouses,validateStoredProject} from '../domain/developmentProject.js';
 import {coord} from '../domain/contract.js';
 import {fieldFiles,validateAttachment} from '../domain/field.js';
 
@@ -38,9 +38,10 @@ export function inspectSnapshot(file){
     const integrity=db.prepare('PRAGMA integrity_check').all();
     check(blood().retention_integrity(integrity.length,integrity[0]?.integrity_check==='ok'),'SQLite integrity check failed.');
     const histories=db.prepare(`SELECT min(rev) lo,max(rev) hi,count(*) n,count(DISTINCT rev) uniq,
+      count(DISTINCT coalesce(json_extract(data,'$.kind'),'house')) kinds,
       sum(typeof(rev)<>'integer') malformed FROM revisions GROUP BY owner,project`);
-    for(const {lo,hi,n,uniq,malformed} of histories.iterate())
-      check(blood().retention_history(lo,hi,n,uniq,malformed),'Discontinuous revision history.');
+    for(const {lo,hi,n,uniq,malformed,kinds} of histories.iterate())
+      check(kinds===1&&blood().retention_history(lo,hi,n,uniq,malformed),'Discontinuous revision history.');
     const result={revisions:0,files:0};
     for(const row of db.prepare('SELECT key,body,metadata FROM files').iterate()){
       const meta=JSON.parse(row.metadata);
@@ -51,10 +52,14 @@ export function inspectSnapshot(file){
       result.files++;
     }
     const lookup=db.prepare('SELECT length(body) size,metadata FROM files WHERE key=?');
+    const house=db.prepare("SELECT 1 FROM revisions WHERE owner=? AND project=? AND rev=1 AND json_type(data,'$.kind') IS NULL");
     for(const {owner,data,project:id,title} of db.prepare('SELECT owner,data,project,title FROM revisions').iterate()){
-      const project=validate(JSON.parse(data));
+      const project=validateStoredProject(JSON.parse(data));
       check(text(owner,blood().retention_owner)&&text(id,blood().service_id)&&title===project.name,'Invalid project identity or title.');
-      const refs=[...Object.values(project.records).map(r=>r.file),...fieldFiles(coord(project).field)];
+      const refs=(project.inputs??[]).map(i=>i.file);
+      if(project.kind==='development'){
+        for(const link of linkedHouses(project))check(house.get(owner,link),'Missing historical home link.');
+      }else refs.push(...Object.values(project.records).map(r=>r.file),...fieldFiles(coord(project).field));
       for(const ref of refs.filter(Boolean)){
         const row=lookup.get(owner+'/'+ref.id);
         check(row,'Missing or incomplete historical attachment.');

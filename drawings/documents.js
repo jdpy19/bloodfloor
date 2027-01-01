@@ -1,9 +1,10 @@
 import {blood,render,text} from '../domain/blood.js'
 import {escapeMarkup as esc} from './markup.js'
+import {studyRegister} from './study.js'
 import {validateModel,modelReport} from '../domain/model.js'
 
 // BF-DRAW. Preserve code-point truncation and the original schedule order
-// alongside the engine's geometric order. Every SVG page is produced in Blood.
+// alongside the engine's geometric order. Blood produces the model sheets.
 function identityLabel(identity){
   if(!identity)return ''
   const project=Array.from(String(identity.name||'Building').replace(/[\u0000-\u001f\ud800-\udfff]/gu,' ')).slice(0,39).join('')
@@ -17,8 +18,13 @@ export function modelSheets(model,identity){
   return JSON.parse(text(data,(p,n)=>render((q,l)=>blood().model_svg(p,n,q,l),262144)))
 }
 
+export function reviewSheets(model,identity){
+  const sheets=modelSheets(model,identity);
+  return [...studyRegister(model,identity,sheets,identityLabel(identity)),...sheets];
+}
+
 export function documentSet(model,identity){
-  const sheets=modelSheets(model,identity),report=modelReport(model);
+  const sheets=reviewSheets(model,identity),report=modelReport(model);
   const actions=sheets.map(s=>'<option>'+s.code+' · '+esc(s.title)+'</option>').join('');
   const pages=sheets.map(s=>'<article aria-label="'+s.code+'">'+s.svg+'</article>').join('');
   const issues=report.checks.filter(c=>c.state!=='pass').length;

@@ -1,0 +1,47 @@
+dialog[aria-label="Project inputs"]{width:min(1140px,96vw);max-height:94dvh}
+.sourceDesk{font-size:14px;overflow-wrap:anywhere}
+.srcColumns{display:grid;grid-template-columns:4fr 5fr;gap:24px;align-items:start}
+.srcColumns>*{min-width:0}
+.srcPane,.srcCompare,.srcLog{border:1px solid #d2dfd8;border-radius:10px;padding:17px;background:#f4f8f5}
+.srcPane{position:sticky;top:8px;max-height:82dvh;overflow:auto}
+.sourceDesk h3,.sourceDesk h4{display:flex;align-items:center;gap:8px;margin:0 0 10px;letter-spacing:-.25px;font-size:17px}
+.sourceDesk h4{margin:18px 0 8px;font-size:15px}
+.sourceDesk label{display:block;font-size:13px;font-weight:600;line-height:1.42;margin:9px 0}
+.sourceDesk .control{display:block;width:100%;min-width:0;margin:5px 0;background:white;font-size:14px;font-weight:400;min-height:39px}
+.sourceDesk textarea{resize:vertical;font-family:monospace}
+.sourceDesk small{display:block;color:#465e56;line-height:1.5;margin:9px 0;font-size:13px}
+.sourceDesk fieldset{border:none;margin:0;padding:0;min-width:0}
+.srcGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.srcWide{grid-column:1/-1}
+.srcActions,.srcLog>div{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.srcActions input{max-width:90px}
+.sourceDesk summary{font-weight:600;cursor:pointer;color:#1d5044;padding:10px 0}
+.srcLog{margin-bottom:16px;max-height:36dvh;overflow:auto}
+.srcLog summary span{float:right;color:#834125}
+.sourceDesk details{border-top:1px solid #c6d6ce}
+.srcPane pre,.srcImage div{max-height:33vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.55}
+.srcImage img{display:block;width:100%;min-width:650px}
+.sourceDesk dl{margin:8px 0}
+.sourceDesk dl div{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-top:1px solid #d0ded5;font-variant-numeric:tabular-nums}
+.sourceDesk dd{white-space:pre-wrap;text-align:right;margin:0}
+.sourceDesk dt{color:#485f58}
+.sourceDesk .srcAttest{display:flex;gap:8px;margin:17px 0;align-items:flex-start}
+.srcAttest input{width:17px;height:17px;flex-shrink:0;margin:1px 0}
+.srcCompare{margin:16px 0}
+.sourceDesk .primary{width:100%;margin-top:12px}
+.sourceDesk .error{color:#902a1c}
+button.srcOpen{display:flex;gap:6px;align-items:center;font-weight:650;white-space:nowrap;color:#155a48;flex:none}
+.srcOpen svg{height:17px;width:17px}
+.housePath .srcOpen{margin-left:auto}
+.housePath .srcOpen+.terrainShortcut{margin-left:0}
+@media(max-width:760px){
+ .srcColumns{display:flex;flex-direction:column;gap:16px}
+ .srcForm,.srcPane{width:100%}
+ .srcPane{position:static;max-height:none}
+ .srcGrid{grid-template-columns:100%}
+ dialog[aria-label="Project inputs"] article{padding:14px}
+ .srcOpen span{display:none}
+ .srcOpen{min-width:28px;justify-content:center;min-height:32px}
+ .srcLog summary span{float:none;display:block}
+ .srcPane pre,.srcImage div{max-height:220px}
+}

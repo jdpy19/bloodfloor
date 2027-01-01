@@ -59,6 +59,13 @@ test('CLI help, sample and legacy commands remain usable', async()=>{
   assert.equal(r.status,0,r.stderr);
   assert.match(r.stdout,/<svg/);
 });
+test('House tools accept legacy sketches and refuse development parents, including mixed agent packets',async()=>{
+  const development={name:'Plan',features:[]};
+  const parent={kind:'development',name:development.name,development};
+  await invalid(['verify','-'],parent,/export that house/);
+  await invalid(['drawings','generate','-'],{...parent,...await agent(input)},/export that house/);
+  assert.ok((await check('verify',{...input,development},1)).lot.valid);
+});
 test('CLI model and clash checks use edited plates and strict fails on unresolved items',async()=>{
   const baseline=await check('model validate');
   assert.equal(baseline.custom,false);

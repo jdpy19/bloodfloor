@@ -1,0 +1,8 @@
+[
+  {
+    "decision":"BF-ENGINE",
+    "files":["domain/serviceOptions.js"],
+    "reason":"Compare two winter zones, simultaneous electrical loads and water paths on the proposed gallery models. Keep the trial separate from entered worksheets and withhold it after unsupported edits.",
+    "tests":["test/service-options.test.mjs"]
+  }
+]

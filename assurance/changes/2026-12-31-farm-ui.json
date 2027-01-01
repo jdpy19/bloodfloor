@@ -1,0 +1,53 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Record the sources and scope of illustrative home studies, contour data and site grading.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": [
+      "app/projects.jsx",
+      "app/projects.css",
+      "app/studio.jsx",
+      "app/development.jsx",
+      "app/development-editor.jsx",
+      "app/terrain.jsx",
+      "app/terrain.css",
+      "app/workspace.jsx",
+      "domain/project.js"
+    ],
+    "reason": "Let the user open a distinct sample on each lot and inspect the grade section from the site or a linked house. Keep terrain assumptions separate from evidence.",
+    "tests": [
+      "test/farm-ui.test.mjs",
+      "test/terrain-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-UI",
+    "files": [
+      "app/native.jsx"
+    ],
+    "reason": "Show the selected concept image in the design reference. Keep the default reference for a house without a gallery design.",
+    "tests": [
+      "test/farm-ui.test.mjs",
+      "test/qa/browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": [
+      "app/db.ts"
+    ],
+    "reason": "Return the current sample design identifier with the owner-scoped project metadata so the lot shows the correct house.",
+    "tests": [
+      "test/farm-ui.test.mjs"
+    ]
+  }
+]

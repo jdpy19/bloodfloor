@@ -57,6 +57,13 @@ jobs:
           npm run coverage:blood
       - name: Desktop and mobile viewport checks
         run: CHROME_BIN="$(command -v google-chrome)" npm run browser
+      - name: Verify local document recognition
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng fonts-liberation
+          python3 test/qa/scan_document.py
+          CHROME_BIN="$(command -v google-chrome)" node test/qa/scan-browser.mjs
+          CHROME_BIN="$(command -v google-chrome)" node test/qa/input-desk.mjs
       - name: Parse DXF, IFC and PDF independently
         run: |
           python3.12 -m venv "$RUNNER_TEMP/interchange"

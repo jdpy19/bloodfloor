@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/farmCoordination.js"],
+    "reason": "Derive per-level quantities, wall dimension chains, opening associations and footing completeness from the current house model. Identify missing zone connections and preserve model review findings without asserting field access, engineering adequacy or approval.",
+    "tests": ["test/farm-coordination.test.mjs"]
+  }
+]

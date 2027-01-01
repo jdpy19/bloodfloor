@@ -1,0 +1,8 @@
+[
+  {
+    "decision":"BF-ENGINE",
+    "files":["domain/frameOptions.js"],
+    "reason":"Use isolated Blood service cases for original gallery porch bays, an upper joist strip and a representative ground header. Show assumed loads, roof lift, combined reactions and pad area. Withdraw the study for changed structural geometry. Never populate model sections or verified records.",
+    "tests":["test/frame-options.test.mjs"]
+  }
+]

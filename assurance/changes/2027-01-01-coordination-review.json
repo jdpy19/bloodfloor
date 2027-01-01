@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/farmCoordination.js"],
+    "reason": "Trace edits to the proposed opening spans, perimeter support axes and porch references. Include the nursery in exterior window review. Measure unassigned interior and uncovered plate areas independently from overlaps. Report missing sizes without implying structural adequacy or approval.",
+    "tests": ["test/farm-coordination.test.mjs"]
+  }
+]

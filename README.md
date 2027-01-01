@@ -23,19 +23,24 @@ npm start
 
 Open [the local studio](http://127.0.0.1:4173/) as **studio** with the password you entered. Use a unique random password of 20–128 printable ASCII characters without spaces. The server listens on IPv4 loopback. Use this numeric address, including the port. Keep it off shared networks and reverse proxies. After stopping it, run `unset BLOODFLOOR_PASSWORD`. Choose a new password at restart to rotate access. The program does not store the password.
 
-### Neighborhoods and planned unit developments
+### Projects and developments
 
-Open **Neighborhood** in the sidebar or under **Project tools**. Inspect the 28-lot example, then choose **Use example** to edit it or **Start blank** for your own plan. Toggle lots, roads, sewer, electric, grade and retention independently. Pick a feature on the map or search the list. **Draw** accepts map points or typed east and south offsets in feet.
+Start at **Projects**. Choose **Standalone house** for one residence or **New development** to draw a site. The development owns the lot boundaries, service routes and links. Each house has its own plans, review results, evidence and revision history.
 
-Select a lot and choose **Create home** to save a new project with a copy of its local boundary. You can also use **Edit feature** to link an existing project. **Save revision** keeps the link in the neighborhood. **Open home** opens the latest saved house in another tab. Each project keeps its own history. See [working with a development](OPERATIONS.md#working-with-a-development) for measurement conventions, limits and recovery.
+1. Choose **Open demo** to copy [Baker James Farm, Option 1](https://bakerjamesfarm.com/development/sewer/). This saves a development and seven sample houses. The [source KML](https://bakerjamesfarm.com/maps/sewer-plan.kml) supplies the concept geometry. Open **Area reconciliation**. The source outline measures 45.24 acres, the gross lots total 38.21 acres and the allocation totals 31 acres. These areas require a survey and deed review.
+2. Toggle **Sewer** to see the municipal loop and off-site route. In **Topography**, select **Lot 2 · H1** and compare the Brick Manor footprint with **Lot 3 · H2**, Cedar House. Move the trial pad slider to compare cut and fill. Open **Site coordination**. New studies move seven footprints clear of the original drive and sewer lines. Compare the proposed connections in **Access**, **Drainage** and **Sanitary**. Change runoff or the receiving invert. See the [engineering review and siting schedule](docs/SITE-REVIEW.md).
+3. Choose **Open home**. Use **Design options** to compare trial sections, heating, electrical loads and water supply. Select **Printable study** for a copy of the assumptions and results. In **House plans**, select a room on either floor to see dimensions and opening IDs. Select an opening ID to see the wall, sill, head and offset. **Sheet index** opens the design basis. Check open items on G002 and the linked site study on C101.
+4. Open **Terrain** to review the draft footprint. Save a house revision and choose **Baker James Farm · Option 1** to return to the same lot. The map reads the latest saved geometry. The lot and the other houses retain their own revision history.
 
-#### Three-minute developer walkthrough
+**Home designs** starts an independent draft from any of the eight [farm watercolors](https://bakerjamesfarm.com/developer/homes/). Option 1 uses seven of them. Meadow House is available in the gallery. The paintings establish the exterior reference only. The building models propose the dimensions, rooms, roof forms, material choices, lot assignments and placement. Earlier copies remain in **Saved projects**. Choose **Start a fresh Option 1 study** to see updated layouts without changing an earlier copy.
 
-Use a disposable local workspace. Start with the [Orchard Commons example](http://127.0.0.1:4173/?project=sample&view=development). This synthetic layout illustrates a planning conversation. It establishes no surveyed boundaries, service capacity or approvals.
+For your own development, use **Draw** or enter local coordinates. Choose **Create home** on a lot to save a new house with a copy of its boundary, or use **Edit feature** to link an existing house. Save a development revision to keep the link. Later boundary edits remain independent. See [working with a development](OPERATIONS.md#working-with-a-development).
 
-1. Hide **Electric** and **Sewer** to see the road layout and 28 lots. The totals still include hidden layers. Select **East basin** to compare the drawn area with the unknown storage requirement.
-2. Choose **Use example**. Select **Lot 01** and choose **Create home**. This saves the new house immediately. Choose **Save revision** in the neighborhood to keep its link.
-3. Choose **Lot 01 → Open home**. The separate tab shows the latest saved template or edited building. Return to the neighborhood and inspect **Lot 05**. Its unknown pad elevation is a question for the survey team.
+### Project inputs
+
+Open **Project inputs** on a development to record a surveyed lot. Open a house to record its boundary, elevation triangles, framing or footing sections, beam loads and building services. Read one PDF page, PNG or JPEG on this device, load a text table or enter the values by hand. Check the original, target and units. Select **Review changes**, confirm the comparison, then select **Apply to draft** and save a revision.
+
+The private source register tracks the document, edition, sheet, page, reviewer and recorded values. It flags changes to the target. See [reviewed inputs](OPERATIONS.md#record-project-inputs) and [document scanning](docs/SCAN.md) for examples, privacy and limits.
 
 ### Codes and ordinances
 

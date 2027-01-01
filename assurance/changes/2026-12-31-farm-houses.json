@@ -1,0 +1,14 @@
+[
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["domain/farmHouses.js","domain/farmConcepts.js","public/brick-manor.webp","public/cedar-house.webp","public/garden-house.webp","public/meadow-house.webp","public/modern-farmhouse.webp","public/orchard-cottage.webp","public/stone-cottage.webp","public/woodland-house.webp"],
+    "reason":"Use the eight published gallery watercolors as exterior references. Give each an independent, editable template and keep model dimensions and lot assignments illustrative.",
+    "tests":["test/farm-houses.test.mjs"]
+  },
+  {
+    "decision":"BF-ACCESS",
+    "files":["server/http.mjs"],
+    "reason":"Serve the eight known WebP images through the authenticated asset list. Keep all other image paths unavailable.",
+    "tests":["test/server.test.mjs"]
+  }
+]

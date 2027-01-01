@@ -1,0 +1,20 @@
+[
+  {
+    "decision":"BF-ENGINE",
+    "files":["domain/scheduleInput.js","domain/engineering.js"],
+    "reason":"Reject repeated physical member references on a reaction path in the editor and source form. Withhold affected numerical results in older projects until correction. Include upstream cases and framing when checking a receiving case against its source.",
+    "tests":["test/schedule-input.test.mjs"]
+  },
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["domain/farmCoordination.js","app/house-desk.jsx"],
+    "reason":"Compare entered header and porch beam sections with the modeled wall and roof envelopes. Distinguish overall framing runs from support spans. Leave missing dimensions and support details open.",
+    "tests":["test/farm-coordination.test.mjs","test/house-desk.test.mjs"]
+  },
+  {
+    "decision":"BF-DRAW",
+    "files":["drawings/study.js"],
+    "reason":"Identify the porch beam run, canopy geometry and unverified supports on the review register.",
+    "tests":["test/house-desk.test.mjs"]
+  }
+]

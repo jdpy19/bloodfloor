@@ -13,8 +13,15 @@ import Zones from './zones';
 import ModelEditor from './model';
 import EngineeringEditor from './engineering';
 import FieldEditor from './field';
+import {isFarmLot} from '../domain/bakerJamesFarm.js';
+import {hasSurvey} from '../domain/inputLog.js';
+import ObservedGrades from './observed-grades.jsx';
+import HouseDesk from './house-desk.jsx';
+import {farmHouses} from '../domain/farmConcepts.js';
+import {TerrainStudy} from './terrain.jsx';
 
-export const destinations={concept:'Concept',overview:'Overview',development:'Neighborhood',model:'Building',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Field log'};
+// BF-DEVELOPMENT. A development owns the lots. A house only owns its design.
+export const destinations={concept:'Concept',overview:'Overview',model:'Building',code:'Code review',engineering:'Engineering',civil:'Survey & civil',plans:'Plan room',reviews:'Reviews',field:'Field log'};
 import {nativeView} from './native';
 const labels=Object.fromEntries(stages.flatMap(s=>s.tasks.map(t=>[t.id,t.title])));
 const icons={external:<ArrowUpRight/>,next:<ChevronRight/>,book:<BookOpen/>,right:<ArrowRight/>,download:<Download/>,upload:<FileUp/>};
@@ -94,12 +101,17 @@ function Exchange({r,w,hash,project,rev,dirty,download,commit}){
     commit:()=>{commit(receive(reply));show(null)}
   },icons);
 }
-export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record,development}){
+export default function Workspace({tab,page,setPage,lot,d,hash,r,edit,go,locked,lock,download,upload,open,history,project,rev,dirty,record,development}){
   const w=coord(d),m=currentModel(d),scroll=useRef(null);
   useEffect(()=>{scroll.current.scrollTop=0;scroll.current.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest',inline:'nearest'})},[tab]);
   const on=k=>value=>edit(withCoord(d,{[k]:value}));
+  const reference=w.model&&farmHouses.find(c=>c.id===d.concept);
+  const {concept,model,...other}=destinations;
+  const observed=hasSurvey(d);
+  const identity={lot:observed?null:lot,placement:d.p,concept:w.model&&d.concept,name:d.name,revision:dirty?'draft':rev,hash};
+  const editor=<ModelEditor identity={identity} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>;
   return <main ref={scroll} className="fwWorkspace">{nativeView('workspace_view',{
-    tab,destinations,locked,dirty,rev,prefix:hash.slice(0,8),custom:!!w.model
+    tab,detailed:!!reference,destinations:reference?{model:'House plans',...other}:destinations,locked,dirty,rev,prefix:hash.slice(0,8),custom:!!w.model
   },{
     go,history,agent:()=>open('agent'),
     reset:()=>{if(confirm('Replace edited geometry with the concept template? You can undo until the next save.'))on('model')(null)}
@@ -107,8 +119,11 @@ export default function Workspace({tab,d,hash,r,edit,go,locked,lock,download,upl
     development,left:<ArrowLeft/>,alert:<ShieldAlert/>,history:<History/>,agent:<SquareTerminal/>,
     overview:<Overview {...{r,go,open,download,record}}/>,
     code:<Code {...{d,r,hash,edit,go,download,locked,lock}}/>,
-    model:<ModelEditor identity={{name:d.name,revision:dirty?'draft':rev,hash}} importModel={()=>open('intake')} model={m} report={r.model} onChange={on('model')} download={download}/>,
-    engineering:<EngineeringEditor model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/>,
+    model:reference?<HouseDesk {...{d,reference,editor,identity,page,setPage,open,go,download,lot}} report={r}/>:editor,
+    engineering:<>
+      {tab==='civil'&&<ObservedGrades d={d} report={r.eng}/>}
+      {tab==='civil'&&!observed&&lot&&isFarmLot(lot)&&<TerrainStudy lot={lot} house={d.p} model={w.model}/>}
+      <EngineeringEditor project={d} model={m} key={tab} data={w.engineering} report={r.eng} tab={tab} onChange={on('engineering')} download={download}/></>,
     asbuilt:<AsBuilt key={hash} model={m} field={w.field} hash={hash} onChange={on('field')} locked={locked}/>,
     exchange:<Exchange key={hash+rev} {...{r,w,hash,project,rev,dirty,download}} commit={on('field')}/>,
     field:<FieldEditor key={tab} context={r.code&&{

@@ -5,11 +5,11 @@ import {modelEdit} from '../domain/model.js';
 import {modelDxf} from '../drawings/model-cad.js';
 import {modelSheets,documentSet} from '../drawings/documents.js';
 
-export default function ModelEditor({model,onChange,report,download,identity,importModel}){
+export default function ModelEditor({model,onChange,report,download,identity,importModel,focus,initialSheet='A101'}){
   const sheets=useMemo(()=>modelSheets(model,identity),[model,identity]);
   const viewport=useRef(null);
-  const [code,setCode]=useState('A101'),[zoom,setZoom]=useState(100);
-  const [editor,setEditor]=useState({kind:'walls',id:''}),[error,setError]=useState('');
+  const [code,setCode]=useState(initialSheet),[zoom,setZoom]=useState(100);
+  const [editor,setEditor]=useState(focus??{kind:'walls',id:''}),[error,setError]=useState('');
   const index=Math.max(0,sheets.findIndex(s=>s.code===code)),sheet=sheets[index];
   const status=useMemo(()=>modelEdit(model,editor,'view'),[model,editor]);
   function show(i){setCode(sheets[i].code);setZoom(100);viewport.current?.scrollTo(0,0)}

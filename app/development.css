@@ -89,3 +89,82 @@
 /* An inactive route strip has no keyboard targets. Keep the active
    destination in view during an edit without a disabled scroll area. */
 .fwWorkspace:has(.development) .wsBand nav:has(button:disabled) button:not([aria-current]){display:none}
+.development[data-farm=true] .devLayers{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+@media(max-width:760px){
+  .development[data-farm=true] .devLayers{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .development[data-farm=true] .devLayers button:nth-child(n+3){border-top:1px solid var(--line)}
+}
+
+.farmHint{font-size:14px;color:#38574b;margin:0 0 10px}
+.parentPlan .devHome .primary{width:100%;min-height:42px}
+.development[data-farm=true] .devDrawing polygon[data-feature]:hover{fill:#0c8261;stroke:#164c35;stroke-width:4}
+@media(min-width:761px){.parentPlan .development[data-farm=true] .devBoard{height:clamp(370px,calc(100dvh - 350px),940px)}}
+.farmAreas{background:#fffcf3;border:1px solid #e3d9bd;color:#614a20;border-radius:8px;margin-bottom:12px;font-size:13px}
+.farmAreas summary{cursor:pointer;padding:8px 12px;font-weight:620}
+.farmAreas>div{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:18px;padding:0 12px 12px}
+.farmAreas table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.farmAreas caption{text-align:left;padding-bottom:5px}
+.farmAreas th,.farmAreas td{padding:2px 3px;text-align:right;border-bottom:1px solid #e4decf}
+.farmAreas th:first-child{text-align:left}
+.farmAreas tfoot{font-weight:700}
+.farmAreas p+p{margin-top:8px}
+.farmAreas a{text-decoration:underline;color:inherit}
+@media(max-width:760px){.farmAreas>div{grid-template-columns:minmax(0,1fr);gap:10px}.farmAreas table{font-size:12px}}
+
+.corridorReview{color:#264a44;background:#f5faf8;border-color:#c6dad2;margin-top:-5px}
+.corridorReview>div{align-items:start;grid-template-columns:minmax(0,43%) minmax(0,1fr)}
+.corridorReview summary{color:#154c41}
+.corridorReview table{table-layout:fixed}
+.corridorReview th,.corridorReview td{border-color:#cfdfda;overflow-wrap:anywhere;vertical-align:middle}
+.corridorReview th:first-child,.corridorReview th:nth-child(2){width:13%}
+.corridorReview th:nth-child(5){width:29%}
+.corridorReview h3{margin:0 0 8px;font-size:15px}
+.corridorReview small{display:block;font-size:12px;margin-top:12px;line-height:1.45}
+.corridorReview .textlink{min-height:28px;min-width:26px;text-decoration:underline}
+@media(max-width:940px){.corridorReview>div{grid-template-columns:minmax(0,1fr)}}
+
+/* Source layers are switches. The comparison tabs use independent routes. */
+.parentPlan .development[data-farm=true] .devBoard{border-radius:7px}
+.parentPlan .development[data-farm=true] .devHead{margin-bottom:4px}
+.development[data-farm=true] .devStrip{display:flex;justify-content:space-between;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:11px 0}
+.devStrip .devInstructions{width:100%;margin:0}
+.devStrip .mapMode{margin:0;font-size:14px;gap:10px}
+.devStrip .mapMode>div:first-child{border-radius:6px}
+.devStrip .mapMode>span{font-size:12px}
+.devStrip .mapMode button{border-radius:4px;padding:6px 10px}
+.development[data-farm=true] .devStrip .devLayers{display:flex;align-items:center;flex-wrap:wrap;background:none;border:0;margin:0;gap:5px}
+[data-farm=true] .devLayers button{padding:7px 8px;border:0;border-radius:4px;min-height:34px}
+[data-farm=true] .devLayers button:hover{background:#ddebe5}
+[data-farm=true] .devLayers button[aria-pressed=false] span{text-decoration:line-through}
+[data-farm=true] .devLayers button strong{display:none}
+[data-farm=true] .devLayers span{font-size:14px;gap:6px}
+[data-farm=true] .devLayers span i{border-radius:50%;height:8px;width:8px}
+[data-farm=true] .devLayers span svg{width:14px}
+.devStrip .topoKey{gap:8px}
+.devStrip .topoKey i{width:56px}
+.planAudit{display:flex;align-items:baseline;gap:0 22px;flex-wrap:wrap;border-bottom:1px solid #d7e2de;margin-top:4px}
+.planAudit details{background:none;border:0;margin:0}
+.planAudit details[open]{width:100%}
+.planAudit summary{padding:10px 0;font-size:13px}
+.planAudit details>div{background:white;padding:15px}
+.devRail .devFind{padding:9px 12px;z-index:1}
+.devRail .devFind select{padding-block:4px}
+.devRail .devIndex button{padding:8px 13px}
+.devRail .devIndex .lotPhoto{border-radius:3px}
+.devRail .devIndex button>svg[aria-label="Linked home"]{display:none}
+.devNoteLine{margin-bottom:8px}
+@media(min-width:761px){
+  .parentPlan .development[data-farm=true] .devBoard{height:clamp(395px,calc(100dvh - 320px),970px)}
+  .parentPlan .wsContent{padding-top:12px;padding-bottom:12px}
+}
+@media(max-width:1150px){.devStrip .mapMode>span{display:none}}
+@media(max-width:960px){.devStrip .mapMode .topoKey{display:none}}
+@media(max-width:760px){
+  .parentPlan .development[data-farm=true] .devHead{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .devHead select.control{width:100px}
+  .development[data-farm=true] .devStrip .devLayers{gap:1px}
+  .development[data-farm=true] .devStrip .devLayers button{padding:4px 6px;border:0}
+  [data-farm=true] .devLayers span{font-size:13px}
+  .planAudit summary{font-size:13px}
+  .devStrip .mapMode>span{display:block}
+}

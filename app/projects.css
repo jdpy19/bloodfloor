@@ -1,0 +1,81 @@
+.app.portfolio{display:block;height:auto;min-height:100dvh;background:#f5f7f4;overflow:visible}
+.portfolio .topbar{height:66px}
+.portfolio .brand{display:flex;align-items:center;width:auto}
+.portfolioBody{max-width:1270px;margin:auto;padding:clamp(18px,3vw,40px) clamp(16px,4vw,52px)}
+.portfolio h1{font-size:clamp(30px,3vw,40px);letter-spacing:-.05em;line-height:1.15;margin-right:auto;color:#183d33}
+.projectStarts{display:flex;gap:12px;align-items:center;margin-bottom:22px}
+.farmChoice{display:grid;grid-template-columns:42% 1fr;gap:0;width:100%;overflow:hidden;background:#fff;text-align:left;border-radius:7px;border:1px solid #cedbd4}
+.farmChoice:hover{border-color:#638475}
+.farmCover{background:#e9eee0;width:100%;height:clamp(240px,23vw,302px)}
+.farmCaption{padding:clamp(18px,3vw,48px);display:grid;justify-items:start;gap:12px;color:#435e55;font-weight:450;line-height:1.5;font-size:16px;max-width:60ch}
+.farmCaption .caps{color:#31634e}
+.farmCaption strong{font-size:clamp(26px,2.55vw,36px);line-height:1.12;letter-spacing:-.04em;color:#153d31}
+.farmCaption .primary{font-size:15px;padding:10px 17px;margin-top:5px}
+.projectList small{color:#53655c}
+.projectList button{display:flex;gap:16px;justify-content:flex-start;text-align:left;color:#52645a;font-weight:440;font-size:15px;line-height:1.45}
+.projectList strong{display:block;color:#193f32}
+.projectList svg.lucide:first-child{width:22px;height:22px;color:#1d664f}
+.projectList svg:last-child{margin-left:auto}
+.projectList{margin-top:36px}
+.projectList h2{margin-bottom:16px}
+.projectList button{border-block-start:1px solid #d3dfd5;padding:14px 5px;width:100%;overflow-wrap:anywhere}
+.projectList button:hover{background:#ecf2ec}
+.projectList strong{font-size:16px;letter-spacing:-.02em;margin:0}
+.planBar{gap:22px;padding-inline:clamp(12px,3vw,32px)}
+.planBar>button,.housePath button{color:var(--green);font-weight:650}
+.planStatus{font-size:14px;color:#576b60}
+.planBar .save span{margin-left:-5px}
+.parentPlan .wsContent{padding-top:18px}
+.parentPlan .devBoard{height:clamp(390px,calc(100dvh - 316px),960px)}
+.parentPlan .devHead .caps a{color:#11634b;text-decoration:underline;text-underline-offset:3px}
+.housePath{display:flex;align-items:center;gap:10px;background:#eff5f0;padding:0 18px;font-size:14px;height:40px;color:#456452;border-bottom:1px solid #d5e1d9}
+.housePath button{min-width:0}
+.housePath button span,.housePath>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.housePath button:first-child{flex:none}
+.housePath+.app{height:calc(100dvh - 40px)}
+@media(max-width:760px){
+  .parentPlan .devBoard{height:auto}
+  .planBar .save span,.planStatus{display:none}
+  .planBar .topActions{display:flex;gap:2px}
+  .planBar .icon{height:34px;width:32px}
+  .planBar{gap:4px;font-size:14px}
+  .planBar .save{padding:8px}
+  .planBar .save svg{display:none}
+  .housePath{padding:0 10px;gap:5px;font-size:13px}
+  .projectStarts{flex-wrap:wrap;gap:8px;margin-bottom:16px}
+  .projectStarts button{font-size:14px;padding:9px;gap:5px}
+  .portfolio .topbar{height:52px}
+  .portfolio .brand{padding-left:5px}
+  .portfolio h1{width:100%;margin-bottom:6px}
+  .farmCaption{font-size:15px;gap:8px}
+}
+@media(max-width:590px){
+  .farmChoice{grid-template-columns:1fr}
+  .farmCover{min-height:0;height:clamp(160px,48vw,225px)}
+  .farmCaption .primary{padding:9px 14px;font-size:15px}
+  .farmCaption{padding:16px}
+}
+.houseLibrary{margin:30px 0 24px;line-height:1.45}
+.houseLibrary>div:first-child,.houseGrid span{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.houseLibrary h2{margin:0}
+.houseLibrary a{color:var(--green);display:inline-flex;align-items:center;gap:5px;font-size:14px;font-weight:640}
+.houseLibrary a:hover{text-decoration:underline}
+.houseLibrary p{color:#4d6359;font-size:15px;margin:6px 0 16px}
+.houseGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.houseGrid button{display:block;text-align:left;background:#fff;overflow:hidden;border:1px solid #d3ded5;border-radius:6px;align-self:stretch;padding:0 0 16px}
+.houseGrid button:hover{border-color:#7da08d;box-shadow:0 4px 20px #0a452f12}
+.houseGrid img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
+.houseGrid span{margin:12px 14px 3px}
+.houseGrid strong{color:#193f32;font-size:17px;letter-spacing:-.4px}
+.houseGrid small{color:#475e54;display:block;font-variant-numeric:tabular-nums}
+.houseGrid button>small{margin-inline:14px;min-height:3em}
+@media(max-width:1020px){.houseGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:570px){
+  .houseGrid{gap:10px}
+  .houseGrid span{margin:9px 10px 4px;gap:2px}
+  .houseGrid button>small{margin-inline:10px}
+  .houseGrid strong{font-size:15px}
+  .houseLibrary a{font-size:13px}
+}
+.freshStudy{margin-top:14px}
+@media(max-width:390px){.projectStarts button{flex:1}.projectStarts svg{display:none}}

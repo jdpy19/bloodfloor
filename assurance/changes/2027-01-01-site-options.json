@@ -1,0 +1,8 @@
+[
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["domain/siteOptions.js","domain/farmGrade.js"],
+    "reason":"Compare access, storm volumes and gravity profiles on the fixed Option 1 reference. Use the same terrain interpolation and Blood geometry. Keep all choices outside saved evidence and withhold them on changed geometry.",
+    "tests":["test/site-options.test.mjs"]
+  }
+]

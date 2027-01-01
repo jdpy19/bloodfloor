@@ -8,6 +8,7 @@ import {request} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {storage,env,getChatGPTUser} from '../server/bindings.mjs';
 import {studio} from '../server/http.mjs';
+import {farmHouses} from '../domain/farmConcepts.js';
 import {starter,basis,projectDay} from '../domain/project.js';
 
 const password=crypto.randomUUID();
@@ -69,6 +70,20 @@ test('the local HTTP boundary protects the studio, API, assets and MCP',async t=
   }
   const mcp=await get('/mcp',json({id:1,jsonrpc:'2.0',method:'tools/list'}));
   assert((await mcp.json()).result.tools.every(x=>x.annotations.readOnlyHint));
+});
+test('the authenticated asset list serves only known farm watercolors',async t=>{
+  const {origin,get}=await launch(t);
+  assert.equal((await fetch(origin+farmHouses[0].image)).status,401);
+  assert.equal((await get('/other-house.webp')).status,404);
+  for(const {image} of farmHouses){
+    const res=await get(image);
+    assert.equal(res.status,200);
+    assert.equal(res.headers.get('content-type'),'image/webp');
+    assert.equal(res.headers.get('x-content-type-options'),'nosniff');
+    const data=Buffer.from(await res.arrayBuffer());
+    assert.equal(data.toString('ascii',0,4),'RIFF');
+    assert.equal(data.toString('ascii',8,12),'WEBP');
+  }
 });
 test('saved revision, verified attachment, write race and SQLite restore work together',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'bloodfloor-test-'));

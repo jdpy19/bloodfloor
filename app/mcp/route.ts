@@ -22,10 +22,11 @@ export async function POST(req:Request){
   try{
     const user=await owner(req);
     if(!user)return reply(null,'denied');
-    if(!args)return op==='project_list'?reply(await list(user)):reply();
+    // BF-AGENT. These read and preview tools only accept house designs.
+    if(!args)return op==='project_list'?reply((await list(user)).filter(row=>row.kind==='house')):reply();
     const {project,changes,objects}=args;
     const row=sample?{rev:0,data:starter()}:await latest(user,project);
-    if(!row)return reply(null,'missing');
+    if(!row||row.data.kind==='development')return reply(null,'missing');
     const d=row.data,design=await basis(d),identity={project,base:row.rev,design};
     const review=(data:typeof d,hash:string)=>publicReview(checkProject(data,hash,engine));
     const custom=!!d.work?.model;

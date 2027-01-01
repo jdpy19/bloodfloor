@@ -15,13 +15,46 @@ Bloodfloor is a residential design and review studio. Each owner works in a sepa
 
 ## Working with a development
 
-Each studio project can carry one neighborhood plan alongside its house. Use a dedicated project for a development if its evidence needs to stay separate. Open **Neighborhood** from the concept sidebar or **Project tools**. A project without a plan shows a read-only example. Inspect it freely. **Start blank** creates an empty draft, and **Use example** copies the synthetic plan. Rename the plan with the pencil next to its title. The project picker still uses the project brief name.
+On **Projects**, choose **Standalone house** for a single build or **New development** for a neighborhood. The development contains the site plan, shared infrastructure and links from lots to houses. Select a lot to open its house. Each house has its own design, findings, evidence, drawings and revision history. You can also work on a development before any lot has a house.
+
+Choose **Open demo** to save a copy of **Baker James Farm · Option 1** with seven linked houses. Choose **Resume development** on later visits. **Start a fresh Option 1 study** creates a separate copy with the latest layouts. The plan illustrates the [municipal sewer loop](https://bakerjamesfarm.com/development/sewer/). The plan has one retained farmstead and six sale lots. The local sketch uses the [concept map](https://bakerjamesfarm.com/maps/sewer-plan.kml). Expand **Area reconciliation**. The source outline measures 45.24 acres. Its gross lots total 38.21 acres against a 31-acre allocation. The source drive lines ended inside the seven initial footprints. Revised placements leave gaps to those lines. They do not show a verified access route. The proposed houses face south and start near the centers of their concept envelopes. Confirm orientation, access, easements, service capacity, elevations and boundaries separately.
+
+### Compare design options
+
+1. In a fresh Option 1 study, choose **Access**. Focus on H4 and compare walk cuts and drive grades. Select **Drainage** and change effective runoff from 2 to 4 in. In **Sanitary**, change the receiving invert from 780 to 785 ft. Check the effect on gravity service to F and H6.
+2. Choose H1, then **Open home → Design options**. Set the variable roof load to 60 psf. Check the header shear result. In **Building services**, compare the two electrical cases and change the winter temperature. Expand **Assumptions and checks** for the loads, units and required field checks.
+3. Select **Printable study** before leaving the study. The file contains the active comparison and revision references. The settings are temporary. The reviewed inputs and printable drawing set stay unchanged.
+4. The civil comparison needs all seven reference footprints and the revised placements. Edits or survey input can make a reference comparison unavailable. Use the current project worksheets for changed conditions. Keep the existing project when opening a separate reference copy. See the [study limits and schedule](docs/SITE-REVIEW.md).
+
+### Review a proposed house
+
+1. Open a linked house or start one of the eight designs in **Home designs**. Each new design uses its own saved building objects. Previous template projects retain their original data.
+2. In **House plans**, select a floor and room. The highlighted zone shows the proposed inside dimensions. The plate totals include wall and stair zones. They do not measure finished living area. Compare **View reference** with the proposed **South elevation**. Check the assumptions for features such as unmodeled chimneys.
+3. Select an opening ID in the room panel to see the wall in station order. **Return to plan** retains the room. Use **Schedules** to cross-check the opening and host wall. Check offsets from the wall start, width, sill and head heights in inches. A room route traces connected zones, passages and stair ends. It does not verify door handing, accessibility, headroom or egress.
+4. Select a schedule ID to edit an object. Check surrounding objects separately. A change to one object does not move adjacent walls, roof sections, supports, openings or room zones. Use **Construction review** and the drawing set to find conflicts. For example, extend the Brick Manor porch by 12 in. The model flags the 13 ft² gap in roof coverage and the unchanged porch beam. Unknown footing and member sizes require engineering input.
+5. **Printable set** includes the design basis and sheet index on G001. G002 and its continuation sheets list open items. C101 compares the linked footprint, source drive and pad elevations when the site has terrain coverage. The revision stamp identifies the house. The site uses the linked lot at opening, independent of the house revision. Standalone and historical house exports omit C101. **Coordination JSON** includes the revision, design hash, quantities, opening associations and unresolved coordination items. Use **Edit model** for the full building JSON and DXF plans. Verify print scale, revision and source geometry before review. The drawings remain preliminary.
+
+### Review uneven ground at Baker James Farm
+
+1. Select **Topography**. The map shows [Hamilton County contours](https://bakerjamesfarm.com/developer/terrain/) at 1 ft intervals. Colors run from low blue ground to high ochre ground. The blue arrows show modeled downhill directions. White gaps have insufficient support. The arrows do not establish runoff quantities.
+2. Open **Site coordination**. Check routes, missing inverts and detention storage. Select **H1**. Brick Manor covers 2,941 ft² including the porch. The low-to-high section rises 4.8 ft at a 6.4% grade. Compare **Lot 3 · H2**, where Cedar House spans a 0.7 ft rise at 1.2%. Compare the [revised siting schedule](docs/SITE-REVIEW.md) with earlier copies.
+3. Move **Trial pad elevation**. Compare trials half a foot above and below the current pad. In the revised H1 study, raising the pad from 800.3 ft to 800.8 ft changes cut from 57 to 33 yd³ and fill from 38 to 69 yd³. **Reset** returns to the saved lot pad or the estimated center elevation rounded to 0.1 ft. **Set lot pad** updates the development draft. Use **Save revision** to retain that elevation.
+4. Choose **Open home → Terrain**. Follow A–B on the map and profile. Toggle **Cut and fill map** to see the underlying contours. Orange indicates excavation and blue indicates fill. The profile shows ground across gaps between wings. The pad shading and volumes exclude those gaps. Trial results leave the civil worksheet unchanged.
+5. Return to the lot after saving an edit to the house. The detailed demo loads the latest saved floor plates. The study stops if the parcel differs, the ground plates overlap, the footprint extends outside the parcel, the terrain lacks coverage or the mesh exceeds the worksheet limit. Older sample plans may show the concept envelope. Check the area label.
+
+The [importer](scripts/import-farm-terrain.py) converts the simplified 2024 contours to a 10 ft grid. The mesh follows plate edges. The original Brick Manor study uses 102 triangles. Blood splits triangles where the ground crosses the trial pad and integrates each side separately. Quantities are in-place cubic yards. They exclude working space, slopes beyond the footprint, topsoil removal, shrinkage and expansion. Confirm the vertical datum and obtain a current survey and civil design before estimating costs or planning construction.
+
+Open **Schedules → Framing**. Distinguish the total length of a drawn beam from the spans between actual supports. Review roof intersections and the load path on **Construction review**. Repeated references to one physical member on the same reaction path block affected calculations.
+
+The service worksheet displays the source status separately from the calculation. Earlier service records and transferred beam cases that lack the new design references can show **Recheck**. Compare each with the original. To confirm the same values, use **Project inputs** and select the existing destination. Save a new revision. Prior evidence stays in the register.
+
+### Edit a site plan
 
 1. Choose a feature type and **Draw**. Place points in order or choose **Enter coordinates** before placing the first point. The map snaps to whole feet. The editor accepts up to three decimals. Use a common origin with positive X east and positive Y south. Drag to pan. Use the zoom controls to inspect a selection or fit the plan.
 2. Use **Finish drawing** to check coordinates and add a name, measurements and notes. Record sources, date and datum in notes. Keep unknown measurements empty. The editor closes polygons automatically. It rejects crossings, repeated corners, backtracking and overlapping lot interiors. Lots may share an edge.
 3. Use **Add to plan** or **Apply changes**. Toggle layers to isolate systems or filter the list to find an asset. Layer totals always include hidden features. The review is preliminary. Obtain a coordinated survey and qualified civil and utility review before relying on it.
-4. Select a lot. **Create home** immediately saves an independent template house with a one-time local parcel copy and a suggested placement. Verify the placement, dimensions, setbacks and geographic location in that project. Only parcels supported by the home editor can be copied, including width and depth of 20–20,000 ft. Alternatively, **Edit feature → Home project** links an existing saved project without changing it. A home may appear once in a plan.
-5. **Save revision** on the parent project to keep the plan and its links. **Open home** opens the latest saved revision in a new tab. Neither direction synchronizes future boundary or building edits. Deleting a lot, undoing a link or discarding a draft leaves the home in Projects.
+4. Select a lot. **Create home** immediately saves an independent template house with a one-time local parcel copy and a suggested placement. Verify the placement, dimensions, setbacks and geographic location in that project. Only parcels supported by the home editor can be copied, including width and depth of 20–20,000 ft. Alternatively, **Edit feature → Home project** links a saved house in the same workspace. A house can appear only once in each plan. A development cannot contain another development.
+5. Choose **Save revision** on the development to keep new links. Select a lot and choose **Open home** to open the latest saved house in the same tab. Select the development name above the house to return to its plan. Later edits to the lot leave the house parcel unchanged. Changes to a house leave the plan unchanged. Removing a link or deleting the lot preserves the house and its history.
 
 | Layer | Measurement and limitation |
 | --- | --- |
@@ -32,13 +65,28 @@ Each studio project can carry one neighborhood plan alongside its house. Use a d
 | Grade | Signed average percent change between elevations on one datum along the drawn route. Local grades may differ. |
 | Retention | Summed polygon areas, counting overlap. Enter planned and required volumes in cubic feet from a separate study. No capacity is inferred from area. |
 
-The optional `development` object holds a name and up to 256 features. Each has a stable ID, kind, name, notes and 2–64 local points within ±100,000 ft. Polygons need at least three corners. These are software limits. Complex intersecting bounding boxes also have a processing budget. The entire project save request must fit in 1,500,000 bytes. Large models or field registers share that limit.
+A development document has three fields. Its `kind` is `development`, its `name` matches the plan name and its `development` field holds the plan. The plan contains a name and up to 256 features. Each has a stable ID, kind, name, notes and 2–64 local points within ±100,000 ft. Polygons need at least three corners. These are software limits. Complex intersecting bounding boxes also have a processing budget. Each project save request must fit in 1,500,000 bytes. Save each linked house separately.
 
-**Revision and recovery.** Changing the plan changes the parent design reference, so review earlier evidence again. Compare or restore a prior revision through History. Saved revisions remain intact. A private project backup includes the sketch, notes and linked project IDs. It omits the linked projects and attachment bytes. Back up the full database for recovery. An imported link without a matching project in the active workspace shows as unavailable. The linked count excludes these references. Edit the lot to replace or clear an unavailable link.
+**Revision and recovery.** Open the development history to restore a past plan as a draft. Each development revision stores the plan and house IDs. The IDs always open the latest saved houses. If you need to reproduce a particular design review, record each house revision separately. Keep a full database backup to recover both histories and any attachments. Use **Download development** to export the plan and its links as JSON. Import the file through the **Projects** dialog. The file contains no house designs or attachment bytes. Replace or remove unavailable links before saving. The server checks that each house belongs to the current workspace.
 
 **Map display.** Select **Fit plan** to include a complete set of typed coordinates before saving the feature. On small screens, numbered lots show just the number. Select the lot or search the list for the full details. A label can be partly or fully hidden where its parcel bends around another lot. Use the list to identify that parcel.
 
-**Upgrade.** Deploy the JavaScript and ABI 8 Wasm together. Existing projects without a plan keep their previous design references. Back up before upgrading. Older versions cannot open snapshots containing a development. Keep an ABI 8 reader or restore the pre-upgrade database into a separate location for rollback.
+**Upgrade.** Back up before upgrading. Deploy the current client, server and ABI 8 Wasm together. Older houses, including houses with embedded sketches, keep their original document format and history. In an older house, choose **Neighborhood** above the design to copy an embedded sketch into a separate development draft. A saved project keeps its type for all revisions. To roll back, use a pre-upgrade copy in a separate location. An older server that supports embedded sketches can still fail to read an independent development.
+
+## Record project inputs
+
+1. Open the correct project and select **Project inputs**. Select the input type and destination. A development can receive a boundary for an existing lot. A house holds its own survey control, grade triangles, section sizes and engineering cases.
+2. Select a document or type the source values. Check the [scan limits](docs/SCAN.md). For a searchable PDF, compare the recognized text with the visible sheet. Use **Use OCR** for an incorrect text layer. Use **Try PDF page** after an unreadable page. Changing a page or type starts a new comparison.
+3. Enter the source, sheet or detail, edition, page, reviewer and date. Check signs, units, load case and member IDs. Select **Review changes**. Correct any discrepancies, compare the results and confirm the comparison. Select **Apply to draft**. Save a revision.
+4. Reopen **Project inputs**. Expand the record. **Matches draft** compares recorded inputs and target state. **Recheck** indicates a change. **Source replaced** identifies a superseded plan room file. **Replaced** identifies a later entry for the same target. Resolve discrepancies with the author. A name and date record the reviewer's statement. They do not establish a seal or authorize construction.
+
+**Survey.** Use one projected grid in international feet. Supply the vertical datum and benchmark. Use a common development origin. Enter ordered easting and northing pairs with up to three decimal places. Omit the closing point. Use **Use linked lot survey** in a house to copy a current parent record for a separate comparison. The house uses minimum easting and maximum northing as its origin. East is right and south is down. The importer does no unit, grid or datum conversion. Review offsets, location, setbacks, drainage and utility routes after a boundary change. An edit to one project does not update another.
+
+**Elevations.** Enter three rows per triangle. Each row needs easting, northing, existing elevation and design elevation on the same datum. Supply the triangulation from the design source. Check the covered area, spot elevations and cut and fill in **Survey & civil**. Quantities cover only the entered triangles. Gaps remain unmeasured. The regional demonstration contours remain illustrative.
+
+**Structure and services.** Use actual section dimensions and the applicable calculations. Confirm the selected member or footing in **Building**. Inspect the beam case, zone heating, electrical supply, plumbing supply or gravity utility in **Engineering** or **Survey & civil**. A blank worksheet value remains unknown. Record each load case separately. This workflow does not select members or equipment, lay out distribution networks or verify the complete building design.
+
+**Privacy.** Reading a sheet runs locally. On an authenticated installation, choose the storage checkbox to upload the original PDF or image when applying the draft. A matching file already in the plan room can be reused. A scan packet contains a transcript and a claimed digest. Keep the original separately. Protect project backups and private register exports as source records. In the browser-only demo use sample data and leave original storage off.
 
 ## Check the basis for a finding
 
@@ -81,7 +129,7 @@ The builder controls distribution. Use the same saved design and issue register 
 
 ## Command-line kit
 
-Use Node.js 24.24.0. No package installation is necessary. Run these commands inside the extracted fieldwork-kit directory.
+Use Node.js 24.24.0. For a home in a development, open that house and export its JSON. House commands reject a development plan with exit status 2. No package installation is necessary. Run these commands inside the extracted fieldwork-kit directory.
 
 ```sh
 node --test regression.mjs *.test.mjs
@@ -139,7 +187,7 @@ For an image-driven study, give an agent a reference and the input file. Ask the
 
 Paste the returned object in **AI workspace**. It contains project, base, design and either changes or objects. Fieldwork compares the project ID, saved revision and a SHA-256 fingerprint of the current design with the proposal, validates allowed keys and ranges, then reruns checks on your actual draft. Entering a proposal never changes the saved model. Review the diff and unresolved findings before applying it. Save deliberately.
 
-The /mcp endpoint exposes project_list, project_review, design_propose, building_model, building_propose and coordination_review. These tools use the current owner's saved revision and do not modify the project. Agent proposals may change dimensions and placement. Parcel extents, setbacks, survey uncertainty, grade observations, verdicts, rule selection and private evidence are outside the proposal contract.
+The `/mcp` endpoint exposes `project_list`, `project_review`, `design_propose`, `building_model`, `building_propose` and `coordination_review`. The list includes the owner's standalone and linked houses. To review a house in a development, use its house ID. The tools exclude development documents and leave saved revisions unchanged. Agent proposals may change dimensions and placement. Parcel extents, setbacks, survey uncertainty, grade observations, verdicts, rule selection and private evidence are outside the proposal contract.
 
 ## Scope of the calculations
 

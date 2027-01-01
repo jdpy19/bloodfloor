@@ -1,0 +1,20 @@
+[
+  {
+    "decision":"BF-DEVELOPMENT",
+    "files":["domain/bakerJamesFarm.js","domain/farmAccess.js","domain/farmGrade.js","app/studio.jsx","app/development.jsx","app/development.css","app/terrain.jsx"],
+    "reason":"Use revised lot-specific placements only in fresh farm copies. Test entire drive and sewer routes against all ground plates. Keep missing data and access, drainage and utility design decisions visible.",
+    "tests":["test/farm-access.test.mjs","test/terrain-ui.test.mjs","test/farm-grade.test.mjs","test/qa/browser.mjs"]
+  },
+  {
+    "decision":"BF-DRAW",
+    "files":["drawings/study.js"],
+    "reason":"Report centerline contacts on C101 even when the endpoint is outside the footprint. Show the remaining connection gap for revised siting.",
+    "tests":["test/farm-grade.test.mjs","test/qa/browser.mjs"]
+  },
+  {
+    "decision":"BF-CHANGE",
+    "files":["assurance/decisions.mjs"],
+    "reason":"Map siting and survey controls, worksheet consistency and framing checks to implementation and verification evidence.",
+    "tests":["test/assurance.test.mjs"]
+  }
+]

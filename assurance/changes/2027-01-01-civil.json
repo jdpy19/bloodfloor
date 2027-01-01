@@ -1,0 +1,14 @@
+[
+  {
+    "decision": "BF-ENGINE",
+    "files": ["domain/engineering.js", "domain/gradeMesh.js", "domain/surveyInput.js", "domain/review.js"],
+    "reason": "Check grade triangle containment, shared elevations and edge continuity on the exchange grid before accepting surveyed totals. Recheck edits and preserve the original geometry on rejection.",
+    "tests": ["test/survey-input.test.mjs", "engineering.test.mjs", "coordination.test.mjs"]
+  },
+  {
+    "decision": "BF-INPUT",
+    "files": ["app/observed-grades.jsx", "app/observed-grades.css", "app/workspace.jsx"],
+    "reason": "Locate the measured triangle set against the parcel and actual footprint. Report unmapped area and flag changed boundaries or inconsistent worksheets.",
+    "tests": ["test/observed-grades.test.mjs", "test/input-desk.test.mjs"]
+  }
+]

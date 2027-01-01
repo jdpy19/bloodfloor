@@ -3,6 +3,7 @@ import {blood,text,vector,render,outText,outVector,describe} from './blood.js';
 import {verdicts,reserved} from './verify.js';
 import {coord,currentModel,bounds,categories,codeVersion} from './contract.js';
 import {modelReport} from './model.js';
+import {hasSurvey} from './inputLog.js';
 import {engineeringReport} from './engineering.js';
 import {fieldReport} from './field.js';
 import {resolveSite,reviewOffice,permitProfile,permitRevision} from './site.js';
@@ -91,7 +92,7 @@ export function counts(list){
 export function checkProject(d,hash,verify){
   validate(d);
   const w=coord(d),m=currentModel(d),base=verify(d,hash),model=modelReport(m);
-  const eng=engineeringReport(w.engineering,d.p,model.footprint,m),field=fieldReport(w.field,hash);
+  const eng=engineeringReport(w.engineering,d.p,model.footprint,m,hasSurvey(d)),field=fieldReport(w.field,hash);
   const b=verify.blood,code=codeChecks(d,m,hash,b),log=progress(d,hash,base);
   const edit={id:'CUSTOM',title:'Edited building model',state:reserved(b,'CUSTOM'),detail:'Early template sheets and room checks are reference only. Recheck all openings, assemblies, life safety, stairs, site geometry and structural connections against the edited building.'};
   const geometry=[m.levels.map(l=>l.id),m.floors.map(f=>[f.level,f.x,f.y,f.w,f.d])];

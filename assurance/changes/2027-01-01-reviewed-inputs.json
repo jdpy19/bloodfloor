@@ -1,0 +1,107 @@
+[
+  {
+    "decision": "BF-CHANGE",
+    "files": [
+      "assurance/decisions.mjs"
+    ],
+    "reason": "Connect source handling, scanner builds and review changes to executable evidence.",
+    "tests": [
+      "test/assurance.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-INPUT",
+    "files": [
+      "domain/inputLog.js",
+      "domain/inputReview.js",
+      "domain/inputSuggestions.js",
+      "domain/project.js",
+      "domain/developmentProject.js",
+      "app/studio.jsx",
+      "app/workspace.jsx",
+      "app/projects.jsx",
+      "app/development.jsx",
+      "app/input-desk.jsx",
+      "app/read-source.jsx",
+      "app/input-desk.css",
+      "app/observed-grades.jsx",
+      "app/observed-grades.css"
+    ],
+    "reason": "Trace confirmed source cells to their corresponding survey, geometry or engineering case. Show current, replaced and changed inputs without inferring project release.",
+    "tests": [
+      "test/input-review.test.mjs",
+      "test/input-suggestions.test.mjs",
+      "test/input-storage.test.mjs",
+      "test/input-desk.test.mjs",
+      "test/observed-grades.test.mjs",
+      "test/qa/input-desk.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ENGINE",
+    "files": [
+      "domain/surveyInput.js",
+      "domain/scheduleInput.js"
+    ],
+    "reason": "Reject conflicting coordinate control, broken meshes and incompatible linked section dimensions before calling the existing Blood worksheets.",
+    "tests": [
+      "test/survey-input.test.mjs",
+      "test/schedule-input.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-HISTORY",
+    "files": [
+      "app/api/projects/route.ts"
+    ],
+    "reason": "Keep earlier input records intact and resolve file evidence only in the authenticated owner bucket.",
+    "tests": [
+      "test/input-storage.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-DR",
+    "files": [
+      "server/recovery.mjs"
+    ],
+    "reason": "Check source attachments in both development and house revisions during recovery.",
+    "tests": [
+      "test/input-storage.test.mjs"
+    ]
+  },
+  {
+    "decision": "BF-FILES",
+    "files": [
+      "scripts/scan-browser.mjs"
+    ],
+    "reason": "Limit processing to a local document page with bounded render dimensions, local OCR and an explicit source preview.",
+    "tests": [
+      "test/qa/scan-browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-ACCESS",
+    "files": [
+      "server/http.mjs"
+    ],
+    "reason": "Serve bundled OCR and PDF resources through the existing asset allowlist and authorization checks.",
+    "tests": [
+      "test/qa/scan-browser.mjs"
+    ]
+  },
+  {
+    "decision": "BF-BUILD",
+    "files": [
+      "scripts/build.mjs",
+      "package.json",
+      "package-lock.json",
+      ".github/workflows/verify.yml"
+    ],
+    "reason": "Pin PDF and OCR dependencies. Exercise desktop, mobile and offline reading against synthetic documents.",
+    "tests": [
+      "test/qa/scan-browser.mjs",
+      "test/qa/input-desk.mjs",
+      "test/qa/scan_document.py"
+    ]
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {
+    "decision": "BF-DEVELOPMENT",
+    "files": ["domain/farmTerrain.json", "scripts/import-farm-terrain.py"],
+    "reason": "Reproduce the county contour snapshot and modeled flow arrows in the Option 1 local frame. Bound interpolation to supported points, preserve unknowns and verify alignment with all seven envelopes.",
+    "tests": ["test/farm-terrain.test.mjs"]
+  }
+]
